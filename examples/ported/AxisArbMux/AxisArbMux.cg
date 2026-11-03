@@ -191,8 +191,7 @@ task AxisArbMux {
         for (int k = 0; k < 4; k++) {
             if ((u4) (sReady & bit) != 0) {
                 sdReg[k] = (u8) lane;
-                // copy lane k's valid/last/user bits. (Written as set-or-clear rather than the masked
-                // merge (x & ~bit) | (y & bit): this compiler version generates that merge wrongly when bit == 1.)
+                // copy lane k's valid/last/user bits
                 if ((u4) (sv & bit) != 0) { svN = (u4) (svN | bit); } else { svN = (u4) (svN & ~bit); }
                 if ((u4) (sl & bit) != 0) { slN = (u4) (slN | bit); } else { slN = (u4) (slN & ~bit); }
                 if ((u4) (su & bit) != 0) { suN = (u4) (suN | bit); } else { suN = (u4) (suN & ~bit); }

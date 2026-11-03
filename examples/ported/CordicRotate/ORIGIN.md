@@ -28,8 +28,6 @@
   shift).
 - The original recomputes the last micro-rotation from registers (`x_last`) for timing; it equals the 16th
   iteration, which is what the port computes.
-- The `roundSat` helper has a single `return` at its end: with early `return`s this compiler version generates
-  Verilog that returns 0x7fff for every input. The equivalence bench detects that version (5963 of 6040 mismatches).
 
 ## Equivalence check
 `equiv/run.sh` fetches the original at the commit above, generates Verilog from the C⏚ design with this

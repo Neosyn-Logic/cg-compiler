@@ -29,8 +29,6 @@ task CordicRotate {
                         2608, 1304, 652, 326, 163, 81, 41, 20};
 
     // round half up, drop the 4 guard bits, saturate to 16 bits
-    // (one return at the end: early returns in a const function are not generated correctly
-    // in Verilog by this compiler version)
     const int<16> roundSat(int<22> v) {
         int<22> r = (int<22>) (v + 8);
         int<16> s = 32767;

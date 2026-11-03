@@ -59,9 +59,7 @@ task TmdsEncoder {
             w = (u8) (w >> 1);
         }
         int<5> balance = (int<5>) ((int<6>) ones + (int<6>) ones - 8);
-        // The sign tests use `ones` (balance > 0 is ones > 4): comparing the
-        // narrowed balance itself is emitted as an UNSIGNED compare in Verilog
-        // by this compiler version.
+        // The sign tests use `ones` (balance > 0 is ones > 4).
         bool balPos = ones > 4;
         bool balNeg = ones < 4;
 
@@ -166,10 +164,9 @@ network TmdsEncoder_test {
                         w = (u10) (w >> 1);
                     }
                     running = (int<8>) (running + ones - 5);
-                    // |running| <= 10, tested as an unsigned offset: this compiler version emits the
-                    // signed compare `running >= -10` as an unsigned one in Verilog.
+                    // |running| <= 10, tested as an unsigned offset
                     assert((u8) (running + 10) <= 20);
-                    // magnitude computed unsigned, for the same reason as above
+                    // magnitude computed unsigned
                     u8 r8 = (u8) running;
                     u8 mag = r8[7] ? (u8) (0 - r8) : r8;
                     if (mag > worst) { worst = mag; }

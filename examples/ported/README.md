@@ -121,6 +121,3 @@ the original.
 - A port fixes the original's parameters to one configuration (listed in `ORIGIN.md`). Where a parameter
   stays a C⏚ generic (SpiMaster, SineDds), the configurations checked are the instances of the C⏚ test
   bench, each against the original with the same parameters.
-- A few ports are written around current compiler limitations (a run-time bit select, an early `return`
-  in a `const` function, a signed compare of a narrowed value, a masked bit merge). `ORIGIN.md` and a
-  comment in the `.cg` say where.

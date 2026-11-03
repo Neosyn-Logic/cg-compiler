@@ -18,8 +18,7 @@ mode 1 / 3, mode 2 / 2, mode 3 / 4.
 - The SCLK phase counter `r_SPI_Clk_Count` is `$clog2(2 * CLKS_PER_HALF_BIT)` bits in the original and a fixed `u8` in the
   port; it never exceeds `2 * CLKS_PER_HALF_BIT - 1`, so the values are the same.
 - The run-time bit selects `r_TX_Byte[r_TX_Bit_Count]` and `o_RX_Byte[r_RX_Bit_Count] <= i_SPI_MISO` are written as
-  `const` helper functions (a mux of constant selects, a one-hot mask): this compiler version generates a run-time
-  bit select as a constant 0.
+  `const` helper functions (a mux of constant selects, a one-hot mask).
 - Reset: both asynchronous active-low. In reset the original's `o_SPI_Clk` reads CPOL (1 in modes 2 and 3), the port's
   output registers read 0; they agree from the second cycle after release.
 

@@ -15,11 +15,8 @@ None: the module has no parameters.
 ## Differences
 - Reset: synchronous active-high `rst_pix` in the original, asynchronous active-low `reset_n` in the port. In reset the
   original's `tmds` register holds the ctrl-00 symbol, the port's reads 0; they agree from the second cycle after release.
-- The XOR/XNOR chain and the two popcounts are written as constant-trip `for` loops over shift registers rather than
-  `v[i]` (this compiler version generates a bit select by a loop index as a constant 0).
-- The sign tests on `balance` use the unsigned count `ones` (`balance > 0` is `ones > 4`): comparing the narrowed signed
-  `balance` directly is emitted as an unsigned compare in Verilog by this compiler version. A port written that way
-  fails the equivalence bench on 48,292 of 159,403 cycles.
+- The XOR/XNOR chain and the two popcounts are written as constant-trip `for` loops over shift registers.
+- The sign tests on `balance` use the unsigned count `ones` (`balance > 0` is `ones > 4`).
 
 ## Note on running the original under iverilog
 iverilog 12 prints `sorry: constant selects in always_* processes are not currently supported (all bits will be

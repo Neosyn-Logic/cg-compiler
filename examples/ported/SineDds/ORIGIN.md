@@ -13,13 +13,9 @@
   `STEP`; the original's run-time `input_phase` (load) and `input_phase_step` streams are left idle (tvalid = 0).
   Checked configurations: (STEP 0x01000000, PHASE0 0), (0xFFF00000, 0x40000000), (21474836, 0).
 
-## Why the run-time controls were left out
-- The original's step input is always ready and its phase load is taken with an output transfer: both are
-  cycle-timed controls of a free-running generator. A C⏚ task would read such optional controls with `available()`,
-  whose timing in the generated Verilog is not yet reliable enough to match the original cycle for cycle, so this
-  port fixes the step and the initial phase as generic parameters instead.
-- The phase is initialised with the plain form `u32 phase = PHASE0;`: this compiler version drops a cast written in
-  that initialiser.
+## Run-time controls
+- The original's step input and phase load are run-time controls. This port fixes the step and the initial phase as
+  generic parameters instead.
 
 ## Interface mapping
 | Original | Port |

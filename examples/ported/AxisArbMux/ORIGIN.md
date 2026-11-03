@@ -14,8 +14,6 @@
   The arbiter instance is inlined (lowestBit / oneHot / aboveMask const functions).
 - **Known difference:** in the first cycle after reset the original's `s_axis_tready` (combinational from registers)
   is already 4'b1111; the port's is a register reset to 0, so it rises one cycle later.
-- **Coding note:** lane bits are copied with set-or-clear rather than a masked merge `(x & ~bit) | (y & bit)`, which
-  this compiler version generates wrongly in Verilog when `bit` is 1.
 - **Equivalence:** cycle-accurate, every output on every cycle from the second cycle after reset (`equiv/`).
 
 ## Equivalence check

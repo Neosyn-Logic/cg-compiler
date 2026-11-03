@@ -22,7 +22,7 @@ task SineDds<int STEP = 16777216, int PHASE0 = 0> {
     out stream int<16> sampleI;    // cos(phase) * 32767
     out stream int<16> sampleQ;    // sin(phase) * 32767
 
-    u32 phase = PHASE0;             // not `(u32) PHASE0`: a cast in this initialiser is dropped
+    u32 phase = PHASE0;
 
     int<16> coarseCos[512] = {
         32767, 32766, 32765, 32761, 32757, 32752, 32745, 32737, 32728, 32717, 32705, 32692, 32678, 32663, 32646, 32628,

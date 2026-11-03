@@ -11,6 +11,8 @@ elaborated with Icarus Verilog on every push.
 | `EdgeDetect.cg` | boolean state, stream handshake |
 | `MovingAvg.cg` | arrays, sliding window, casts, shift |
 
+Larger designs: [`ported/`](ported/README.md) holds well-known open-source cores re-implemented in C⏚, each checked against the original Verilog by co-simulation.
+
 Generate Verilog from any of them:
 
 ```bash

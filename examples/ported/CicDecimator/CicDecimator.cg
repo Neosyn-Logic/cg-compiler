@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of rtl/cic_decimator.v of alexforencich/verilog-dsp.
+// The original is:
+//   Copyright (c) 2015 Alex Forencich
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.cicdecimator;
+
+// Cascaded integrator-comb (CIC) decimator: 3 integrators at the input rate, decimation by a run-time rate
+// R (1..8), then 3 comb stages with a differential delay of 2 at the output rate. DC gain (2R)^3, so the
+// 16-bit input grows to 16 + log2((8*2)^3) = 28 bits; the registers wrap (two's complement), which is exact for
+// a CIC as long as the output fits. Port of alexforencich verilog-dsp `cic_decimator` (WIDTH 16, RMAX 8, M 2, N 3).
+//
+// Timing of the original, kept here: an output is produced on the input sample where the phase counter is 0, it
+// carries the comb result computed at the PREVIOUS output, and every stage uses the values its neighbours had
+// before this sample (all registers update together).
+task CicDecimator {
+    in stream int<16> x;       // input samples
+    in u4 rate;                // decimation ratio 1..8 (0, or above 8, acts as 8)
+    out stream int<28> y;      // decimated samples, one per `rate` inputs
+
+    int<28> integ0 = 0; int<28> integ1 = 0; int<28> integ2 = 0;      // integrators
+    int<28> comb0 = 0; int<28> comb1 = 0; int<28> comb2 = 0;      // comb outputs
+    int<28> d0a = 0; int<28> d0b = 0;                    // comb delay lines, M = 2 each
+    int<28> d1a = 0; int<28> d1b = 0;
+    int<28> d2a = 0; int<28> d2b = 0;
+    u4 phase = 0;
+
+    void loop() {
+        int<16> s = x.read();
+        u4 r = rate.read();
+        if (phase == 0) {
+            y.write(comb2);
+            // comb stages, each from its neighbour's OLD value
+            int<28> n0 = (int<28>) (integ2 - d0b);
+            int<28> n1 = (int<28>) (comb0 - d1b);
+            int<28> n2 = (int<28>) (comb1 - d2b);
+            d0b = d0a; d0a = integ2;
+            d1b = d1a; d1a = comb0;
+            d2b = d2a; d2a = comb1;
+            comb0 = n0; comb1 = n1; comb2 = n2;
+        }
+        // integrators, each from its neighbour's OLD value
+        int<28> m2 = (int<28>) (integ2 + integ1);
+        int<28> m1 = (int<28>) (integ1 + integ0);
+        integ0 = (int<28>) (integ0 + s);
+        integ1 = m1;
+        integ2 = m2;
+        // next phase: wraps after min(8, rate) samples; rate 0 counts as "no limit" (rate - 1 wraps high)
+        if (phase < 7 && (r == 0 || (u5) phase < (u5) (r - 1))) {
+            phase++;
+        } else {
+            phase = 0;
+        }
+    }
+}
+
+network CicDecimator_test {
+    properties { test: { terminate: "sink.finished" } }
+
+    dut = new CicDecimator();
+
+    source = new task {
+        out stream int<16> x;
+        out u4 rate;
+        u7 i = 0;
+        void loop() {
+            rate.write(3);
+            if (i < 84) {
+                // a step of 1000, full-scale negative, full-scale positive, then silence
+                if (i < 24) { x.write(1000); }
+                else if (i < 48) { x.write(-32768); }
+                else if (i < 72) { x.write(32767); }
+                else { x.write(0); }
+                i++;
+            }
+        }
+    };
+
+    sink = new task {
+        in stream int<28> y;
+        bool finished = false;
+        // DC gain (3*2)^3 = 216: 1000 settles at 216000; -32768 and 32767 drive it to -7077888 / 7077672
+        // (the first 4 outputs are the pipeline filling: the output lags the comb by one output)
+        int<28> expect[28] = {0, 0, 0, 0, 1000, 20000, 81000, 160000, 206000, 216000, 216000, 216000,
+                              182232, -459360, -2519208, -5186880, -6740208, -7077888, -7077888, -7077888,
+                              -7012353, -5767188, -1769553, 3407712, 6422322, 7077672, 7077672, 7077672};
+        u5 n = 0;
+        void loop() {
+            int<28> v = y.read();
+            assert(v == expect[n]);
+            n++;
+            if (n == 28) { finished = true; }
+        }
+    };
+
+    dut.reads(source.x, source.rate);
+    sink.reads(dut.y);
+}

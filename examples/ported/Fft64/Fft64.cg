@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of verilog/FFT64.v (with SdfUnit.v, Butterfly.v, Multiply.v, Twiddle64.v)
+// of nanamake/r22sdf.
+// The original is:
+//   Copyright (c) 2017 Nanamaru Namake
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.fft64;
+
+// 64-point complex FFT, 16-bit fixed point, decimation in frequency with the radix-2^2 factorisation: three units
+// (span 64, 16, 4), each a radix-2 butterfly stage (with the trivial -j factor folded into its last quarter), a second
+// radix-2 butterfly stage, and a twiddle multiply (none in the last unit). Every butterfly halves its result, so the
+// output is the DFT scaled by 1/64; the first butterfly of each unit floors (+0), the second rounds half up (+1),
+// which cancels most of the bias. Output in bit-reversed order, as the original.
+// Port of nanamake/r22sdf FFT64 (`FFT` + 3 x `SdfUnit` + `Butterfly` + `Multiply` + `Twiddle64`, WIDTH 16):
+// the original is a single-path delay-feedback pipeline (one sample per clock, latency 71); this port buffers a
+// frame and runs the same arithmetic in place, one butterfly or multiply per clock cycle.
+task Fft64 {
+    in stream int<16> re;      // 64 consecutive samples per frame, natural order
+    in stream int<16> im;
+    out stream int<16> outRe;  // X[k] / 64, k in bit-reversed order
+    out stream int<16> outIm;
+
+    // twiddles W64^n = exp(-2 pi j n / 64) in Q1.15 for n = 0..47 (the original's table; n = 0 is unused: the
+    // multiply is bypassed when the address is 0)
+    int<16> twRe[48] = {
+            0, 32610, 32138, 31357, 30274, 28899, 27246, 25330, 23170, 20788, 18205, 15447, 12540, 9512, 6393, 3212,
+            0, 0, -6393, 0, -12540, -15447, -18205, 0, -23170, 0, -27246, -28899, -30274, 0, -32138, 0,
+            0, -32610, 0, 0, -30274, 0, 0, -25330, 0, 0, -18205, 0, 0, -9512, 0, 0
+        };
+    int<16> twIm[48] = {
+            0, -3212, -6393, -9512, -12540, -15447, -18205, -20788, -23170, -25330, -27246, -28899, -30274, -31357, -32138, -32610,
+            -32768, 0, -32138, 0, -30274, -28899, -27246, 0, -23170, 0, -18205, -15447, -12540, 0, -6393, 0,
+            0, 3212, 0, 0, 12540, 0, 0, 20788, 0, 0, 27246, 0, 0, 31357, 0, 0
+        };
+
+    int<16> xr[64];
+    int<16> xi[64];
+
+    // radix-2 butterfly with the original's scaling: (a + b + rh) >> 1 and (a - b + rh) >> 1, arithmetic shift
+    const int<16> half(int<18> v, int<18> rh) {
+        return (int<16>) ((v + rh) >> 1);
+    }
+
+    // a * b >> 15, truncated to 16 bits like each product of the original's complex multiplier
+    const int<16> q15(int<16> a, int<16> b) {
+        int<32> p = (int<32>) (a * b);
+        return (int<16>) (p >> 15);
+    }
+
+    void loop() {
+        u7 k = 0;
+        while (k < 64) {
+            xr[k] = re.read();
+            xi[k] = im.read();
+            k++;
+        }
+
+        u7 m = 64;                              // span of the current unit: 64, 16, 4
+        while (m >= 4) {
+            u7 h = (u7) (m >> 1);
+            u7 q = (u7) (m >> 2);
+            // first butterfly: pairs (k, k + m/2) in each block of m; the last quarter of each block gets -j
+            k = 0;
+            while (k < 64) {
+                if ((k & h) == 0) {
+                    u7 k2 = (u7) (k + h);
+                    int<16> ar = xr[k]; int<16> ai = xi[k];
+                    int<16> br = xr[k2]; int<16> bi = xi[k2];
+                    xr[k] = half((int<18>) (ar + br), 0);
+                    xi[k] = half((int<18>) (ai + bi), 0);
+                    int<16> dr = half((int<18>) (ar - br), 0);
+                    int<16> di = half((int<18>) (ai - bi), 0);
+                    if ((k & q) != 0) {
+                        xr[k2] = di;                    // times -j: (re, im) -> (im, -re)
+                        xi[k2] = (int<16>) (-dr);
+                    } else {
+                        xr[k2] = dr;
+                        xi[k2] = di;
+                    }
+                }
+                k++;
+            }
+            // second butterfly: pairs (k, k + m/4) in each block of m/2, rounding half up
+            k = 0;
+            while (k < 64) {
+                if ((k & q) == 0) {
+                    u7 k2 = (u7) (k + q);
+                    int<16> ar = xr[k]; int<16> ai = xi[k];
+                    int<16> br = xr[k2]; int<16> bi = xi[k2];
+                    xr[k] = half((int<18>) (ar + br), 1);
+                    xi[k] = half((int<18>) (ai + bi), 1);
+                    xr[k2] = half((int<18>) (ar - br), 1);
+                    xi[k2] = half((int<18>) (ai - bi), 1);
+                }
+                k++;
+            }
+            // twiddle multiply (not after the last unit): W^(n * s), n from the low bits of k,
+            // s = 0, 2, 1, 3 for the four quarters of each block of m
+            if (m > 4) {
+                k = 0;
+                while (k < 64) {
+                    u4 n = (u4) k;                      // span 64: k mod 16
+                    if (m == 16) {
+                        n = (u4) ((k & 3) << 2);        // span 16: (k mod 4) * 4
+                    }
+                    u2 s = 0;
+                    if ((k & q) != 0) { s = (u2) (s + 2); }
+                    if ((k & h) != 0) { s = (u2) (s + 1); }
+                    u6 addr = (u6) (n * s);
+                    if (addr != 0) {
+                        int<16> ar = xr[k]; int<16> ai = xi[k];
+                        int<16> br = twRe[addr]; int<16> bi = twIm[addr];
+                        xr[k] = (int<16>) (q15(ar, br) - q15(ai, bi));
+                        xi[k] = (int<16>) (q15(ar, bi) + q15(ai, br));
+                    }
+                    k++;
+                }
+            }
+            m = (u7) (m >> 2);
+        }
+
+        k = 0;
+        while (k < 64) {
+            outRe.write(xr[k]);
+            outIm.write(xi[k]);
+            k++;
+        }
+    }
+}
+
+network Fft64_test {
+    properties { test: { terminate: "sink.finished" } }
+
+    dut = new Fft64();
+
+    // frame 1: the original project's own input4.txt (a cosine at bin 1, amplitude 1.0); frame 2: random samples with
+    // -32768 in both halves (wrap-around in the -j negation and the butterflies)
+    source = new task {
+        out stream int<16> re;
+        out stream int<16> im;
+        int<16> inRe[128] = {
+            32765, 32607, 32135, 31354, 30271, 28896, 27243, 25327, 23168, 20786, 18203, 15445, 12539, 9511, 6392, 3212,
+            0, -3212, -6392, -9511, -12539, -15445, -18203, -20786, -23168, -25327, -27243, -28896, -30271, -31354, -32135, -32607,
+            -32765, -32607, -32135, -31354, -30271, -28896, -27243, -25327, -23168, -20786, -18203, -15445, -12539, -9511, -6392, -3212,
+            0, 3212, 6392, 9511, 12539, 15445, 18203, 20786, 23168, 25327, 27243, 28896, 30271, 31354, 32135, 32607,
+            -32768, -12996, 18982, -26440, -23274, -20431, 15163, -25166, -4628, -27854, -21503, 24070, 22042, -23612, -1224, -20879,
+            22874, -25021, -16542, -3508, -24660, 19225, -26269, -3791, -26663, -15313, 5191, 22169, -13861, -17329, 7665, -9080,
+            -32768, -8144, 16042, -19998, -24539, -24956, -5773, 32298, 23277, 8407, 28259, 26631, 14625, 6523, -207, -9206,
+            -774, -22040, 6586, 32127, 12252, 26061, 4972, -23174, -17293, 22036, -11147, 12065, -12848, 31321, 22504, -27630
+        };
+        int<16> inIm[128] = {
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            -32768, 8355, 11812, 13130, 32332, 27027, -23756, -20501, 2613, 29373, -24249, -24816, 7812, 25643, 4534, 17798,
+            12714, -29811, 27747, 13823, -10742, -17421, 31941, -25041, -4168, 4906, -15816, -313, 19385, 18474, 32310, -22207,
+            32767, 26107, 19876, 3648, -14821, 23661, 3725, 21665, 14256, 17097, -2523, -12987, -21892, -9671, -12938, -2365,
+            -2185, -31187, 30797, -8868, 1670, 4185, -32232, -13674, 22144, 15630, 8993, -16320, -25692, 27085, 18661, 19407
+        };
+        u8 i = 0;
+        void loop() {
+            if (i < 128) {
+                re.write(inRe[i]);
+                im.write(inIm[i]);
+                i++;
+            }
+        }
+    };
+
+    // expected values: frame 1 equals the original project's output4.txt (bit-reversed), frame 2 from an integer
+    // model of the original's arithmetic (checked against output4.txt / output5.txt)
+    sink = new task {
+        in stream int<16> outRe;
+        in stream int<16> outIm;
+        bool finished = false;
+        int<16> expRe[128] = {
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            16383, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 16383,
+            -2812, 427, 553, -5605, -3041, 3539, 999, -2651, -661, 3776, -4524, 2077, -2250, 695, 1314, -2693,
+            -1411, -2880, 1624, -6413, 928, -4346, -811, 2216, 632, -2355, 798, 715, -4684, -5221, 2428, -3128,
+            1006, 1560, 1171, -904, -2319, 2648, -1944, -4345, 3625, 1204, 2199, 3819, -5522, 1288, -2284, 2530,
+            -992, 296, -722, 2034, -2713, -1239, 235, -480, -543, 2562, -234, 156, -553, -297, 227, -1463
+        };
+        int<16> expIm[128] = {
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            -1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0,
+            -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 1,
+            3033, 476, 299, -1720, -646, 2156, 758, 1316, 4424, 1496, -294, -2760, -5540, -1178, 1924, -1111,
+            2858, -5475, -2813, 1141, -2168, -509, 1133, -3309, 1507, -742, -1914, 1649, -118, 767, 1842, 3518,
+            3056, -3114, -2428, 2032, 709, 1779, -5005, -3585, -1264, -4106, 2497, -3333, -4201, -3363, -95, -1872,
+            103, -1804, -2870, -149, 740, -1694, 33, 2406, -955, -924, -504, -664, -651, 2928, -1106, -5358
+        };
+        u8 n = 0;
+        void loop() {
+            int<16> a = outRe.read();
+            int<16> b = outIm.read();
+            assert(a == expRe[n]);
+            assert(b == expIm[n]);
+            n++;
+            if (n == 128) { finished = true; }
+        }
+    };
+
+    dut.reads(source.re, source.im);
+    sink.reads(dut.outRe, dut.outIm);
+}

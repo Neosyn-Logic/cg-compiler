@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of rtl/axis_arb_mux.v (with rtl/arbiter.v and rtl/priority_encoder.v)
+// of alexforencich/verilog-axis.
+// The original is:
+//   Copyright (c) 2014-2018 Alex Forencich (axis_arb_mux.v)
+//   Copyright (c) 2014-2021 Alex Forencich (arbiter.v, priority_encoder.v)
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.axisarbmux;
+
+// AXI4-Stream arbitrated multiplexer: four input streams merged into one
+// output, a whole FRAME at a time.
+//
+// * Each input has a one-beat holding register (sdReg/svReg/...). An input is
+//   ready when its register is empty or when its register is being forwarded
+//   this cycle (it is granted and the output side can accept).
+// * A round-robin arbiter (lowest-numbered input first, then rotating past the
+//   last winner) picks an input. The grant is held until the granted input's
+//   LAST beat goes out (the acknowledge), so frames never interleave.
+// * The output side is a skid-buffer register stage (output + temp register,
+//   registered internal ready), like the AXI-Stream register slice.
+//
+// Ports are packed one lane per input: lane i of s_axis_tvalid is input i's
+// valid, bits 8i+7..8i of s_axis_tdata its data.
+//
+// Fixed configuration: 4 inputs, 8-bit tdata, tlast, 1-bit tuser, no tkeep /
+// tid / tdest, round-robin arbitration with input 0 first.
+//
+// Every output is a register: each loop() computes the next state, drives the
+// ports from it, then stores it.
+
+// index of the lowest set bit (0 when none)
+const u2 lowestBit(u4 r) {
+    u2 i = 0;
+    if (r[0]) { i = 0; }
+    else if (r[1]) { i = 1; }
+    else if (r[2]) { i = 2; }
+    else if (r[3]) { i = 3; }
+    return i;
+}
+
+const u4 oneHot(u2 i) {
+    u4 m = 1;
+    if (i == 1) { m = 2; }
+    else if (i == 2) { m = 4; }
+    else if (i == 3) { m = 8; }
+    return m;
+}
+
+// round-robin mask after granting input i: the inputs ABOVE i
+const u4 aboveMask(u2 i) {
+    u4 m = 0xE;
+    if (i == 1) { m = 0xC; }
+    else if (i == 2) { m = 0x8; }
+    else if (i == 3) { m = 0x0; }
+    return m;
+}
+
+task AxisArbMux {
+    properties {
+        test: {
+            // four inputs offer frames at once (input 0: 3 beats then 2, input 1: 1 then 2, input 2: 2 with
+            // tuser, input 3: 4); round robin from input 0, whole frames, output stalls at cycles 9-11, 17, 22-23.
+            // Inputs come from AXI-legal sources driven by the original's tready; outputs = the original's.
+            s_axis_tdata:  [0x210001, 0x221102, 0x31221503, 0x32221503, 0x32221503, 0x32221603, 0x32221603, 0x32221605, 0x33221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606, 0x34221606],
+            s_axis_tvalid: [5, 7, 15, 14, 14, 14, 10, 11, 11, 11, 3, 3, 3, 3, 3, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            s_axis_tlast:  [0, 6, 5, 4, 4, 6, 2, 2, 3, 11, 3, 3, 3, 3, 3, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            s_axis_tuser:  [0, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            m_axis_tready: [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            s_axis_tready: [11, 9, 1, 3, 5, 5, 13, 12, 12, 4, 4, 4, 12, 13, 13, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15],
+            m_axis_tvalid: [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            m_axis_tdata:  [0, 1, 2, 3, 17, 33, 34, 49, 50, 50, 50, 50, 51, 52, 5, 6, 21, 21, 22, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+            m_axis_tlast:  [0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            m_axis_tuser:  [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        }
+    }
+
+    in  u32  s_axis_tdata;
+    in  u4   s_axis_tvalid;
+    out u4   s_axis_tready;
+    in  u4   s_axis_tlast;
+    in  u4   s_axis_tuser;
+
+    out u8   m_axis_tdata;
+    out bool m_axis_tvalid;
+    in  bool m_axis_tready;
+    out bool m_axis_tlast;
+    out bool m_axis_tuser;
+
+    // input holding registers, one per input
+    u8   sdReg[4];
+    u4   svReg = 0;
+    u4   slReg = 0;
+    u4   suReg = 0;
+
+    // arbiter state
+    u4   grant = 0;
+    bool grantValid = false;
+    u2   grantIdx = 0;
+    u4   mask = 0;
+
+    // output skid stage
+    bool readyInt = false;     // registered "output stage can accept"
+    u8   mData = 0;
+    bool mValid = false;
+    bool mLast = false;
+    bool mUser = false;
+    u8   tData = 0;
+    bool tValid = false;
+    bool tLast = false;
+    bool tUser = false;
+
+    void loop() {
+        u32  sd = s_axis_tdata.read();
+        u4   sv = s_axis_tvalid.read();
+        u4   sl = s_axis_tlast.read();
+        u4   su = s_axis_tuser.read();
+        bool mr = m_axis_tready.read();
+
+        u4 readyAll = readyInt ? (u4) 0xF : (u4) 0;
+        u4 sReady = (u4) (~svReg | (readyAll & grant));
+
+        // ---- arbiter: request = new data, or held data not yet granted ----
+        u4 request = (u4) (sv | (svReg & ~grant));
+        u4 acknowledge = (u4) (grant & svReg & readyAll & slReg);
+
+        u4   grantN = 0;
+        bool grantValidN = false;
+        u2   grantIdxN = 0;
+        u4   maskN = mask;
+        if (grantValid && (u4) (grant & acknowledge) == 0) {
+            grantN = grant;                      // frame in progress: hold
+            grantValidN = grantValid;
+            grantIdxN = grantIdx;
+        } else if (request != 0) {
+            u4 masked = (u4) (request & mask);
+            u2 idx = lowestBit(request);
+            if (masked != 0) {
+                idx = lowestBit(masked);
+            }
+            grantN = oneHot(idx);
+            grantValidN = true;
+            grantIdxN = idx;
+            maskN = aboveMask(idx);
+        }
+
+        // ---- the granted input's held beat, offered to the output stage ----
+        u4 selV = (u4) (svReg & oneHot(grantIdx));
+        bool vInt = selV != 0 && readyInt && grantValid;
+        u8 dInt = sdReg[grantIdx];
+        bool lInt = (u4) (slReg & oneHot(grantIdx)) != 0;
+        bool uInt = (u4) (suReg & oneHot(grantIdx)) != 0;
+
+        // ---- output skid stage ----
+        bool readyIntN = mr || (!tValid && (!mValid || !vInt));
+        bool mValidN = mValid;
+        bool tValidN = tValid;
+        u8   mDataN = mData;
+        bool mLastN = mLast;
+        bool mUserN = mUser;
+        if (readyInt) {
+            if (mr || !mValid) {
+                mValidN = vInt;
+                mDataN = dInt;
+                mLastN = lInt;
+                mUserN = uInt;
+            } else {
+                tValidN = vInt;
+                tData = dInt;
+                tLast = lInt;
+                tUser = uInt;
+            }
+        } else if (mr) {
+            mValidN = tValid;
+            tValidN = false;
+            mDataN = tData;
+            mLastN = tLast;
+            mUserN = tUser;
+        }
+
+        // ---- input holding registers load when their input is ready ----
+        u4 svN = svReg;
+        u4 slN = slReg;
+        u4 suN = suReg;
+        u4 bit = 1;
+        u32 lane = sd;
+        for (int k = 0; k < 4; k++) {
+            if ((u4) (sReady & bit) != 0) {
+                sdReg[k] = (u8) lane;
+                // copy lane k's valid/last/user bits. (Written as set-or-clear rather than the masked
+                // merge (x & ~bit) | (y & bit): this compiler version generates that merge wrongly when bit == 1.)
+                if ((u4) (sv & bit) != 0) { svN = (u4) (svN | bit); } else { svN = (u4) (svN & ~bit); }
+                if ((u4) (sl & bit) != 0) { slN = (u4) (slN | bit); } else { slN = (u4) (slN & ~bit); }
+                if ((u4) (su & bit) != 0) { suN = (u4) (suN | bit); } else { suN = (u4) (suN & ~bit); }
+            }
+            bit = (u4) (bit << 1);
+            lane = (u32) (lane >> 8);
+        }
+
+        u4 readyAllN = readyIntN ? (u4) 0xF : (u4) 0;
+        u4 sReadyN = (u4) (~svN | (readyAllN & grantN));
+
+        s_axis_tready.write(sReadyN);
+        m_axis_tvalid.write(mValidN);
+        m_axis_tdata.write(mDataN);
+        m_axis_tlast.write(mLastN);
+        m_axis_tuser.write(mUserN);
+
+        svReg = svN;
+        slReg = slN;
+        suReg = suN;
+        grant = grantN;
+        grantValid = grantValidN;
+        grantIdx = grantIdxN;
+        mask = maskN;
+        readyInt = readyIntN;
+        mValid = mValidN;
+        tValid = tValidN;
+        mData = mDataN;
+        mLast = mLastN;
+        mUser = mUserN;
+    }
+}

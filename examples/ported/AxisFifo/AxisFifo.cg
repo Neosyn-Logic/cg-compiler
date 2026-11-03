@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of rtl/axis_fifo.v of alexforencich/verilog-axis.
+// The original is:
+//   Copyright (c) 2013-2023 Alex Forencich
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.axisfifo;
+
+// AXI4-Stream FIFO, 16 entries of 8-bit tdata + tlast + 1-bit tuser.
+//
+// Storage is a register array addressed by 5-bit read/write pointers: the low
+// 4 bits index the array, the top bit tells a full FIFO (pointers differ only
+// in the top bit) from an empty one (pointers equal).
+//
+// The read side is a two-stage pipeline in front of the downstream: stage 0
+// is the registered RAM read, stage 1 is the output register that drives
+// m_axis_*. A stage moves forward when the output is taken or when the stage
+// in front of it is empty, so bubbles collapse and the FIFO streams one beat
+// per cycle. Latency from an empty FIFO is 3 cycles (write, RAM read, output).
+//
+// status_depth counts the words written but not yet read out of the RAM;
+// status_depth_commit is the same here (plain FIFO mode: every word commits as
+// it is written). Both are registered, one cycle behind the pointers.
+//
+// All ports are plain wires and every output is a register: each loop()
+// computes the next value of every register, drives the ports with it and
+// stores it.
+task AxisFifo {
+    properties {
+        test: {
+            s_axis_tdata:        [16, 17, 18, 0, 0, 0, 0, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            s_axis_tvalid:       [1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            s_axis_tlast:        [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            s_axis_tuser:        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            m_axis_tready:       [1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            s_axis_tready:       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            m_axis_tvalid:       [0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            m_axis_tdata:        [0, 0, 16, 17, 18, 0, 0, 0, 0, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 33, 33, 34, 34, 35, 35, 36, 36, 37, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44],
+            m_axis_tlast:        [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            m_axis_tuser:        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            status_depth:        [0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16, 15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            status_depth_commit: [0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16, 15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        }
+    }
+
+    in  u8   s_axis_tdata;
+    in  bool s_axis_tvalid;
+    out bool s_axis_tready;
+    in  bool s_axis_tlast;
+    in  bool s_axis_tuser;
+
+    out u8   m_axis_tdata;
+    out bool m_axis_tvalid;
+    in  bool m_axis_tready;
+    out bool m_axis_tlast;
+    out bool m_axis_tuser;
+
+    out u5   status_depth;
+    out u5   status_depth_commit;
+
+    u8   memData[16];
+    bool memLast[16];
+    bool memUser[16];
+    u5   wrPtr = 0;
+    u5   wrPtrCommit = 0;
+    u5   rdPtr = 0;
+    u8   data0 = 0;            // stage 0: registered RAM read
+    bool last0 = false;
+    bool user0 = false;
+    bool valid0 = false;
+    u8   data1 = 0;            // stage 1: the output register
+    bool last1 = false;
+    bool user1 = false;
+    bool valid1 = false;
+
+    void loop() {
+        u8   sd = s_axis_tdata.read();
+        bool sl = s_axis_tlast.read();
+        bool su = s_axis_tuser.read();
+        bool sv = s_axis_tvalid.read();
+        bool mr = m_axis_tready.read();
+
+        bool full = wrPtr == (u5) (rdPtr ^ 0x10);
+        bool empty = wrPtrCommit == rdPtr;
+
+        // ---- status: registered differences of the CURRENT pointers ----
+        u5 depthNext = (u5) (wrPtr - rdPtr);
+        u5 depthCommitNext = (u5) (wrPtrCommit - rdPtr);
+
+        // ---- read side: RAM read stage, then output stage ----
+        // read the RAM BEFORE this cycle's write: a registered RAM read sees the old word
+        u4 ra = (u4) rdPtr;
+        u8   rData = memData[ra];
+        bool rLast = memLast[ra];
+        bool rUser = memUser[ra];
+
+        bool v0 = valid0;
+        bool v1 = valid1;
+        u8   d0 = data0;
+        bool l0 = last0;
+        bool x0 = user0;
+        u8   d1 = data1;
+        bool l1 = last1;
+        bool x1 = user1;
+        u5 rdNext = rdPtr;
+        if (mr) {
+            v1 = false;                   // output taken
+        }
+        if (mr || !valid1) {
+            v1 = valid0;                  // stage 0 moves into the output register
+            d1 = data0;
+            l1 = last0;
+            x1 = user0;
+            v0 = false;
+        }
+        if (mr || !(valid0 && valid1)) {
+            v0 = false;                   // stage 0 reloads from the RAM
+            d0 = rData;
+            l0 = rLast;
+            x0 = rUser;
+            if (!empty) {
+                v0 = true;
+                rdNext = (u5) (rdPtr + 1);
+            }
+        }
+
+        // ---- write side ----
+        u5 wrNext = wrPtr;
+        if (!full && sv) {
+            u4 wa = (u4) wrPtr;
+            memData[wa] = sd;
+            memLast[wa] = sl;
+            memUser[wa] = su;
+            wrNext = (u5) (wrPtr + 1);
+        }
+
+        bool fullNext = wrNext == (u5) (rdNext ^ 0x10);
+
+        s_axis_tready.write(!fullNext);
+        m_axis_tvalid.write(v1);
+        m_axis_tdata.write(d1);
+        m_axis_tlast.write(l1);
+        m_axis_tuser.write(x1);
+        status_depth.write(depthNext);
+        status_depth_commit.write(depthCommitNext);
+
+        wrPtr = wrNext;
+        wrPtrCommit = wrNext;
+        rdPtr = rdNext;
+        valid0 = v0;
+        valid1 = v1;
+        data0 = d0;
+        last0 = l0;
+        user0 = x0;
+        data1 = d1;
+        last1 = l1;
+        user1 = x1;
+    }
+}

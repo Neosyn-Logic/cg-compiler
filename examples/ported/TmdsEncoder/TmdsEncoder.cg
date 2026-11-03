@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of lib/display/tmds_encoder_dvi.sv of projf/projf-explore.
+// The original is:
+//   Copyright (c) 2023 Will Green, Project F
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.tmdsencoder;
+
+// TMDS encoder for DVI: 8-bit colour data or 2-bit control data to a 10-bit
+// DC-balanced symbol, one per pixel clock. Port of tmds_encoder_dvi.sv from
+// projf/projf-explore (MIT); no parameters.
+// Stage 1 (transition minimising): chain the data bits with XOR, or with XNOR
+// when the byte has more than four ones (or exactly four and bit 0 clear); bit 8
+// says which. Stage 2 (DC balancing): a running bias decides whether to send
+// the 8 chained bits as they are or inverted (bit 9 says which).
+task TmdsEncoder {
+    in u8 data_in;
+    in u2 ctrl_in;
+    in bool de;
+    out u10 tmds;
+
+    int<5> bias = 0;
+    u10 sym = 0x354;          // the control symbol for ctrl 00, also the reset value
+
+    void loop() {
+        u8 d = data_in.read();
+        u2 c = ctrl_in.read();
+        bool en = de.read();
+
+        // ones in the input byte
+        u4 n1 = 0;
+        u8 w = d;
+        for (int i = 0; i < 8; i++) {
+            if (w[0]) { n1++; }
+            w = (u8) (w >> 1);
+        }
+        bool use_xnor = n1 > 4 || (n1 == 4 && !d[0]);
+
+        // the chained bits, built LSB first into the top of qm and shifted down
+        bool q = d[0];
+        u8 qm = q ? (u8) 0x80 : (u8) 0;
+        w = (u8) (d >> 1);
+        for (int i = 1; i < 8; i++) {
+            q = use_xnor ? !(q ^ w[0]) : (q ^ w[0]);
+            qm = (u8) ((qm >> 1) | (q ? (u8) 0x80 : (u8) 0));
+            w = (u8) (w >> 1);
+        }
+        bool qm8 = !use_xnor;
+
+        // disparity of the chained bits: ones - zeros, -8..+8
+        u4 ones = 0;
+        w = qm;
+        for (int i = 0; i < 8; i++) {
+            if (w[0]) { ones++; }
+            w = (u8) (w >> 1);
+        }
+        int<5> balance = (int<5>) ((int<6>) ones + (int<6>) ones - 8);
+        // The sign tests use `ones` (balance > 0 is ones > 4): comparing the
+        // narrowed balance itself is emitted as an UNSIGNED compare in Verilog
+        // by this compiler version.
+        bool balPos = ones > 4;
+        bool balNeg = ones < 4;
+
+        u10 hi9 = qm8 ? (u10) 0x100 : (u10) 0;
+        u8 nqm = (u8) ~qm;
+        if (!en) {
+            if (c == 0) { sym = 0x354; }          // 1101010100
+            else if (c == 1) { sym = 0x0AB; }     // 0010101011
+            else if (c == 2) { sym = 0x154; }     // 0101010100
+            else { sym = 0x2AB; }                 // 1010101011
+            bias = 0;
+        } else if (bias == 0 || ones == 4) {
+            if (!qm8) {
+                sym = (u10) (0x200 | nqm);
+                bias = (int<5>) (bias - balance);
+            } else {
+                sym = (u10) (0x100 | qm);
+                bias = (int<5>) (bias + balance);
+            }
+        } else if ((bias > 0 && balPos) || (bias < 0 && balNeg)) {
+            sym = (u10) (0x200 | hi9 | nqm);
+            bias = (int<5>) (bias + (qm8 ? 2 : 0) - balance);
+        } else {
+            sym = (u10) (hi9 | qm);
+            bias = (int<5>) (bias - (qm8 ? 0 : 2) + balance);
+        }
+        tmds.write(sym);
+    }
+}
+
+network TmdsEncoder_test {
+    properties { test: { terminate: "monitor.finished" } }
+
+    dut = new TmdsEncoder();
+
+    // Sends blanking (each control code) and runs of pixel data (fixed patterns,
+    // then pseudo-random bytes), decodes every symbol back and checks it, checks
+    // the choice of XOR/XNOR (bit 8) and of inversion (bit 9), and tracks the
+    // running disparity of the data symbols.
+    monitor = new task {
+        out u8 data_in;
+        out u2 ctrl_in;
+        out bool de;
+        in u10 tmds;
+        bool finished = false;
+        u8 fixed[8] = {0x00, 0xFF, 0x0F, 0xF0, 0xAA, 0x55, 0x10, 0xEF};
+        u12 t = 0;
+        u8 lfsr = 0xE1;
+        // what was sent 1 and 2 cycles ago (the encoder answers 2 cycles later)
+        u8 d1 = 0;
+        u8 d2 = 0;
+        u2 c1 = 0;
+        u2 c2 = 0;
+        bool e1 = false;
+        bool e2 = false;
+        int<8> running = 0;
+        u8 worst = 0;                // largest |running| seen
+        u12 dataSyms = 0;
+        void loop() {
+            u10 s = tmds.read();
+            if (t >= 3) {
+                if (!e2) {
+                    // control symbols
+                    if (c2 == 0) { assert(s == 0x354); }
+                    if (c2 == 1) { assert(s == 0x0AB); }
+                    if (c2 == 2) { assert(s == 0x154); }
+                    if (c2 == 3) { assert(s == 0x2AB); }
+                    running = 0;
+                } else {
+                    // decode: undo the inversion, then the XOR / XNOR chain
+                    u8 x = s[9] ? (u8) ~s[7:0] : (u8) s[7:0];
+                    u8 back = (u8) (x ^ (x << 1));
+                    if (!s[8]) { back = (u8) (back ^ 0xFE); }
+                    assert(back == d2);
+                    // bit 8: XNOR chain (0) exactly when the byte has more than
+                    // four ones, or four with bit 0 clear
+                    u4 n1 = 0;
+                    u8 v = d2;
+                    for (int i = 0; i < 8; i++) {
+                        if (v[0]) { n1++; }
+                        v = (u8) (v >> 1);
+                    }
+                    assert(s[8] == !(n1 > 4 || (n1 == 4 && !d2[0])));
+                    // bit 9: the DC rule. The encoder's bias is twice `running`;
+                    // `x` holds the chained bits before any inversion.
+                    u4 nq = 0;
+                    v = x;
+                    for (int i = 0; i < 8; i++) {
+                        if (v[0]) { nq++; }
+                        v = (u8) (v >> 1);
+                    }
+                    if (running == 0 || nq == 4) {
+                        assert(s[9] == !s[8]);
+                    } else {
+                        assert(s[9] == ((running > 0) == (nq > 4)));
+                    }
+                    // DC balance: ones - 5 per symbol, summed over the data run
+                    u4 ones = 0;
+                    u10 w = s;
+                    for (int i = 0; i < 10; i++) {
+                        if (w[0]) { ones++; }
+                        w = (u10) (w >> 1);
+                    }
+                    running = (int<8>) (running + ones - 5);
+                    // |running| <= 10, tested as an unsigned offset: this compiler version emits the
+                    // signed compare `running >= -10` as an unsigned one in Verilog.
+                    assert((u8) (running + 10) <= 20);
+                    // magnitude computed unsigned, for the same reason as above
+                    u8 r8 = (u8) running;
+                    u8 mag = r8[7] ? (u8) (0 - r8) : r8;
+                    if (mag > worst) { worst = mag; }
+                    dataSyms++;
+                }
+            }
+            // stimulus: 0-63 blanking with ctrl = t / 16, then pixel runs
+            u8 d = 0;
+            u2 c = 0;
+            bool e = false;
+            if (t < 64) {
+                c = (u2) (t >> 4);
+            } else if (t < 64 + 256) {
+                e = true;
+                d = fixed[(u3) (t >> 5)];         // each pattern 32 times
+            } else if (t < 64 + 256 + 8) {
+                c = 1;
+            } else {
+                e = (t & 0x3F) < 50;              // 50 pixels, 14 blanking
+                d = lfsr;
+                c = (u2) (t >> 6);
+                bool fb = lfsr[7] ^ lfsr[5] ^ lfsr[4] ^ lfsr[3];
+                lfsr = (u8) ((lfsr << 1) | (fb ? (u8) 1 : (u8) 0));
+            }
+            data_in.write(d);
+            ctrl_in.write(c);
+            de.write(e);
+            d2 = d1; c2 = c1; e2 = e1;
+            d1 = d; c1 = c; e1 = e;
+            t++;
+            if (t == 3000) {
+                assert(dataSyms > 2000);
+                assert(worst >= 4);           // the bias really moved
+                finished = true;
+            }
+        }
+    };
+
+    dut.reads(monitor.data_in, monitor.ctrl_in, monitor.de);
+    monitor.reads(dut.tmds);
+}

@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of rtl/uart_tx.v of alexforencich/verilog-uart.
+// The original is:
+//   Copyright (c) 2014-2017 Alex Forencich
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.axisuarttx;
+
+// AXI4-Stream UART transmitter: 8 data bits, no parity, one stop bit, LSB first.
+// Port of uart_tx from alexforencich/verilog-uart (MIT), DATA_WIDTH = 8.
+// One bit lasts prescale * 8 clock cycles; prescale is a run-time input.
+// Every output is a register: each cycle the task computes the registers' next
+// values and writes them, so the ports match the original cycle for cycle.
+task AxisUartTx {
+    in u8 s_axis_tdata;
+    in bool s_axis_tvalid;
+    out bool s_axis_tready;
+    out bool txd;
+    out bool busy;
+    in u16 prescale;
+
+    bool tready_r = false;
+    bool txd_r = true;
+    bool busy_r = false;
+    u9 data_r = 0;          // stop bit + data bits still to shift out
+    u19 pre = 0;            // clock cycles left in the current bit
+    u4 bit_cnt = 0;         // bits left in the frame
+
+    void loop() {
+        u8 d = s_axis_tdata.read();
+        bool v = s_axis_tvalid.read();
+        u19 period = (u19) ((u19) prescale.read() << 3);
+
+        if (pre != 0) {
+            tready_r = false;
+            pre = (u19) (pre - 1);
+        } else if (bit_cnt == 0) {
+            // idle: ready toggles while a byte is offered, so the byte loaded in
+            // the first cycle is handshaken in the second one
+            bool was = tready_r;
+            tready_r = true;
+            busy_r = false;
+            if (v) {
+                tready_r = !was;
+                pre = (u19) (period - 1);
+                bit_cnt = 9;
+                data_r = (u9) (0x100 | d);
+                txd_r = false;              // start bit
+                busy_r = true;
+            }
+        } else if (bit_cnt != 1) {
+            bit_cnt--;
+            pre = (u19) (period - 1);
+            txd_r = data_r[0];
+            data_r = (u9) (data_r >> 1);
+        } else {
+            bit_cnt = 0;
+            pre = period;                   // stop bit is one cycle longer
+            txd_r = true;
+        }
+
+        s_axis_tready.write(tready_r);
+        txd.write(txd_r);
+        busy.write(busy_r);
+    }
+}
+
+network AxisUartTx_test {
+    properties { test: { terminate: "monitor.finished" } }
+
+    dut = new AxisUartTx();
+
+    // AXI-Stream source: offers each byte until the handshake (valid and ready
+    // in the same cycle). After every third byte it waits 120 cycles, longer
+    // than a frame, so the transmitter sits idle with ready high; the next byte
+    // then follows its predecessor with no gap.
+    src = new task {
+        out u8 tdata;
+        out bool tvalid;
+        out u16 prescale;
+        in bool tready;
+        u8 msg[18] = {0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80,
+                      0x00, 0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF};
+        u5 idx = 0;
+        bool vld = false;
+        u7 gap = 3;
+        void loop() {
+            bool r = tready.read();
+            if (vld && r) {
+                vld = false;
+                idx++;
+                gap = (idx == 3 || idx == 6 || idx == 9 || idx == 12 || idx == 15) ? (u7) 120 : (u7) 0;
+            }
+            if (!vld && idx < 18) {
+                if (gap == 0) {
+                    vld = true;
+                } else {
+                    gap--;
+                }
+            }
+            tdata.write(idx < 18 ? msg[idx] : (u8) 0);
+            tvalid.write(vld);
+            prescale.write(1);
+        }
+    };
+
+    // Decodes the serial line: 8 cycles per bit, sampled mid-bit.
+    monitor = new task {
+        in bool txd;
+        in bool busy;
+        bool finished = false;
+        u8 expect[18] = {0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80,
+                         0x00, 0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF};
+        u5 n = 0;
+        bool started = false;      // the line has been high once (after reset)
+        bool inFrame = false;
+        u7 pos = 0;                // cycle within the frame
+        u8 sh = 0;
+        u10 idleRun = 0;
+        u8 since = 0;              // cycles since the last start edge
+        bool seen = false;
+        void loop() {
+            bool l = txd.read();
+            bool b = busy.read();
+            if (since != 255) { since++; }
+            if (inFrame) {
+                assert(b);
+                if (pos[2:0] == 4) {
+                    u4 bitno = (u4) (pos >> 3);
+                    if (bitno == 0) {
+                        assert(!l);                    // start bit
+                    } else if (bitno <= 8) {
+                        sh = (u8) ((sh >> 1) | (l ? (u8) 0x80 : (u8) 0));
+                    } else {
+                        assert(l);                     // stop bit
+                        assert(sh == expect[n]);
+                        n++;
+                        inFrame = false;
+                    }
+                }
+                pos++;
+            } else if (started && !l) {
+                // a whole frame is 8 + 64 + 9 cycles: the stop bit lasts one cycle more
+                // back to back, or after one of the source's long pauses
+                if (seen) { assert(since == 81 || since >= 120); }
+                seen = true;
+                since = 0;
+                inFrame = true;
+                pos = 1;
+                idleRun = 0;
+            } else {
+                if (l) { started = true; }
+                idleRun++;
+                if (n == 18 && idleRun == 40) {
+                    assert(!b);
+                    finished = true;
+                }
+            }
+        }
+    };
+
+    dut.reads(src.tdata, src.tvalid, src.prescale);
+    src.reads(dut.s_axis_tready);
+    monitor.reads(dut.txd, dut.busy);
+}

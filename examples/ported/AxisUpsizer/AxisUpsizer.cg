@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of rtl/axis_adapter.v (8 to 32 bits) of alexforencich/verilog-axis.
+// The original is:
+//   Copyright (c) 2014-2023 Alex Forencich
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.axisupsizer;
+
+// AXI4-Stream width adapter, 8-bit to 32-bit (upsizer).
+//
+// Four input bytes are packed into one output word, the first byte in the
+// lowest lane (bits 7..0). tkeep on the output marks the lanes that hold data:
+// a frame whose length is not a multiple of four ends with a partial word
+// (tkeep 0001, 0011 or 0111). tlast/tuser of the output word are those of its
+// last input byte.
+//
+// `seg` is the lane the next input byte goes to. While the output word is
+// held (valid and not taken), one input byte can still be accepted into a
+// one-beat holding register; s_axis_tready is low while that register is full.
+//
+// Fixed configuration: 8-bit in (no tkeep), 32-bit out with tkeep, tlast,
+// 1-bit tuser. Every output is a register: each loop() computes the next state,
+// drives the ports, then stores it.
+task AxisUpsizer {
+    properties {
+        test: {
+            // frames of 8, 3, 1 (tuser), 6 and 5 bytes -> full and partial words; the output stalls twice, so a
+            // byte waits in the holding register. Inputs from an AXI-legal source driven by the original's
+            // tready; outputs = the original's.
+            s_axis_tdata:  [16, 17, 18, 19, 20, 21, 22, 23, 23, 32, 33, 34, 48, 48, 48, 64, 65, 66, 67, 68, 69, 80, 81, 82, 83, 84, 84, 84, 84, 84, 84, 84, 84, 84, 84, 84, 84, 84, 84, 84],
+            s_axis_tvalid: [1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            s_axis_tlast:  [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            s_axis_tuser:  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            m_axis_tready: [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            s_axis_tready: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            m_axis_tvalid: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            m_axis_tdata:  [0x10, 0x1110, 0x121110, 0x13121110, 0x13121114, 0x13121514, 0x13161514, 0x17161514, 0x17161517, 0x17161520, 0x17162120, 0x17222120, 0x17222120, 0x17222130, 0x17222130, 0x17222140, 0x17224140, 0x17424140, 0x43424140, 0x43424144, 0x43424544, 0x43424550, 0x43425150, 0x43525150, 0x53525150, 0x53525150, 0x53525150, 0x53525154, 0x53525154, 0x53525154, 0x53525154, 0x53525154, 0x53525154, 0x53525154, 0x53525154, 0x53525154, 0x53525154, 0x53525154, 0x53525154, 0x53525154],
+            m_axis_tkeep:  [1, 3, 7, 15, 1, 3, 7, 15, 1, 1, 3, 7, 7, 1, 1, 1, 3, 7, 15, 1, 3, 1, 3, 7, 15, 15, 15, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            m_axis_tlast:  [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            m_axis_tuser:  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        }
+    }
+
+    in  u8   s_axis_tdata;
+    in  bool s_axis_tvalid;
+    out bool s_axis_tready;
+    in  bool s_axis_tlast;
+    in  bool s_axis_tuser;
+
+    out u32  m_axis_tdata;
+    out u4   m_axis_tkeep;
+    out bool m_axis_tvalid;
+    in  bool m_axis_tready;
+    out bool m_axis_tlast;
+    out bool m_axis_tuser;
+
+    u2   seg = 0;
+    u8   hData = 0;            // holding register for a byte that arrives while the output is held
+    bool hValid = false;
+    bool hLast = false;
+    bool hUser = false;
+    u8   lane[4];              // the output word, one byte per lane
+    u4   mKeep = 0;
+    bool mValid = false;
+    bool mLast = false;
+    bool mUser = false;
+
+    const u4 laneBit(u2 i) {
+        u4 m = 1;
+        if (i == 1) { m = 2; }
+        else if (i == 2) { m = 4; }
+        else if (i == 3) { m = 8; }
+        return m;
+    }
+
+    void loop() {
+        u8   sd = s_axis_tdata.read();
+        bool sv = s_axis_tvalid.read();
+        bool sl = s_axis_tlast.read();
+        bool su = s_axis_tuser.read();
+        bool mr = m_axis_tready.read();
+
+        bool sReady = !hValid;
+        bool mValidN = mValid && !mr;
+        u2   segN = seg;
+        bool hValidN = hValid;
+
+        if (!mValid || mr) {
+            // the output register is free: place the next byte (held one first) in lane `seg`
+            u8   b = hValid ? hData : sd;
+            bool bl = hValid ? hLast : sl;
+            bool bu = hValid ? hUser : su;
+            lane[seg] = b;
+            if (seg == 0) {
+                mKeep = 1;             // a new word: only lane 0 so far
+            } else {
+                mKeep = (u4) (mKeep | laneBit(seg));
+            }
+            mLast = bl;
+            mUser = bu;
+            if (hValid || sv) {
+                hValidN = false;
+                if (bl || seg == 3) {
+                    segN = 0;          // word complete (or frame ended): present it
+                    mValidN = true;
+                } else {
+                    segN = (u2) (seg + 1);
+                }
+            }
+        } else if (sv && sReady) {
+            // output held: park the byte
+            hData = sd;
+            hValidN = true;
+            hLast = sl;
+            hUser = su;
+        }
+
+        s_axis_tready.write(!hValidN);
+        m_axis_tvalid.write(mValidN);
+        m_axis_tdata.write((u32) (((u32) lane[3] << 24) | ((u32) lane[2] << 16) | ((u32) lane[1] << 8) | (u32) lane[0]));
+        m_axis_tkeep.write(mKeep);
+        m_axis_tlast.write(mLast);
+        m_axis_tuser.write(mUser);
+
+        seg = segN;
+        hValid = hValidN;
+        mValid = mValidN;
+    }
+}

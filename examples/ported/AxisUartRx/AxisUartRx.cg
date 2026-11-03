@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of rtl/uart_rx.v of alexforencich/verilog-uart.
+// The original is:
+//   Copyright (c) 2014-2017 Alex Forencich
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.axisuartrx;
+
+// AXI4-Stream UART receiver: 8 data bits, no parity, one stop bit, LSB first.
+// Port of uart_rx from alexforencich/verilog-uart (MIT), DATA_WIDTH = 8.
+// One bit lasts prescale * 8 clock cycles; prescale is a run-time input.
+// The line is registered once; a start bit is confirmed half a bit after the
+// falling edge, then every bit is sampled once per bit time. A received byte
+// waits in an output register until the consumer takes it; a new byte that
+// arrives before then replaces it and pulses overrun_error.
+task AxisUartRx {
+    out u8 m_axis_tdata;
+    out bool m_axis_tvalid;
+    in bool m_axis_tready;
+    in bool rxd;
+    out bool busy;
+    out bool overrun_error;
+    out bool frame_error;
+    in u16 prescale;
+
+    u8 tdata_r = 0;
+    bool tvalid_r = false;
+    bool rxd_r = true;
+    bool busy_r = false;
+    bool overrun_r = false;
+    bool frame_r = false;
+    u8 data_r = 0;
+    u19 pre = 0;
+    u4 bit_cnt = 0;
+
+    void loop() {
+        bool line = rxd.read();
+        bool take = m_axis_tready.read();
+        u16 ps = prescale.read();
+        u19 period = (u19) ((u19) ps << 3);
+
+        bool r = rxd_r;              // the registered line, as it stood before this edge
+        bool had = tvalid_r;
+        rxd_r = line;
+        overrun_r = false;
+        frame_r = false;
+
+        if (had && take) {
+            tvalid_r = false;
+        }
+
+        if (pre != 0) {
+            pre = (u19) (pre - 1);
+        } else if (bit_cnt != 0) {
+            if (bit_cnt >= 10) {
+                // middle of the start bit: still low, or a glitch
+                if (!r) {
+                    bit_cnt--;
+                    pre = (u19) (period - 1);
+                } else {
+                    bit_cnt = 0;
+                    pre = 0;
+                }
+            } else if (bit_cnt != 1) {
+                bit_cnt--;
+                pre = (u19) (period - 1);
+                data_r = (u8) ((r ? (u8) 0x80 : (u8) 0) | (data_r >> 1));
+            } else {
+                bit_cnt = 0;
+                if (r) {
+                    tdata_r = data_r;
+                    tvalid_r = true;
+                    overrun_r = had;
+                } else {
+                    frame_r = true;
+                }
+            }
+        } else {
+            busy_r = false;
+            if (!r) {
+                pre = (u19) ((u19) ((u19) ps << 2) - 2);
+                bit_cnt = 10;
+                data_r = 0;
+                busy_r = true;
+            }
+        }
+
+        m_axis_tdata.write(tdata_r);
+        m_axis_tvalid.write(tvalid_r);
+        busy.write(busy_r);
+        overrun_error.write(overrun_r);
+        frame_error.write(frame_r);
+    }
+}
+
+network AxisUartRx_test {
+    properties { test: { terminate: "monitor.finished" } }
+
+    dut = new AxisUartRx();
+
+    // Plays frames on the line at prescale 1 (8 cycles per bit).
+    // kind 0: a good frame; 1: the stop bit is low (framing error);
+    // 2: a 2-cycle low glitch on the idle line (no frame).
+    line = new task {
+        out bool rxd;
+        out u16 prescale;
+        u8 bytes[22] = {0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x55, 0x00,
+                        0x00, 0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF, 0xA5, 0x5A};
+        u2 kinds[22] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        u5 idx = 0;
+        u8 pos = 0;              // cycle within the current symbol
+        u5 lead = 20;            // idle cycles before the first symbol
+        u8 sh = 0;               // data bits still to play, LSB next
+        void loop() {
+            bool lvl = true;
+            if (lead != 0) {
+                lead--;
+            } else if (idx < 22) {
+                u2 k = kinds[idx];
+                u4 bitno = (u4) (pos >> 3);
+                u8 b = bytes[idx];
+                u8 len = 96;
+                if (k == 2) {
+                    lvl = pos >= 2;
+                    len = 40;
+                } else if (bitno == 0) {
+                    lvl = false;
+                    sh = b;
+                } else if (bitno <= 8) {
+                    lvl = sh[0];
+                    if (pos[2:0] == 7) { sh = (u8) (sh >> 1); }
+                } else if (bitno == 9) {
+                    // a broken stop bit is low only around its middle, so the
+                    // line is high again before the receiver looks for a start
+                    lvl = k == 0 || pos[2:0] >= 5;
+                }
+                if (pos == len - 1) {
+                    pos = 0;
+                    idx++;
+                } else {
+                    pos++;
+                }
+            }
+            rxd.write(lvl);
+            prescale.write(1);
+        }
+    };
+
+    // The consumer: takes every byte at once, except for a stretch after the
+    // 19th byte where it stops taking, so that two bytes arrive in a row.
+    monitor = new task {
+        in u8 tdata;
+        in bool tvalid;
+        in bool busy;
+        in bool overrun;
+        in bool ferr;
+        out bool tready;
+        bool finished = false;
+        u8 expect[19] = {0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80,
+                         0x00, 0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF, 0x5A};
+        u5 n = 0;
+        bool rdy = true;
+        u9 hold = 0;
+        u2 ferrs = 0;
+        u2 overruns = 0;
+        u12 cycles = 0;
+        u12 busyCycles = 0;
+        void loop() {
+            u8 d = tdata.read();
+            bool v = tvalid.read();
+            bool o = overrun.read();
+            bool f = ferr.read();
+            bool bz = busy.read();
+            if (bz) { busyCycles++; }
+            if (v && rdy) {
+                assert(n < 19);
+                assert(d == expect[n]);
+                n++;
+                if (n == 18) {
+                    hold = 300;
+                }
+            }
+            if (f) {
+                assert(n == 9);           // after the 9 walking-one bytes
+                ferrs++;
+            }
+            if (o) {
+                assert(n == 18 && v);     // 0x5A replaced the untaken 0xA5
+                assert(d == 0x5A);
+                overruns++;
+            }
+            if (hold != 0) { hold--; }
+            rdy = hold == 0;
+            tready.write(rdy);
+            cycles++;
+            if (cycles == 2400) {
+                assert(n == 19);
+                assert(ferrs == 1);
+                assert(overruns == 1);
+                assert(busyCycles > 1500);
+                assert(!bz);
+                finished = true;
+            }
+        }
+    };
+
+    dut.reads(monitor.tready, line.rxd, line.prescale);
+    monitor.reads(dut.m_axis_tdata, dut.m_axis_tvalid, dut.busy, dut.overrun_error, dut.frame_error);
+}

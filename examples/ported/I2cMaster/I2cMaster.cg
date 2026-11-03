@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of rtl/i2c_master.v of no2fpga/no2misc.
+// The original is:
+//   Copyright (C) 2021  Sylvain Munaut <tnt@246tNt.com>
+//   licensed under the CERN Open Hardware Licence Version 2 - Permissive (CERN-OHL-P-2.0).
+//   The licence text is in LICENSE.original next to this file.
+// Modification notice (CERN-OHL-P-2.0 section 3.3 b): modified by Neosyn on
+// 2026-11-03: the design was rewritten in C⏚ with the original's default parameters;
+// the differences are listed in ORIGIN.md.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.i2cmaster;
+
+// I2C master, byte-level commands: START, STOP, WRITE a byte, READ a byte.
+// Port of i2c_master.v from no2fpga/no2misc (CERN-OHL-P-2.0), DW = 3,
+// TW = 0 (no timeout), CLOCK_STRETCH = 0: SCL runs at sys_clk / 36.
+// The bus is open drain: the outputs are output-enables (1 = pull the line
+// low); sda_i is the SDA line as seen on the pin.
+// Each bit is four phases of 9 cycles: LOW_CYCLE (SCL low, SDA set up),
+// RISE_SCL (SCL released), HIGH_CYCLE (SCL high, SDA sampled at its end),
+// LOWER_SCL (SCL pulled low). START and STOP are one such bit with SDA moved
+// while SCL is high; WRITE and READ are 9 bits (8 data + acknowledge).
+task I2cMaster {
+    out bool scl_oe;
+    out bool sda_oe;
+    in bool sda_i;
+    in u8 data_in;
+    in bool ack_in;         // READ: the acknowledge to send (0 = ACK, 1 = NACK)
+    in u2 cmd;              // 0 START, 1 STOP, 2 WRITE, 3 READ
+    in bool stb;            // a one-cycle command strobe, while rdy
+    out u8 data_out;        // READ: the byte received
+    out bool ack_out;       // WRITE: the acknowledge received (0 = ACK)
+    out bool err_out;       // timeout: never set with TW = 0
+    out bool rdy;           // idle, ready for a command (the original's `ready`)
+
+    enum St { IDLE, LOWER_SCL, LOW_CYCLE, RISE_SCL, HIGH_CYCLE }
+
+    St state;
+    u2 cmd_cur = 0;
+    u4 cyc_cnt = 0;
+    u4 bit_cnt = 0;
+    u9 data_reg = 0;
+    bool scl_r = false;
+    bool sda_r = false;
+
+    void loop() {
+        bool sda = sda_i.read();
+        u8 din = data_in.read();
+        bool ain = ack_in.read();
+        u2 c = cmd.read();
+        bool go = stb.read();
+
+        St s = state;               // registers as they were before this edge
+        bool now = cyc_cnt[3];      // end of a 9-cycle phase
+        bool last = bit_cnt[3];     // all bits of the command done
+        u2 cc = cmd_cur;
+        u9 dr = data_reg;
+
+        // state machine (no clock stretching: SCL is assumed high once released)
+        if (s == St.IDLE) {
+            if (go) { state = St.LOW_CYCLE; }
+        } else if (s == St.LOW_CYCLE) {
+            if (now) { state = St.RISE_SCL; }
+        } else if (s == St.RISE_SCL) {
+            if (now) { state = St.HIGH_CYCLE; }
+        } else if (s == St.HIGH_CYCLE) {
+            if (now) { state = cc == 1 ? St.IDLE : St.LOWER_SCL; }
+        } else {
+            if (now) { state = last ? St.IDLE : St.LOW_CYCLE; }
+        }
+
+        if (go) { cmd_cur = c; }
+
+        // phase timer
+        if (s == St.IDLE) {
+            cyc_cnt = 0;
+        } else {
+            cyc_cnt = now ? (u4) 0 : (u4) (cyc_cnt + 1);
+        }
+
+        // bit counter: START/STOP are one bit (start at 8), WRITE/READ nine
+        if (s == St.LOWER_SCL && now) {
+            bit_cnt++;
+        } else if (go) {
+            bit_cnt = c[1] ? (u4) 0 : (u4) 8;
+        }
+
+        // data: shift in SDA at the end of every high phase
+        if (s == St.HIGH_CYCLE && now) {
+            data_reg = (u9) ((dr << 1) | (sda ? (u9) 1 : (u9) 0));
+        } else if (go) {
+            data_reg = c[0] ? (u9) (0x1FE | (ain ? (u9) 1 : (u9) 0)) : (u9) (((u9) din << 1) | 1);
+        }
+
+        // SCL
+        if (now) {
+            if (s == St.LOWER_SCL) { scl_r = true; }
+            else if (s == St.RISE_SCL) { scl_r = false; }
+        }
+
+        // SDA: START/STOP move it in the low and high phases; WRITE/READ put the
+        // next bit out in the low phase (a 1 = released)
+        if (now) {
+            if (!cc[1]) {
+                if (s == St.LOW_CYCLE) { sda_r = cc[0]; }
+                else if (s == St.HIGH_CYCLE) { sda_r = !cc[0]; }
+            } else {
+                if (s == St.LOW_CYCLE) { sda_r = !dr[8]; }
+            }
+        }
+
+        scl_oe.write(scl_r);
+        sda_oe.write(sda_r);
+        data_out.write((u8) (data_reg >> 1));
+        ack_out.write(data_reg[0]);
+        err_out.write(false);
+        rdy.write(state == St.IDLE);
+    }
+}
+
+// An I2C slave at 7-bit address 0x50 on the open-drain bus. It drives the bus
+// value back to the master (SDA = master released AND slave released), ACKs
+// its address and every written byte, and sends 0x96, 0x5A, ... when read.
+task I2cSlave {
+    in bool scl_oe;
+    in bool sda_oe;
+    out bool sda;               // the bus SDA line, to the master's sda_i
+    bool pull = false;          // the slave pulls SDA low
+    bool lastScl = true;
+    bool lastSda = true;
+    u4 bitn = 0;                // SCL rising edges in the current byte
+    u8 sh = 0;
+    bool addrPhase = false;
+    bool active = false;        // addressed in this transfer
+    bool reading = false;       // master reads from us
+    bool masterAck = false;
+    u8 tx = 0;
+    u8 txSent[2] = {0x96, 0x5A};
+    u2 txIdx = 0;
+    // observations, checked at cycle 4990 (the driver finishes at 5000)
+    u8 rx0 = 0;
+    u8 rx1 = 0;
+    u2 rxCount = 0;
+    u2 starts = 0;
+    u2 stops = 0;
+    bool ack0 = false;
+    bool ack1 = false;
+    u2 acksSeen = 0;
+    u13 cycles = 0;
+
+    void loop() {
+        // read each port once per iteration: a second read of a port starts a
+        // new cycle, which would halve this task's sampling rate
+        bool scl = !scl_oe.read();
+        bool mrel = !sda_oe.read();         // the master releases SDA
+        bool line = mrel && !pull;
+        if (scl && lastScl && lastSda && !line) {
+            // START
+            starts++;
+            bitn = 0;
+            addrPhase = true;
+            active = false;
+            reading = false;
+            pull = false;
+        } else if (scl && lastScl && !lastSda && line) {
+            // STOP
+            stops++;
+            active = false;
+            addrPhase = false;
+            pull = false;
+        } else if (scl && !lastScl) {
+            // rising SCL: sample
+            bitn++;
+            if (bitn <= 8 && !reading) {
+                sh = (u8) ((sh << 1) | (line ? (u8) 1 : (u8) 0));
+            }
+            if (bitn == 9 && reading) {
+                masterAck = !line;
+                if (acksSeen == 0) { ack0 = masterAck; } else { ack1 = masterAck; }
+                acksSeen++;
+            }
+        } else if (!scl && lastScl) {
+            // falling SCL: drive
+            if (bitn == 8) {
+                if (!reading) {
+                    // ACK an address that is ours, and every byte written to us
+                    pull = addrPhase ? (sh >> 1) == 0x50 : active;
+                } else {
+                    pull = false;              // the master acknowledges
+                }
+            } else if (bitn == 9) {
+                bitn = 0;
+                pull = false;
+                if (addrPhase) {
+                    addrPhase = false;
+                    active = (sh >> 1) == 0x50;
+                    reading = active && sh[0];
+                    if (reading) {
+                        tx = txSent[txIdx];
+                        txIdx++;
+                        pull = !tx[7];
+                    }
+                } else if (reading) {
+                    if (masterAck) {
+                        tx = txSent[txIdx];
+                        txIdx++;
+                        pull = !tx[7];
+                    } else {
+                        reading = false;
+                    }
+                } else if (active) {
+                    if (rxCount == 0) { rx0 = sh; } else { rx1 = sh; }
+                    rxCount++;
+                }
+            } else if (reading && bitn != 0) {
+                tx = (u8) (tx << 1);
+                pull = !tx[7];
+            }
+        }
+        lastScl = scl;
+        lastSda = line;
+        sda.write(mrel && !pull);
+        cycles++;
+        if (cycles == 4990) {
+            assert(rxCount == 2 && rx0 == 0x3C && rx1 == 0xC3);   // the two bytes written to 0x50
+            assert(starts == 3 && stops == 3);
+            assert(acksSeen == 2 && ack0 && !ack1);              // master: ACK, then NACK
+            assert(line && scl);                                 // bus idle
+        }
+    }
+}
+
+network I2cMaster_test {
+    properties { test: { terminate: "driver.finished" } }
+
+    dut = new I2cMaster();
+    slave = new I2cSlave();
+
+    // Issues the command list, one command each time the master is ready, and
+    // checks ack_out / data_out after each WRITE / READ.
+    driver = new task {
+        out u8 data_in;
+        out bool ack_in;
+        out u2 cmd;
+        out bool stb;
+        in u8 data_out;
+        in bool ack_out;
+        in bool err_out;
+        in bool rdy;
+        bool finished = false;
+        // START, WRITE A0, WRITE 3C, WRITE C3, STOP, START, WRITE A1, READ (ACK), READ (NACK), STOP,
+        // START, WRITE 42 (nobody at 0x21), STOP
+        u2 cmds[13]  = {0, 2, 2, 2, 1, 0, 2, 3, 3, 1, 0, 2, 1};
+        u8 datas[13] = {0, 0xA0, 0x3C, 0xC3, 0, 0, 0xA1, 0, 0, 0, 0, 0x42, 0};
+        bool ains[13] = {false, false, false, false, false, false, false, false, true, false, false, false, false};
+        // expected: WRITE -> ack_out (0 = ACK), READ -> data_out
+        u8 expect[13] = {0, 0, 0, 0, 0, 0, 0, 0x96, 0x5A, 0, 0, 1, 0};
+        u4 i = 0;
+        bool waiting = false;     // a command was strobed and has not finished yet
+        u2 settle = 0;
+        u13 cycles = 0;
+        void loop() {
+            bool r = rdy.read();
+            bool go = false;
+            assert(!err_out.read());
+            if (waiting && r && settle == 0) {
+                // the command just finished
+                u2 k = cmds[(u4) (i - 1)];
+                if (k == 2) { assert(ack_out.read() == (expect[(u4) (i - 1)] == 1)); }
+                if (k == 3) { assert(data_out.read() == expect[(u4) (i - 1)]); }
+                waiting = false;
+            }
+            if (settle != 0) { settle--; }
+            if (!waiting && r && settle == 0 && i < 13) {
+                go = true;
+                waiting = true;
+                settle = 2;               // rdy drops two cycles after the strobe
+                i++;
+            }
+            u4 j = i == 0 ? (u4) 0 : (u4) (i - 1);
+            cmd.write(cmds[j]);
+            data_in.write(datas[j]);
+            ack_in.write(ains[j]);
+            stb.write(go);
+            cycles++;
+            if (cycles == 5000) {
+                assert(i == 13 && !waiting);
+                finished = true;
+            }
+        }
+    };
+
+    dut.reads(slave.sda, driver.data_in, driver.ack_in, driver.cmd, driver.stb);
+    slave.reads(dut.scl_oe, dut.sda_oe);
+    driver.reads(dut.data_out, dut.ack_out, dut.err_out, dut.rdy);
+}

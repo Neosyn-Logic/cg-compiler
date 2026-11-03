@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of Verilog/source/SPI_Master.v of nandland/spi-master.
+// The original is:
+//   Copyright (c) 2019 russell-merrick
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.spimaster;
+
+// SPI master, one byte per transfer, MSB first, any of the four SPI modes.
+// Port of SPI_Master.v from nandland/spi-master (MIT); SPI_MODE and
+// CLKS_PER_HALF_BIT stay generic parameters (defaults 0 and 2).
+// A one-cycle pulse on i_TX_DV starts a transfer of i_TX_Byte: 16 SCLK edges,
+// one every CLKS_PER_HALF_BIT clock cycles. MOSI changes and MISO is sampled
+// on the edges that the mode's clock phase dictates; o_RX_DV pulses with the
+// received byte. Chip select is not part of this block.
+task SpiMaster<int SPI_MODE = 0, int CLKS_PER_HALF_BIT = 2> {
+    in u8 i_TX_Byte;
+    in bool i_TX_DV;
+    out bool o_TX_Ready;
+    out bool o_RX_DV;
+    out u8 o_RX_Byte;
+    out bool o_SPI_Clk;
+    in bool i_SPI_MISO;
+    out bool o_SPI_MOSI;
+
+    const bool CPOL = SPI_MODE == 2 || SPI_MODE == 3;
+    const bool CPHA = SPI_MODE == 1 || SPI_MODE == 3;
+
+    // bit i of v, i a run-time index (a mux of constant selects)
+    const bool bitAt(u8 v, u3 i) {
+        return i == 0 ? v[0] : i == 1 ? v[1] : i == 2 ? v[2] : i == 3 ? v[3]
+             : i == 4 ? v[4] : i == 5 ? v[5] : i == 6 ? v[6] : v[7];
+    }
+    // the one-hot mask of bit i
+    const u8 maskOf(u3 i) {
+        return i == 0 ? (u8) 0x01 : i == 1 ? (u8) 0x02 : i == 2 ? (u8) 0x04 : i == 3 ? (u8) 0x08
+             : i == 4 ? (u8) 0x10 : i == 5 ? (u8) 0x20 : i == 6 ? (u8) 0x40 : (u8) 0x80;
+    }
+
+    bool ready_r = false;
+    u5 edges = 0;           // SCLK edges still to make
+    bool lead = false;      // a leading edge was made in the last cycle
+    bool trail = false;     // a trailing edge was made in the last cycle
+    bool sclk_r = CPOL;
+    u8 cnt = 0;             // position in the SCLK period (the original sizes it to clog2(2 * CLKS_PER_HALF_BIT))
+    bool txdv_r = false;
+    u8 txbyte_r = 0;
+    bool mosi_r = false;
+    u3 txbit = 7;
+    u8 rxbyte_r = 0;
+    bool rxdv_r = false;
+    u3 rxbit = 7;
+    bool sclk_out = CPOL;
+
+    void loop() {
+        u8 b = i_TX_Byte.read();
+        bool dv = i_TX_DV.read();
+        bool miso = i_SPI_MISO.read();
+
+        // every block below reads the registers as they were before this edge
+        bool ready0 = ready_r;
+        bool lead0 = lead;
+        bool trail0 = trail;
+        bool txdv0 = txdv_r;
+        u8 txbyte0 = txbyte_r;
+        bool sclk0 = sclk_r;
+
+        // SCLK generation
+        lead = false;
+        trail = false;
+        if (dv) {
+            ready_r = false;
+            edges = 16;
+        } else if (edges != 0) {
+            ready_r = false;
+            if (cnt == CLKS_PER_HALF_BIT * 2 - 1) {
+                edges--;
+                trail = true;
+                cnt = 0;
+                sclk_r = !sclk_r;
+            } else if (cnt == CLKS_PER_HALF_BIT - 1) {
+                edges--;
+                lead = true;
+                cnt++;
+                sclk_r = !sclk_r;
+            } else {
+                cnt++;
+            }
+        } else {
+            ready_r = true;
+        }
+
+        // the byte to send is registered with the start pulse
+        txdv_r = dv;
+        if (dv) {
+            txbyte_r = b;
+        }
+
+        // MOSI
+        if (ready0) {
+            txbit = 7;
+        } else if (txdv0 && !CPHA) {
+            mosi_r = txbyte0[7];
+            txbit = 6;
+        } else if ((lead0 && CPHA) || (trail0 && !CPHA)) {
+            mosi_r = bitAt(txbyte0, txbit);
+            txbit--;
+        }
+
+        // MISO
+        rxdv_r = false;
+        if (ready0) {
+            rxbit = 7;
+        } else if ((lead0 && !CPHA) || (trail0 && CPHA)) {
+            u8 m = maskOf(rxbit);
+            rxbyte_r = miso ? (u8) (rxbyte_r | m) : (u8) (rxbyte_r & ~m);
+            if (rxbit == 0) {
+                rxdv_r = true;
+            }
+            rxbit--;
+        }
+
+        // SCLK leaves through one more register, to line up with MOSI
+        sclk_out = sclk0;
+
+        o_TX_Ready.write(ready_r);
+        o_RX_DV.write(rxdv_r);
+        o_RX_Byte.write(rxbyte_r);
+        o_SPI_Clk.write(sclk_out);
+        o_SPI_MOSI.write(mosi_r);
+    }
+}
+
+// Test slave + driver for one master: starts a transfer whenever the master is
+// ready, plays an SPI slave in the same mode (shifts its own byte out on MISO,
+// samples MOSI on the sampling edge), and checks both directions.
+task SpiCheck<int SPI_MODE = 0> {
+    out u8 tx;
+    out bool dv;
+    out bool miso;
+    in bool txready;
+    in bool rxdv;
+    in u8 rxbyte;
+    in bool sclk;
+    in bool mosi;
+    bool finished = false;
+
+    const bool CPOL = SPI_MODE == 2 || SPI_MODE == 3;
+    const bool CPHA = SPI_MODE == 1 || SPI_MODE == 3;
+
+    u8 mst[6] = {0xC1, 0xBE, 0xEF, 0x00, 0xFF, 0x5A};   // master -> slave
+    u8 slv[6] = {0x3C, 0x81, 0x7E, 0xFF, 0x00, 0xA5};   // slave -> master
+    u3 n = 0;            // transfers started
+    u3 done = 0;         // bytes the master received
+    bool busy = false;
+    bool lastClk = CPOL;
+    u8 sr = 0;           // slave's outgoing byte, MSB on MISO
+    u8 got = 0;          // what the slave sampled on MOSI
+    u4 bits = 0;
+    bool pulse = false;
+    bool gotByte = false;
+    u10 cycles = 0;
+    u2 warm = 0;         // output registers read 0 in the first cycle after reset
+
+    void loop() {
+        bool r = txready.read();
+        bool c = sclk.read();
+        bool mo = mosi.read();
+        if (warm != 3) { c = CPOL; }
+        bool leadEdge = c != lastClk && lastClk == CPOL;
+        bool trailEdge = c != lastClk && lastClk != CPOL;
+        if (busy) {
+            // mode 0/2 sample on the leading edge, shift on the trailing one;
+            // mode 1/3 shift on the leading edge (not before the first bit)
+            if ((leadEdge && !CPHA) || (trailEdge && CPHA)) {
+                got = (u8) ((got << 1) | (mo ? (u8) 1 : (u8) 0));
+                bits++;
+            }
+            if ((trailEdge && !CPHA) || (leadEdge && CPHA && bits != 0)) {
+                sr = (u8) (sr << 1);
+            }
+        }
+        if (rxdv.read()) {
+            assert(rxbyte.read() == slv[done]);
+            assert(bits == 8);
+            assert(got == mst[done]);
+            done++;
+            gotByte = true;
+        }
+        if (busy && gotByte && r) {
+            busy = false;                    // ready again: the transfer is over
+        }
+        if (warm == 3) {
+            assert(c == CPOL || busy);       // SCLK idles at CPOL
+        } else {
+            warm++;
+        }
+        pulse = false;
+        if (r && !busy && !pulse && n < 6) {
+            pulse = true;
+            busy = true;
+            sr = slv[n];
+            got = 0;
+            bits = 0;
+            gotByte = false;
+            n++;
+        }
+        lastClk = c;
+        tx.write(mst[n == 0 ? (u3) 0 : (u3) (n - 1)]);
+        dv.write(pulse);
+        miso.write(sr[7]);
+        cycles++;
+        if (cycles == 600) {
+            assert(done == 6 && r && !busy);
+            finished = true;
+        }
+    }
+}
+
+network SpiMaster_test {
+    // `terminate` takes one instance's flag, so each checker asserts
+    // that its six transfers are done by cycle 600 and finishes after it.
+    properties { test: { terminate: "c3.finished" } }
+
+    m0 = new SpiMaster<0, 2>();
+    c0 = new SpiCheck<0>();
+    m1 = new SpiMaster<1, 3>();
+    c1 = new SpiCheck<1>();
+    m2 = new SpiMaster<2, 2>();
+    c2 = new SpiCheck<2>();
+    m3 = new SpiMaster<3, 4>();       // the original test bench's configuration
+    c3 = new SpiCheck<3>();
+
+    m0.reads(c0.tx, c0.dv, c0.miso);
+    c0.reads(m0.o_TX_Ready, m0.o_RX_DV, m0.o_RX_Byte, m0.o_SPI_Clk, m0.o_SPI_MOSI);
+    m1.reads(c1.tx, c1.dv, c1.miso);
+    c1.reads(m1.o_TX_Ready, m1.o_RX_DV, m1.o_RX_Byte, m1.o_SPI_Clk, m1.o_SPI_MOSI);
+    m2.reads(c2.tx, c2.dv, c2.miso);
+    c2.reads(m2.o_TX_Ready, m2.o_RX_DV, m2.o_RX_Byte, m2.o_SPI_Clk, m2.o_SPI_MOSI);
+    m3.reads(c3.tx, c3.dv, c3.miso);
+    c3.reads(m3.o_TX_Ready, m3.o_RX_DV, m3.o_RX_Byte, m3.o_SPI_Clk, m3.o_SPI_MOSI);
+}

@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of src/cordic.v and src/atan_lut.v of GGChe/cordic.
+// The original is:
+//   Copyright (c) 2026 Gabriel Galeote Checa
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.cordicrotate;
+
+// Iterative circular CORDIC in rotation mode: rotates the vector (x, y) by the angle `phase`, one
+// micro-rotation per clock cycle, 16 micro-rotations. The result carries the CORDIC gain K = 1.6468:
+//   xr = K (x cos phase - y sin phase),   yr = K (y cos phase + x sin phase)
+// so feeding x = 1/K = 19898 (Q1.15), y = 0 gives cos and sin directly.
+// Formats: x, y, xr, yr Q1.15; phase signed with pi = 2^17 (any value in [-pi, pi)).
+// Port of GGChe/cordic `cordic` + `atan_lut` (inout 16, phase 18, 16 iterations, 4 guard bits on x/y and phase).
+task CordicRotate {
+    in stream int<16> x;
+    in stream int<16> y;
+    in stream int<18> phase;
+    out stream int<16> xr;        // rotated x, rounded to nearest, saturated
+    out stream int<16> yr;        // rotated y, rounded to nearest, saturated
+    out stream int<18> residual;  // the angle left over after 16 micro-rotations (about 0)
+
+    // atan(2^-i) / pi * 2^21: the elementary angles at 22 bits (18-bit phase + 4 guard bits)
+    int<22> atan[16] = {524288, 309505, 163534, 83012, 41667, 20854, 10430, 5215,
+                        2608, 1304, 652, 326, 163, 81, 41, 20};
+
+    // round half up, drop the 4 guard bits, saturate to 16 bits
+    // (one return at the end: early returns in a const function are not generated correctly
+    // in Verilog by this compiler version)
+    const int<16> roundSat(int<22> v) {
+        int<22> r = (int<22>) (v + 8);
+        int<16> s = 32767;
+        if (r[21] == r[20] && r[20] == r[19]) {
+            s = (int<16>) (r >> 4);           // in range: the two growth bits equal the sign
+        } else if (r[21]) {
+            s = -32768;
+        }
+        return s;
+    }
+
+    void loop() {
+        // 2 integer bits of headroom for the gain (K * sqrt(2) < 4) and 4 guard bits
+        int<22> xc = (int<22>) (((int<22>) x.read()) << 4);
+        int<22> yc = (int<22>) (((int<22>) y.read()) << 4);
+        int<22> zc = (int<22>) (((int<22>) phase.read()) << 4);
+
+        // CORDIC converges only for |z| < ~99.9 degrees: for |z| >= 90 degrees rotate by pi first
+        if (zc[21] != zc[20]) {
+            xc = (int<22>) (-xc);
+            yc = (int<22>) (-yc);
+            zc = (int<22>) (zc - 2097152);     // z - pi, modulo 2 pi: flips the top bit
+        }
+
+        u5 i = 0;
+        while (i < 16) {
+            // arithmetic shifts by i, built from literal shifts (no variable shift in hardware)
+            int<22> xs = xc;
+            int<22> ys = yc;
+            if (i[0]) { xs = (int<22>) (xs >> 1); ys = (int<22>) (ys >> 1); }
+            if (i[1]) { xs = (int<22>) (xs >> 2); ys = (int<22>) (ys >> 2); }
+            if (i[2]) { xs = (int<22>) (xs >> 4); ys = (int<22>) (ys >> 4); }
+            if (i[3]) { xs = (int<22>) (xs >> 8); ys = (int<22>) (ys >> 8); }
+            if (zc < 0) {
+                xc = (int<22>) (xc + ys);
+                yc = (int<22>) (yc - xs);
+                zc = (int<22>) (zc + atan[i]);
+            } else {
+                xc = (int<22>) (xc - ys);
+                yc = (int<22>) (yc + xs);
+                zc = (int<22>) (zc - atan[i]);
+            }
+            i++;
+        }
+        xr.write(roundSat(xc));
+        yr.write(roundSat(yc));
+        residual.write((int<18>) (zc >> 4));
+    }
+}
+
+network CordicRotate_test {
+    properties { test: { terminate: "sink.finished" } }
+
+    dut = new CordicRotate();
+
+    source = new task {
+        out stream int<16> x;
+        out stream int<16> y;
+        out stream int<18> phase;
+        // cos/sin of 0, 90, -90, 45, -180, 30 degrees (x = 1/K), a gain overflow (saturates), the most negative
+        // input, a zero vector, just below +180, a negative start vector at 60 degrees, an arbitrary rotation
+        int<16> xs[12] = {19898, 19898, 19898,  19898, 19898,   19898, 32767, -32768, 0,     19898,  -19898, 10000};
+        int<16> ys[12] = {0,     0,     0,      0,     0,       0,     32767, -32768, 0,     0,      0,      -20000};
+        int<18> ps[12] = {0,     65536, -65536, 32768, -131072, 21845, 32768, 0,      12345, 131071, 43690,  -50000};
+        u4 i = 0;
+        void loop() {
+            if (i < 12) {
+                x.write(xs[i]);
+                y.write(ys[i]);
+                phase.write(ps[i]);
+                i++;
+            }
+        }
+    };
+
+    sink = new task {
+        in stream int<16> xr;
+        in stream int<16> yr;
+        in stream int<18> residual;
+        bool finished = false;
+        int<16> exs[12] = {32767, 0,     -1,     23170, -32767, 28377, -1,    -32768, 0,  -32767, -16384, -24687};
+        int<16> eys[12] = {0,     32767, -32767, 23170, 1,      16384, 32767, -32768, 0,  1,      -28377, -27322};
+        int<18> ezs[12] = {0,     0,     0,      -1,    0,      -1,    -1,    0,      -1, 0,      -1,     0};
+        u4 n = 0;
+        void loop() {
+            int<16> a = xr.read();
+            int<16> b = yr.read();
+            int<18> c = residual.read();
+            assert(a == exs[n]);
+            assert(b == eys[n]);
+            assert(c == ezs[n]);
+            n++;
+            if (n == 12) { finished = true; }
+        }
+    };
+
+    dut.reads(source.x, source.y, source.phase);
+    sink.reads(dut.xr, dut.yr, dut.residual);
+}

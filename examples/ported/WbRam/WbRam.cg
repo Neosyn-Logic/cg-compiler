@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) Neosyn
+//
+// A re-implementation in C⏚ of rtl/wb_ram.v of alexforencich/verilog-wishbone.
+// The original is:
+//   Copyright (c) 2015-2016 Alex Forencich
+//   released under the MIT License. Its copyright and permission notice are
+//   in LICENSE.original next to this file.
+// The configuration chosen and the differences from the original are in ORIGIN.md.
+
+package examples.ported.wbram;
+
+// Wishbone RAM slave: 64 words of 32 bits, byte-writable through the select
+// lines, single-cycle (classic Wishbone, registered feedback).
+//
+// An access is taken when cyc and stb are high and ack is not already high:
+// the selected bytes of dat_i are written, the OLD word is registered onto
+// dat_o (a read sees the contents from before a simultaneous write) and ack is
+// raised for exactly one clock. Because ack is high in the clock after the
+// access, a master that keeps stb up for that clock does not access twice.
+//
+// The address is a BYTE address: bits 7..2 pick the word, bits 1..0 are
+// ignored (the select lines say which bytes).
+//
+// Fixed configuration: 32-bit data, 8-bit address (64 words), 4 byte selects.
+// The memory is kept as four byte-wide arrays, one per lane, so a byte write
+// touches only its own lane.
+task WbRam {
+    properties {
+        test: {
+            // write a word and read it back, a two-byte write (sel 0101), write then read back to back, the
+            // last word, a second strobe in the ack clock (ignored), stb without cyc and cyc without stb, then
+            // read-backs.
+            // Outputs = the original's, after each clock edge.
+            adr_i: [0, 4, 4, 0, 5, 5, 0, 4, 0, 4, 0, 4, 4, 0, 252, 252, 252, 0, 8, 8, 8, 0, 0, 0, 0, 4, 0, 16, 0],
+            dat_i: [0x0, 0x44332211, 0x44332211, 0x0, 0x0, 0x0, 0x0, 0xAABBCCDD, 0x0, 0x0, 0x0, 0x1020304, 0x0, 0x0, 0xCAFEBABE, 0x0, 0x0, 0x0, 0x12345678, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0],
+            we_i:  [0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            sel_i: [0, 15, 15, 0, 15, 15, 0, 5, 0, 15, 0, 15, 15, 0, 8, 15, 15, 0, 15, 15, 15, 0, 0, 0, 0, 15, 0, 15, 0],
+            stb_i: [0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0],
+            cyc_i: [0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0],
+            dat_o: [0x0, 0x0, 0x0, 0x0, 0x44332211, 0x44332211, 0x44332211, 0x44332211, 0x44332211, 0x44BB22DD, 0x44BB22DD, 0x44BB22DD, 0x44BB22DD, 0x44BB22DD, 0x0, 0x0, 0xCA000000, 0xCA000000, 0xCA000000, 0xCA000000, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1020304, 0x1020304, 0x0, 0x0],
+            ack_o: [0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0]
+        }
+    }
+
+    in  u8   adr_i;
+    in  u32  dat_i;
+    out u32  dat_o;
+    in  bool we_i;
+    in  u4   sel_i;
+    in  bool stb_i;
+    out bool ack_o;
+    in  bool cyc_i;
+
+    u8   lane0[64];
+    u8   lane1[64];
+    u8   lane2[64];
+    u8   lane3[64];
+    u32  datReg = 0;
+    bool ackReg = false;
+
+    void loop() {
+        u8   adr = adr_i.read();
+        u32  din = dat_i.read();
+        bool we = we_i.read();
+        u4   sel = sel_i.read();
+        bool stb = stb_i.read();
+        bool cyc = cyc_i.read();
+
+        u6 w = (u6) (adr >> 2);
+        bool ackN = false;
+        if (cyc && stb && !ackReg) {
+            // read the old word first: the write below lands at the clock edge
+            datReg = (u32) (((u32) lane3[w] << 24) | ((u32) lane2[w] << 16) | ((u32) lane1[w] << 8) | (u32) lane0[w]);
+            if (we && sel[0]) { lane0[w] = (u8) din; }
+            if (we && sel[1]) { lane1[w] = (u8) (din >> 8); }
+            if (we && sel[2]) { lane2[w] = (u8) (din >> 16); }
+            if (we && sel[3]) { lane3[w] = (u8) (din >> 24); }
+            ackN = true;
+        }
+
+        dat_o.write(datReg);
+        ack_o.write(ackN);
+        ackReg = ackN;
+    }
+}

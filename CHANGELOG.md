@@ -8,6 +8,131 @@ version is the one of the Neosyn C⏚ release the compiler comes from: `cg-langu
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-06
+
+Brings the compiler up to date with the Neosyn C⏚ 3.6.0 release (and 3.5.2 and 3.5.3 before it).
+Every change since 3.5.1 that concerns the language, the generated Verilog, the command line or the
+language server is in this release; the main ones are below.
+
+### Changed — designs that may need an edit (breaking)
+
+- **Type errors stop the build.** `bool == u2` (or `b == 1` on a `bool`) is an error: write `b`,
+  `!b` or `(x != 0)`. Storing a value declared wider than its target (`u8 t = w` with a `u16 w`) is
+  an error that spells out the cast, `(u8) w`. Arithmetic still wraps at the target width, as in
+  hardware: `c = c + 1` on a `u8` is unchanged.
+- **An instance input left unconnected is an error in a design** (it was tied to 0 without a word).
+  The message names the instance and shows the `.reads(...)` to add. In a test network it stays a
+  warning.
+- **A `push` or `stream` input used by its bare name, never `.read()`**, is an error: the Verilog
+  ignored its `valid` and added whatever was on the wires.
+- **A bit select with a run-time index** (`v[i]` with a loop index) is an error; the message shows the
+  mask-and-shift fix. Constant indexes are unchanged. **A constant array index past the end**
+  (`arr[4]` on `u8 arr[4]`) is an error; it read `arr[0]`.
+- **An instance with several clocks** in a network with more clocks, and no `clocks` property, is an
+  error that shows the `clocks: { ... }` to write (a dual-clock RAM could end up on the wrong clock).
+  Too few network clocks, or an unknown clock name, also stop the build.
+- **Two tasks that ask and answer each other in the same cycle** over held stream links (a
+  combinational `ready` loop that never runs in a simulator and that synthesis rejects) are refused,
+  with the line to add `fence;` after. Request and reply on bare ports are still accepted.
+- **More mistakes stop the build** instead of warning: a name declared twice, a second `properties`
+  block, a port connected twice, `write()` on an input or `read()` on an output, a bare enum literal
+  two enums declare, a `const` with no value, too many type arguments, `idle(n)` with a run-time `n`,
+  a test instance whose module would be named `<Test>_tb`, a clock-domain crossing through a
+  combinational task, and about 20 errors that used to print as warnings.
+- **A project with a `src/` folder compiles only the files inside `src/`** (stale copies under
+  `build/` gave duplicate definitions). A project marked by `.project` is compiled whole, as before.
+- **`generate --output` with a relative folder writes under the current directory**, like other
+  command-line tools; it used to write under the project folder.
+- **A failed `assert` ends a generated testbench with `$fatal(1)`**, not `$stop`, so `vvp -n` exits 1
+  and a script that checks the exit status sees the failure.
+
+### Added
+
+- **`switch` / `case`.** A case never falls through (as in a Verilog `case`); `break;` is optional and
+  stacked labels share one body.
+- **C habits**: one-statement bodies without braces (`if (v > 100) v = 100;`), `};` after an `enum` or
+  `struct`, a trailing `,` in an enum, a `u` suffix on an integer.
+- **The `package` line is optional**: a file joins the package of its folder, or the one its path
+  below `src/` gives. File-scope `const`, `typedef`, `struct` and `enum` may come in any order.
+- **`=` writes a bare output** (`sum = acc;` is `sum.write(acc);`). `in`, `out`, `sync`, `ack` and
+  `ready` may be used as names.
+- **Named per-port wiring** in a network, and **`terminate:` can wait for several monitors**
+  (`a.done && b.done`). A bundle's enum literals can be written bare through `import Bundle.*`.
+- **A timing constraints file beside each design top**: `<Top>.sdc` (`<Top>.xdc` with
+  `--target-vendor amd`), one `create_clock` per clock port, periods from `--clock-period
+  <clock>=<ns>`. Each crossing through `std.lib.SynchronizerFF`, `std.lib.SynchronizerMux` or
+  `std.fifo.AsynchronousFIFO` gets a `set_max_delay -datapath_only` (active in the `.xdc`, commented
+  out in the `.sdc`).
+- **`--target-vendor generic|amd|intel|lattice`**: with a vendor, each design root gets a reset release
+  synchronizer per clock domain (asynchronous assertion, synchronous release). `generic` keeps the
+  previous Verilog.
+- **Asserts for a formal tool**: each `assert` is also an immediate `assert (...)` inside
+  `` `ifdef FORMAL `` (SymbiYosys `read -formal`); simulation and synthesis are unchanged.
+- **`--timeout <minutes>`** on `generate`, `generate-ir`, `fsm` and `graph`, and `<command> --help`
+  for one command's options. An unknown flag is reported instead of ignored.
+- **`generate` ends with a note** when the Verilog needs something from the tool that reads it (the
+  `-I` folders of the constants files it `` `include ``s), and lists every file it writes.
+- **Warnings** for a port named with an HDL keyword, a file whose `package` differs from its folder
+  under `src/`, an unsigned subtraction that can go below 0, a bare port read twice in one pass of
+  `loop()`, a positional `reads()` in another order than the reader's ports, a `push` input that can
+  be missed, a `fence;` that does nothing, and a built-in's port joined to a port of another width.
+- **Messages that show the fix**: a port method that does not exist suggests the nearest one,
+  `if (v = 2)`, `module X {`, `...` written in place of code, a statement directly in a task body, a
+  missing `,` in an array initialiser (one error naming every place).
+- **Language server**: completion after a `.` lists the members of what is left of it (ports and their
+  methods, struct fields, enum literals), as snippets; the editor no longer shows errors in files the
+  build does not compile; every command waits for the build in progress.
+- **`examples/ported/`**: 13 well-known open-source cores re-implemented in C⏚, each checked against
+  the original.
+
+### Fixed — generated Verilog that computed the wrong result
+
+- A narrowed signed value compared as unsigned (`b[4 : 0] < 5'sh0` was never true); a signed `>>>`
+  inside a larger sum shifted logically; an assignment to a narrower local did not wrap; `~` of a
+  constant local was one bit wide.
+- An early `return` in a function did not leave it; a function called inside an `if` or a loop could be
+  skipped; a call right after an `if` holding a `fence;` on some paths took the previous argument.
+- A port write after a multi-state `if` was lost; a local lost its value across a conditional `fence`;
+  a value read inside a nested `if` could be lost; an `if` was tested after its own branch had run; a
+  `while` with a `break` read the wrong items from a stream.
+- A stream read gated by a bare input could take the same value twice; a design's own stream ports lost
+  data under back-pressure; `out.ready` on a stream output deadlocked; a task that never reads its
+  stream input left `ready` unknown; a `stream` input's `ready` did not wait for every output its
+  action writes.
+- A decision that read an array element written earlier in the same cycle saw the old value; a state
+  variable set through a cast started at 0; a struct or array port passed to a positional `.reads(...)`
+  was connected to the wrong ports; a task whose outputs come at different rates failed its own `test:`
+  vectors.
+- With a target vendor, a sub-design spanning several clock domains left its reset unsynchronized.
+
+### Fixed — Verilog that did not compile, crashes and messages
+
+- A `/*` or `*/` in a source comment ended the generated header comment; a function named with a
+  Verilog keyword broke the module; a test instance named `tb` did not elaborate.
+- `&& false` in a condition, `sizeof` of a variable, an instance `reset:` given as a string and a
+  stream read guarded by a state test crashed `generate`; a broken file no longer hides its syntax
+  errors behind a crash, and a check that could not finish is an error instead of a warning followed
+  by "Success!".
+- A function may assign its own parameter again (3.5.1 refused it; the assignment changes the local
+  copy). An enum declared in a network resolves in its inline tasks.
+- `generate` and `generate-ir` on a folder of projects build each project into its own output; loose
+  files beside a project, a project reached through a symbolic link and a project inside a hidden folder
+  are handled; each compiler error is printed once.
+
+### Improved — smaller and faster generated Verilog
+
+- Fewer duplicated branches: `if (x.available()) { ... x.read() ... }`, an `if` that only writes
+  `push` outputs or only touches bare ports, and an `if` the action's guard already decides no longer
+  multiply the HDL. Code that can never run is not printed.
+- More arrays become RAM: one read after its write in the same cycle, one written on both arms of an
+  `if`, one read at a constant index. A read keeps the write-port bypass only where a write can be
+  pending.
+- A loop re-entered from its own end no longer spends a clock on its initialisation; a task waiting on
+  a stream output keeps taking its inputs; a task that writes a stream straight to another task makes
+  less logic; a signed 16x16 multiply widened to 32 bits maps to one DSP again.
+- A state the task ends in says `// done` instead of an empty `begin end`; `print` shows integers in
+  signed decimal at their declared width.
+
 ### Changed
 
 - **The standard library's terms say what this repository promises.** Its files said they could
@@ -21,6 +146,17 @@ version is the one of the Neosyn C⏚ release the compiler comes from: `cg-langu
   files) drove Neosyn's simulator, which this repository does not contain, so nothing here ran
   them; 11 of them, and `pass/FileScope.cg`, carried a proprietary header that contradicts this
   repository's MPL-2.0. No test or CI step used any of them.
+
+### Standard library
+
+Regenerated from the 3.6.0 library, in the same non-readable form, and checked equivalent to its
+source by co-simulation as before. `std.fifo.AsynchronousFIFO` is the textbook dual-clock FIFO (it
+could hang, lose a value or repeat one) on a simple dual-port RAM. `std.fifo.SynchronousFIFO` runs
+faster when deep (its flags come from registers; same behaviour, cycle for cycle).
+`std.lib.SynchronizerMux` no longer loses values when the destination clock is slower, and defaults
+to its declared 16 bits. `std.lib.SynchronizerFF` marks its flip-flops `ASYNC_REG`. `std.math.Divide`
+reaches about twice the clock for 3 more clocks per quotient. `std.mem.DualPortRAM` elaborates at its
+default size.
 
 ## [3.5.1] - 2026-10-29
 

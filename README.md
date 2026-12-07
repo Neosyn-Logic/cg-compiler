@@ -8,7 +8,7 @@ syntax that compiles to clean, standard **Verilog**. This repository is the
 open-source compiler: the language frontend (parser, type system, validation)
 and the Verilog backend, under the **Mozilla Public License 2.0**.
 
-The current version is **3.5.1**, the same compiler as the Neosyn C⏚ 3.5.1
+The current version is **3.6.0**, the same compiler as the Neosyn C⏚ 3.6.0
 release. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ```c

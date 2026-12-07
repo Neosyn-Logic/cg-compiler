@@ -177,8 +177,8 @@ public interface IssueCodes {
 
 	/**
 	 * TRAPS T316: ERR_PORT_WIDTH_MISMATCH's case at a BUILT-IN end (a std.math.Multiply's int<64> p read
-	 * as int<48>), measured on the width the instance's arguments give the port. A WARNING until the
-	 * founder decides; NetworkChecker.BUILTIN_WIDTH_MISMATCH_BLOCKING = true makes it the blocking error.
+	 * as int<48>), measured on the width the instance's arguments give the port. A WARNING until that is
+	 * decided; NetworkChecker.BUILTIN_WIDTH_MISMATCH_BLOCKING = true makes it the blocking error.
 	 */
 	String WARN_BUILTIN_PORT_WIDTH_MISMATCH = "warnBuiltinPortWidthMismatch";
 
@@ -197,7 +197,7 @@ public interface IssueCodes {
 
 	/**
 	 * A value DECLARED wider than its target -- a variable, port read, literal or cast -- stored
-	 * without a cast (TRAPS T197/T250, founder 11-10: "a wider value needs a cast"). The growth
+	 * without a cast (TRAPS T197/T250, decision 11-10: "a wider value needs a cast"). The growth
 	 * an operator adds ({@code u8 + 1} is u9) does not count: {@code c = c + 1} wraps, as in
 	 * hardware. Blocking.
 	 */
@@ -372,7 +372,7 @@ public interface IssueCodes {
 	String WARN_SUM_WRAPS = "warnSumWraps";
 
 	/**
-	 * TRAPS T218 (founder 2026-11-06: "there should be a warning"): an UNSIGNED subtraction that can go
+	 * TRAPS T218 (decision 2026-11-06: "there should be a warning"): an UNSIGNED subtraction that can go
 	 * below 0, cast to a signed type or stored into a signed variable. `(int<9>) (10 * r - 20)` with
 	 * `u3 r` is 236, not -20, in every back end: the subtraction wraps at its own width and the cast
 	 * only extends the wrapped bits. A warning: the semantics are kept (they match the HDL); the
@@ -556,7 +556,7 @@ public interface IssueCodes {
 
 	/**
 	 * A network INPUT read by instances in two different clocks, directly or through combinational
-	 * logic (TRAPS T318). NOT in {@link BlockingIssueCodes} on purpose (founder call pending), so it
+	 * logic (TRAPS T318). NOT in {@link BlockingIssueCodes} on purpose (decision pending), so it
 	 * prints as a warning; add it there to make it blocking.
 	 */
 	String ERR_CLOCK_DOMAIN_INPUT_SPLIT = "errClockDomainInputSplit";
@@ -570,13 +570,13 @@ public interface IssueCodes {
 
 	/**
 	 * An instance INPUT port nothing connects, in a DESIGN network (no `test:` property). Blocking
-	 * (founder 11-11, T259 part 3): every backend ties it to 0, which in a design is almost always a
+	 * (decision 11-11, T259 part 3): every backend ties it to 0, which in a design is almost always a
 	 * forgotten wire. Census s215t: 30 sites, all in test networks, so 0 refused.
 	 */
 	String ERR_INPUT_UNCONNECTED = "errInputUnconnected";
 
 	/**
-	 * TRAPS T311 (founder 11-28: a blocking error). An instance of a test network whose module would
+	 * TRAPS T311 (decision 11-28: a blocking error). An instance of a test network whose module would
 	 * be named {@code <Test>_tb} -- an inline task or network called {@code tb} -- collides with the
 	 * generated testbench top of the same name: generate said Success!, then iverilog refused the
 	 * module instantiating itself and GHDL saw the entity declared twice.
@@ -588,7 +588,7 @@ public interface IssueCodes {
 
 	/**
 	 * A positional {@code reads()} whose argument port names are the reader's input names in another
-	 * order (TRAPS T284, founder 11-19): `q.reads(s.b, s.a)` wires s.b to a and s.a to b. Legal --
+	 * order (TRAPS T284, decision 11-19): `q.reads(s.b, s.a)` wires s.b to a and s.a to b. Legal --
 	 * positional wiring stays the rule -- but almost surely a mistake, so a warning.
 	 */
 	String WARN_READS_NAMES_SWAPPED = "warnReadsNamesSwapped";

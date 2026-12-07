@@ -27,9 +27,9 @@ import com.neosyn.models.dpn.Actor;
  * <p>TRAPS T282. The scheduler starts a new clock at such a read, so it returns the port's value one
  * clock later, and the pass takes one clock more. Some code relies on it -- the Ethernet PHY steps over
  * the two MDIO turnaround bits with {@code mdi.read(); mdi.read();}, a test waits out a RAM's latency
- * by reading {@code q} twice -- but where the two reads were meant to see one value (accelone:
- * {@code if (lost.read()) print(...); assert(!lost.read());}) the extra clock is silent. The founder
- * chose a warning (2026-11-19) over making both reads the same clock, which would have broken the PHY.
+ * by reading {@code q} twice -- but where the two reads were meant to see one value (a user's design:
+ * {@code if (lost.read()) print(...); assert(!lost.read());}) the extra clock is silent. The decision
+ * was a warning (2026-11-19) over making both reads the same clock, which would have broken the PHY.
  * {@code fence;} before the second read makes the wait explicit and silences it.
  */
 public final class BareRereadCheck {

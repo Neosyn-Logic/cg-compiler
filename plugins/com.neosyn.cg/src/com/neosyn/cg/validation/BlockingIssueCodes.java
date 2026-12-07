@@ -168,7 +168,7 @@ public final class BlockingIssueCodes {
 			// build went on, the simulator crashed (IncompatibleClassChangeError on the field) and the
 			// Verilog assigned to a localparam -- not legal Verilog -- behind "Success!".
 			IssueCodes.ERR_CANNOT_ASSIGN_CONST,
-			// Type errors (TRAPS T197, founder 11-10: all blocking). `bool == u2` and `o.write(w)`
+			// Type errors (TRAPS T197, decision 11-10: all blocking). `bool == u2` and `o.write(w)`
 			// with a wider w warned, then the HDL compared 1 bit with 2 or truncated behind "Success!".
 			IssueCodes.ERR_TYPE_MISMATCH,
 			IssueCodes.ERR_OPERATOR_UNDEFINED,
@@ -190,9 +190,9 @@ public final class BlockingIssueCodes {
 			IssueCodes.ERR_WRITE_NOT_PORT,
 			IssueCodes.ERR_CLOCK_DOMAIN_CROSSING,
 			IssueCodes.ERR_OUTPUT_UNCONNECTED,
-			// T259 part 3 (founder 11-11): an unconnected instance input in a DESIGN network
+			// T259 part 3 (decision 11-11): an unconnected instance input in a DESIGN network
 			IssueCodes.ERR_INPUT_UNCONNECTED,
-			// T311 (founder 11-28): an instance whose module would be named <Test>_tb
+			// T311 (decision 11-28): an instance whose module would be named <Test>_tb
 			IssueCodes.ERR_INSTANCE_NAME_RESERVED,
 			IssueCodes.ERR_FUNCTION_NOT_CONST,
 			IssueCodes.ERR_LENGTH_NOT_ARRAY,
@@ -223,7 +223,7 @@ public final class BlockingIssueCodes {
 	// local (`u8 prev; for (...) { if (i > 0) { use prev } prev = v; }`); ERR_MULTIPLE_READS also fires
 	// on two reads of a BARE input in one expression (`a.read() == 1 || a.read() == 2`), the same wire.
 	// ERR_OPERATOR_UNDEFINED was deliberately left out until 11-10: the bytecode backend accepted
-	// `bool == 1` on purpose (S162) and SimulateSafetyTest pinned it. T197: the founder chose to
+	// `bool == 1` on purpose (S162) and SimulateSafetyTest pinned it. T197: the decision was to
 	// block every type error; a bool compares with a bool (`b`, `!b`, `x != 0`).
 
 }

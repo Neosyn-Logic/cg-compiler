@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 
 /**
- * Redesign #6 (founder 11-10): what a NAMED connection (`dut.x.reads(src.y)`) refuses, each a
+ * Redesign #6 (decision 11-10): what a NAMED connection (`dut.x.reads(src.y)`) refuses, each a
  * blocking error on the connect line. The behaviour itself is NamedWiringTest.cg in the three
  * PassTests. Skipped when the LSP jar isn't built.
  */

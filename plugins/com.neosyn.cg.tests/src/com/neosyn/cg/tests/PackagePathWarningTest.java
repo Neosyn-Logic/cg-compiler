@@ -35,7 +35,7 @@ import com.neosyn.cg.cg.Module;
 import com.neosyn.cg.validation.CgValidator;
 
 /**
- * TRAPS T22 (founder 2026-12-01, option A): a file under a {@code src/} folder whose path below
+ * TRAPS T22 (decision 2026-12-01, option A): a file under a {@code src/} folder whose path below
  * {@code src/} differs from its declared package gets a warning, because the generated HDL goes to
  * the package's folder. Flat files (kit drafts, test fixtures), files directly in {@code src/} and
  * files with no {@code package} line are not checked.

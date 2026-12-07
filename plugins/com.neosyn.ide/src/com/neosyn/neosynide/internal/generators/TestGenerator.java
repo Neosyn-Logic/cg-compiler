@@ -251,7 +251,7 @@ public class TestGenerator {
 	/**
 	 * The {@code terminate:} flags of an entity's {@code test} property, each an
 	 * {@code <instance>.<variable>} path; the run ends when ALL of them are true. A user writes
-	 * them as one string, joined by {@code &&} (TRAPS T219, founder 2026-11-08:
+	 * them as one string, joined by {@code &&} (TRAPS T219, decision 2026-11-08:
 	 * {@code "a.finished && b.finished"}; EntityPropertiesChecker refuses any other form). The
 	 * harness this class builds for a task with two or more checked outputs carries an ARRAY,
 	 * one flag per checker (TRAPS T226). Empty when there is none.

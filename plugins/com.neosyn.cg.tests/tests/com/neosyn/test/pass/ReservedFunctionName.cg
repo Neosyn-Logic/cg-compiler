@@ -1,5 +1,5 @@
 /*
- * TRAPS T275: a function named with a Verilog keyword (`event`, reported by accelone in an RV32IM
+ * TRAPS T275: a function named with a Verilog keyword (`event`, reported by a user in an RV32IM
  * core) was printed as-is -- `function [7 : 0] event(...)` -- and iverilog refused the module. The
  * Verilog printer now escapes a function's name as it escapes every other identifier (`\event `),
  * in the definition, its return assignment and every call. VHDL already did.

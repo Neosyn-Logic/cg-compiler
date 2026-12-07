@@ -206,13 +206,13 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 			// reads as "not yet"; the block's name is fresh in the module.
 			//
 			// Under `ifdef FORMAL the same condition is ALSO an immediate SystemVerilog-style assert
-			// (Plane #253, founder 11-26: small step). A formal tool (SymbiYosys, `read -formal`) does
+			// (Plane #253, decision 11-26: small step). A formal tool (SymbiYosys, `read -formal`) does
 			// not see the $display/$stop above -- it is translate_off and not a property -- so it had
 			// nothing to prove. FORMAL is defined only by the formal flow: simulation, synthesis and
 			// every other reader of this file are unchanged. It sits where the $display does, so it is
 			// checked exactly when the action that holds the assert fires.
 			//
-			// `$fatal(1)`, not `$stop` (TRAPS T247, founder 11-30): `$stop` ends `vvp -n` with exit
+			// `$fatal(1)`, not `$stop` (TRAPS T247, decision 11-30): `$stop` ends `vvp -n` with exit
 			// status 0, so a CI job that checks the status passed a failing test. `$fatal(1)` exits
 			// 1 under iverilog (default, -g2005 and -g2012 alike) and Verilator lints it; GHDL's
 			// `severity failure` already exits 1. Our own runners read the text, not the status.
@@ -544,7 +544,7 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		format.append("\"")
 		args.add(format)
 		// An integer prints in signed decimal at its declared width, as in Fast Sim and VHDL (TRAPS
-		// T43, founder 2026-12-01; it was %0h, hex with no prefix). A constant -- often folded from a
+		// T43, decision 2026-12-01; it was %0h, hex with no prefix). A constant -- often folded from a
 		// variable -- is written into the format as text: as a sized literal it printed its
 		// unsigned bits. A signed value goes through $signed, or %0d reads it unsigned.
 		for (expr : arguments) {

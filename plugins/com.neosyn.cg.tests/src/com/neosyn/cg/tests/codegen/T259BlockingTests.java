@@ -97,7 +97,7 @@ public class T259BlockingTests {
 
 	@Test
 	public void anUnconnectedInputInADesign_isRefused() throws Exception {
-		// T259 part 3, founder 11-11 (a test network only warns: UnconnectedInputValidationTest)
+		// T259 part 3, decision 11-11 (a test network only warns: UnconnectedInputValidationTest)
 		assertRefused("package p;\ntask Child { in u8 a; out u8 y; void loop() { y.write(a.read()); } }\nnetwork T {\n\tout u8 o;\n\tc = new Child();\n\tc.writes(o);\n}\n",
 				"input port 'a' of 'c' is not connected; the generated HDL ties it to 0");
 	}
@@ -120,7 +120,7 @@ public class T259BlockingTests {
 				"Recursive struct definition");
 	}
 
-	// T259 part 2 (founder 11-10): `=` on a PUSH output sends no value -> refused; on a BARE output it
+	// T259 part 2 (decision 11-10): `=` on a PUSH output sends no value -> refused; on a BARE output it
 	// is the write (BareAssignTest.cg checks the values on the three backends).
 	@Test
 	public void aPushPortAssignedWithEquals_isRefused() throws Exception {

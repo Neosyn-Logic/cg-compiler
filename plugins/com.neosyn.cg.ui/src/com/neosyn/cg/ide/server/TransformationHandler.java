@@ -340,7 +340,7 @@ public class TransformationHandler {
                     }
                     int readLine = node == null ? -1 : node.getStartLine();
                     int writeLine = lineOfWriteBefore(raw.ref, out.getName(), readLine);
-                    // founder 12-06: keep the refusal, and SAY where the fix goes (a line, not a rule)
+                    // decision 12-06: keep the refusal, and SAY where the fix goes (a line, not a rule)
                     String fix = writeLine > 0
                             ? " Fix: add `fence;` on a new line right after `" + out.getName() + ".write(...)`"
                                     + " (line " + writeLine + "), so the read waits for the next cycle."

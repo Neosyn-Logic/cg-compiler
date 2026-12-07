@@ -34,7 +34,7 @@ import com.neosyn.cg.validation.BlockingIssueCodes;
 import com.neosyn.cg.validation.CgValidator;
 
 /**
- * TRAPS T259 part 3, founder 11-11: an instance input nothing connects is tied to 0 by every backend.
+ * TRAPS T259 part 3, decision 11-11: an instance input nothing connects is tied to 0 by every backend.
  * In a design network that blocks (a forgotten wire); in a test network (a `test:` property) it is a
  * warning -- the 30 census sites are all deliberate test-bench stubs.
  */

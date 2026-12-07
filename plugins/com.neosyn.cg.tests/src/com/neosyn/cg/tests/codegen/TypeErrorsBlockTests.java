@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 
 /**
- * TRAPS T197 + T250, founder 11-10: type errors block, and "a wider VALUE needs a cast".
+ * TRAPS T197 + T250, decision 11-10: type errors block, and "a wider VALUE needs a cast".
  * {@code bool == u2} warned, then the Verilog compared 1 bit with 2 behind "Success!";
  * {@code u8 t = w} with a u16 {@code w} truncated with no message at all. Arithmetic widens in
  * C⏚ ({@code u8 + 1} is u9) and wraps at the target width, as in hardware, so a counter

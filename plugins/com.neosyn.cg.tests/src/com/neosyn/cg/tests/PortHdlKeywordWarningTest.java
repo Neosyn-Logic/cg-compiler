@@ -33,7 +33,7 @@ import com.neosyn.cg.cg.Module;
 import com.neosyn.cg.validation.CgValidator;
 
 /**
- * TRAPS T27 (founder 2026-12-01: a warning, the HDL unchanged): a port named with a Verilog or VHDL
+ * TRAPS T27 (decision 2026-12-01: a warning, the HDL unchanged): a port named with a Verilog or VHDL
  * keyword is renamed by that backend ({@code edge} -> {@code edge_v} in Verilog only), silently.
  * The warning says which HDL renames it; a keyword of only one target also says the other keeps it.
  */

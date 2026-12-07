@@ -168,7 +168,7 @@ public class EntityPropertiesChecker extends PropertiesChecker {
 
 	/**
 	 * TRAPS T219. A network's {@code terminate:} names the flags that end the run: one or more
-	 * {@code instance.flag} joined by {@code &&} (founder 2026-11-08). Anything else used to be
+	 * {@code instance.flag} joined by {@code &&} (decision 2026-11-08). Anything else used to be
 	 * accepted silently and then split at the first '.', so {@code "a.finished && b.finished"}
 	 * became the field name {@code "finished && b.finished"}: simulate died with a
 	 * ClassFormatError and the generated testbench did not elaborate. Each term must now name an

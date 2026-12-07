@@ -162,7 +162,7 @@ public class PortWidthMismatchValidationTest {
     // ---------------------------------------------------------------- TRAPS T316
     // A built-in end used to be skipped (its IR port carries the library's baked default width).
     // It is now measured with BuiltinPortTypeResolver.knownPortWidth: a mismatch is a WARNING
-    // (founder's call pending), a correct design stays silent.
+    // (decision pending), a correct design stays silent.
 
     private static final String MUL_SRC =
         "  src = new task { out sync ready int<32> a; out sync ready int<32> b;\n" +

@@ -164,7 +164,7 @@ public class TypeChecker extends Checker {
 			// fix (std.math.Divide, a barrel shifter); a second, generic error on the same
 			// expression hid it once both blocked (T197; the kit attaches its recipe to that one)
 		} else if (type == null) {
-			// Blocking since T197 (founder 11-10): `f == a` with a bool and a u2 warned, then the
+			// Blocking since T197 (decision 11-10): `f == a` with a bool and a u2 warned, then the
 			// Verilog compared 1 bit with 2 (`(f == a) != 1'h0`) behind "Success!".
 			String hint = (t1 instanceof TypeBool) != (t2 instanceof TypeBool)
 					? " \u2014 compare a bool with a bool: write `b` or `!b`, or turn the number into one with `(x != 0)`"
@@ -467,7 +467,7 @@ public class TypeChecker extends Checker {
 	}
 
 	/**
-	 * TRAPS T218 (founder 2026-11-06): `(int<9>) (10 * r - 20)` with `u3 r` is 236 for r = 0 in every
+	 * TRAPS T218 (decision 2026-11-06): `(int<9>) (10 * r - 20)` with `u3 r` is 236 for r = 0 in every
 	 * back end, because the subtraction is unsigned and wraps at its own width before the cast extends
 	 * it. Warn when an unsigned `a - b` whose value range goes below 0 lands in a SIGNED place: a cast to
 	 * a signed type, or a signed variable. A counter's `i - 1` into an unsigned variable is the intended
@@ -679,7 +679,7 @@ public class TypeChecker extends Checker {
 	}
 
 	/**
-	 * TRAPS T197 (founder 11-10): "a wider VALUE needs a cast". Arithmetic widens in C\u23da
+	 * TRAPS T197 (decision 11-10): "a wider VALUE needs a cast". Arithmetic widens in C\u23da
 	 * ({@code u8 + 1} is u9), and wrapping at the target width is what hardware does, so
 	 * {@code c = c + 1} must stay legal. What a cast must state is storing a value that was
 	 * DECLARED wider -- a variable, a port read, a literal, a cast -- into a narrower target:

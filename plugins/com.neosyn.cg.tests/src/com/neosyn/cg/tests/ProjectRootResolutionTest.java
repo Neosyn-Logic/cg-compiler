@@ -181,7 +181,7 @@ public class ProjectRootResolutionTest {
 	}
 
 	/**
-	 * T297: a project marked by src/ alone compiles only its src/. accelone's Maven-style app
+	 * T297: a project marked by src/ alone compiles only its src/. A user's Maven-style app
 	 * (`generate src/main/cg`) rooted at the app folder and compiled the stale copies under build/
 	 * too (duplicate definitions). The root itself is unchanged: outputs and imports still hang off it.
 	 * A root marked by .project keeps the whole-root walk (the test plugin's tests/ beside a Java src/).

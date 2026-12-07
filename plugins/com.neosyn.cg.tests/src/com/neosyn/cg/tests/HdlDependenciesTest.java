@@ -27,7 +27,7 @@ import org.junit.Test;
 import com.neosyn.cg.ide.server.HdlDependencies;
 
 /**
- * TRAPS T28 (founder 2026-12-01, option A): generate lists the files the HDL includes or uses,
+ * TRAPS T28 (decision 2026-12-01, option A): generate lists the files the HDL includes or uses,
  * and one note says what the reading tool needs (Verilog -I folders, VHDL analysis order).
  */
 public class HdlDependenciesTest {

@@ -103,7 +103,7 @@ public final class IrPassChain {
 		ActorTransformer actorTransformer = new ActorTransformer(instantiator, actor);
 		actorTransformer.visit();
 
-		// TRAPS T282: a bare port read again in the same pass takes a clock (founder 11-19: warn).
+		// TRAPS T282: a bare port read again in the same pass takes a clock (decision 11-19: warn).
 		// Not in a combinational task: its one action holds every arm (the 8088 ALU reads `op1` once
 		// per arm of an if/else chain), and no clock starts there.
 		if (!combinational) {

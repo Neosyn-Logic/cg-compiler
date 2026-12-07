@@ -116,7 +116,7 @@ public class IfDeveloper extends AbstractCycleScheduler {
 		// cycle (registerSimpleIfPatterns). TRAPS T301: visitBranch put the guarded read in the
 		// pattern, so a later plain read of the same port started a cycle HERE that CycleScheduler
 		// never made: that state had no incoming edge and the code after the `if` never ran.
-		// Founder 11-25: a guarded read then a plain read of the same port = the same word, same
+		// Decision 11-25: a guarded read then a plain read of the same port = the same word, same
 		// clock, whether the `if` is developed or not.
 		schedule.visitSimpleBranch(this, chosen);
 

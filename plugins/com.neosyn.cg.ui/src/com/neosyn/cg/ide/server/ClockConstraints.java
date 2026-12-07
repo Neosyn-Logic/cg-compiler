@@ -31,13 +31,13 @@ import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.util.BuiltinPortTypeResolver;
 
 /**
- * One constraints file per design root: a {@code create_clock} for each of its clock ports (#252 step 1, founder
+ * One constraints file per design root: a {@code create_clock} for each of its clock ports (#252 step 1, decision
  * 11-26). The period comes from {@code --clock-period <clock>=<ns>} or the {@code neosyn.cg.clockPeriods} setting;
  * a clock with no period gets {@value #DEFAULT_NS} ns and an {@code EDIT} line, so the file is never silently
  * wrong. {@code --target-vendor amd} writes {@code <Top>.xdc} (Vivado); every other vendor {@code <Top>.sdc} -- the
  * {@code create_clock} line is the same SDC command in both.
  *
- * <p>Step 2 (founder 11-26): every clock-domain crossing through a std synchronizer ({@code std.lib.SynchronizerFF},
+ * <p>Step 2 (decision 11-26): every clock-domain crossing through a std synchronizer ({@code std.lib.SynchronizerFF},
  * {@code std.lib.SynchronizerMux}) or a dual-clock FIFO ({@code std.fifo.AsynchronousFIFO}) gets a
  * {@code set_max_delay -datapath_only} -- never {@code set_clock_groups}, which would also hide a crossing nobody
  * synchronized. The bound is the FASTER of the two clocks' periods: a synchronizer's first flop wants the route short

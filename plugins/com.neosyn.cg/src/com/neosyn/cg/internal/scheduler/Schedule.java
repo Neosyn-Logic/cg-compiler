@@ -467,7 +467,7 @@ public class Schedule {
 		}
 		if (hasBeenRead(port)) {
 			if (port.getInterface() == InterfaceType.BARE) {
-				// TRAPS T282 (founder 11-19, "warning only"): the second read is one clock after the
+				// TRAPS T282 (decision 11-19, "warning only"): the second read is one clock after the
 				// first and may see another value. Deliberate in places (PhyMIIMI's MDIO turnaround,
 				// a RAM's q after its latency), a surprise in others; IrPassChain warns.
 				BARE_REREADS.computeIfAbsent(actor, a -> Collections.synchronizedSet(new LinkedHashSet<>()))

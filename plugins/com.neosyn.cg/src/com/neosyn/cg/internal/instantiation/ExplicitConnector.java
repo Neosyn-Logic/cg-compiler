@@ -113,7 +113,7 @@ public class ExplicitConnector {
 		Port reader = reads ? targetPort : sourcePort;
 		Port writer = reads ? sourcePort : targetPort;
 
-		// check ports have the same interface type. One mix is legal (founder 2026-11-09, T256):
+		// check ports have the same interface type. One mix is legal (decision 2026-11-09, T256):
 		// an `out push` read by a bare `in` reads the LAST VALUE PUSHED -- measured identical on
 		// the simulator, iverilog and GHDL (UDP's ProtoTop relies on it). Pushes between two reads
 		// are not seen; that is what a bare input means.

@@ -246,7 +246,7 @@ public class NetworkChecker extends Checker {
 	}
 
 	/**
-	 * TRAPS T318 (founder call pending). A network input read by instances in two different clocks
+	 * TRAPS T318 (decision pending). A network input read by instances in two different clocks
 	 * (directly or through combinational logic) reaches at least one of them asynchronously. Its code
 	 * {@link IssueCodes#ERR_CLOCK_DOMAIN_INPUT_SPLIT} is NOT in {@link BlockingIssueCodes}, so the
 	 * error prints as a warning; adding the code there makes it blocking.
@@ -390,7 +390,7 @@ public class NetworkChecker extends Checker {
 				String portName = variable.getName();
 
 				if (num == 0) {
-					// founder 11-11 (T259 part 3): every backend ties it to 0 -- a bug in a design,
+					// decision 11-11 (T259 part 3): every backend ties it to 0 -- a bug in a design,
 					// a deliberate stub in a test harness (all 30 census sites are in tests)
 					String what = "Connectivity: input port '" + portName + "' of '" + inst.getName()
 							+ "' is not connected; the generated HDL ties it to 0";
@@ -470,7 +470,7 @@ public class NetworkChecker extends Checker {
 	/**
 	 * TRAPS T316: the severity of a width mismatch at a BUILT-IN end (std.math.Multiply's p read as
 	 * int<48>, a 16-bit producer into a width-8 FIFO). Between two plain tasks the same mismatch is the
-	 * blocking ERR_PORT_WIDTH_MISMATCH; at a built-in it is, for now, a WARNING -- the founder's call
+	 * blocking ERR_PORT_WIDTH_MISMATCH; at a built-in it is, for now, a WARNING -- the decision
 	 * (blocking like plain tasks, or a warning) is pending. Flip this to {@code true} to make it the
 	 * blocking error: nothing else changes (same message, ERR_PORT_WIDTH_MISMATCH is already blocking).
 	 */
@@ -610,7 +610,7 @@ public class NetworkChecker extends Checker {
 	}
 
 	/**
-	 * TRAPS T284 (founder 11-19: a warning, positional wiring kept). A positional `reads()` takes the
+	 * TRAPS T284 (decision 11-19: a warning, positional wiring kept). A positional `reads()` takes the
 	 * reader's still-unconnected inputs in declaration order, so `q.reads(s.b, s.a)` wires s.b to `a`
 	 * and s.a to `b`. When the argument port names are exactly the names of the inputs they land on,
 	 * but in another order, it is almost surely a mistake. Replays, by declared name, what
@@ -702,7 +702,7 @@ public class NetworkChecker extends Checker {
 	}
 
 	/**
-	 * TRAPS T311 (founder 11-28: a blocking error). A network that gets a testbench has its top
+	 * TRAPS T311 (decision 11-28: a blocking error). A network that gets a testbench has its top
 	 * module named {@code <network>_tb}, and an inline instance's module is {@code <network>_<instance>}
 	 * -- so an inline instance called {@code tb} produced a second module of the testbench's name:
 	 * "Success!", then iverilog refused the module instantiating itself and GHDL declared the entity

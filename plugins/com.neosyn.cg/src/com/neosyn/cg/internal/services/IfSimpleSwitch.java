@@ -35,7 +35,7 @@ import com.neosyn.models.dpn.InterfaceType;
  * A write to a PUSH output does not count either (option B): it sets the port and raises its
  * {@code valid} where it runs, so it can stay inside the {@code if}.
  *
- * <p>A read of a PUSH input counts (it waits on {@code valid}; founder 10-18, T167) -- unless the
+ * <p>A read of a PUSH input counts (it waits on {@code valid}; decision 10-18, T167) -- unless the
  * branch it is in is guarded by that port's own {@code available()} (option C): there the read can
  * never wait, so the {@code if} stays one action and the read stays out of the action's guard
  * ({@code Schedule.visitSimpleBranch}, which uses {@link #guardedPushPorts} so the two agree).
@@ -171,7 +171,7 @@ public class IfSimpleSwitch extends ScheduleModifierSwitch {
 		}
 		InterfaceType type = CgUtil.getInterface(port);
 		// a push WRITE has no handshake either: it raises its own valid where it runs (T45 step 2b
-		// option B). A push READ still counts: it waits on valid (founder 10-18, T167).
+		// option B). A push READ still counts: it waits on valid (decision 10-18, T167).
 		return !(type == InterfaceType.BARE || (write && type == InterfaceType.SYNC));
 	}
 

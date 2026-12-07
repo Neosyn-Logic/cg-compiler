@@ -114,7 +114,7 @@ public class IrPathDriftTests {
 						compared.add(name);
 						// Both sides normalised the same way GoldenFileTests does: the IR embeds the absolute
 						// path of its source, so a verbatim compare passed only in the checkout that wrote the
-						// golden. This test failed on the nightly workstation the first time it ran there (S180).
+						// golden. This test failed on the nightly build machine the first time it ran there (S180).
 						String lspText = GoldenText.normalizeSourcePaths(readUtf8(lspIr));
 						String goldenText = GoldenText.normalizeSourcePaths(readUtf8(golden.resolve("ir/" + name)));
 						if (!goldenText.equals(lspText)) {

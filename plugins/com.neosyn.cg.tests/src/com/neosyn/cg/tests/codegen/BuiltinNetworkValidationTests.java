@@ -59,7 +59,7 @@ public class BuiltinNetworkValidationTests {
 	}
 
 	/**
-	 * Founder 2026-11-09: a push output read by a bare input is legal -- it reads the last value
+	 * Decision 2026-11-09: a push output read by a bare input is legal -- it reads the last value
 	 * pushed, measured identical on the simulator, iverilog and GHDL. UDP's ProtoTop relies on it;
 	 * once T256 let the checks run, it was refused and UDP stopped generating.
 	 */

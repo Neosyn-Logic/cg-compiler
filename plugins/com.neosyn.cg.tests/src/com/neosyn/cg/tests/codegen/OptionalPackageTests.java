@@ -29,7 +29,7 @@ import org.junit.Test;
 import com.neosyn.cg.CgUtil;
 
 /**
- * Redesign #3 (founder 11-10, TRAPS T258): {@code package} is optional; a file without it takes the
+ * Redesign #3 (decision 11-10, TRAPS T258): {@code package} is optional; a file without it takes the
  * package its folder-mates declare, else the one
  * its path gives. 76 of 149 model drafts had no {@code package} line, and each was
  * told, on line 1, that "a `}` is missing above this line" -- a valid task, refused under the

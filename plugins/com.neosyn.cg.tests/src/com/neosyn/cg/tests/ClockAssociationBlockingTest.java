@@ -32,7 +32,7 @@ import com.neosyn.cg.validation.BlockingIssueCodes;
 import com.neosyn.cg.validation.CgValidator;
 
 /**
- * TRAPS T243 (founder 11-30: explicit). An instance with M &gt; 1 clocks in a network with more than M
+ * TRAPS T243 (decision 11-30: explicit). An instance with M &gt; 1 clocks in a network with more than M
  * clocks and no {@code clocks} property took the network's first M without a word; too few network
  * clocks only warned and left a clock input unconnected. Both are now blocking errors. Equal counts,
  * one network clock, one-clock instances and an explicit association are unchanged.

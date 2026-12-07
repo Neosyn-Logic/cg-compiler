@@ -421,7 +421,7 @@ class Namer {
 	/**
 	 * The name a variable is printed from, before any keyword rename or escape. A BUNDLE constant
 	 * is qualified with its bundle, {@code <Bundle>_<NAME>}, in the bundle's own file and at every
-	 * use (TRAPS T283, founder 11-20: always, not only on a clash). A task that reads {@code A.N}
+	 * use (TRAPS T283, decision 11-20: always, not only on a clash). A task that reads {@code A.N}
 	 * and {@code B.N} includes both bundles into one Verilog module, or {@code use}s both VHDL
 	 * packages, so the bare {@code N} was declared twice (iverilog refused) or ambiguous (GHDL hid
 	 * both) -- and with a single include, {@code A.N + B.N} compiled as {@code N + N}, the wrong

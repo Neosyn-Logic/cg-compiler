@@ -41,7 +41,7 @@ import com.neosyn.models.dpn.State;
 import com.neosyn.models.dpn.Transition;
 
 /**
- * TRAPS T227 (founder 2026-11-08: "warning and auto suggest"). A port written at several places of
+ * TRAPS T227 (decision 2026-11-08: "warning and auto suggest"). A port written at several places of
  * one pass of {@code loop()} can only take one value per cycle, so the scheduler starts a new cycle
  * at each further write: the pass now takes several cycles on that path. A {@code push} input has no
  * ready -- its sender never waits -- so if the scheduled loop reads it in only some of its states,

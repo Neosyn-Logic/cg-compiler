@@ -403,7 +403,7 @@ public class ExpressionValidator extends AbstractDeclarativeValidator {
 					&& ((StatementAssign) expr.eContainer()).getTarget() == expr
 					&& ((StatementAssign) expr.eContainer()).getOp() != null) {
 				// the TARGET of an assignment: StructuralValidator.checkAssign decides -- legal for `=` on a
-				// bare output (its write, founder 11-10), else one message saying what to write instead
+				// bare output (its write, decision 11-10), else one message saying what to write instead
 				return;
 			}
 			error("Port error: an output port can only be accessed with write", expr, null,

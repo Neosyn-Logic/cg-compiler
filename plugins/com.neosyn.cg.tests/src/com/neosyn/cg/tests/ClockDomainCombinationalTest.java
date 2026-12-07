@@ -39,7 +39,7 @@ import com.neosyn.cg.validation.CgValidator;
  * "illegal crossing"), and a network input read in two clocks was never looked at. A combinational
  * instance now takes its drivers' domain, transitively; two driver domains, or its output read in
  * another clock, is the blocking crossing error with the path named. An input read in two clocks is
- * ERR_CLOCK_DOMAIN_INPUT_SPLIT, NOT blocking (founder call pending), so the CLI prints it as a warning.
+ * ERR_CLOCK_DOMAIN_INPUT_SPLIT, NOT blocking (decision pending), so the CLI prints it as a warning.
  * Repro cases: tools/qa/repro/T318/.
  */
 @RunWith(XtextRunner.class)

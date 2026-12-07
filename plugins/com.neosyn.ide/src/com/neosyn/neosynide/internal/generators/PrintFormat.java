@@ -14,7 +14,7 @@ import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.TypeInt;
 
 /**
- * How {@code print} shows an integer, the same on every backend (TRAPS T43, founder 2026-12-01):
+ * How {@code print} shows an integer, the same on every backend (TRAPS T43, decision 2026-12-01):
  * signed decimal at the DECLARED width -- a {@code u8} 0xfd prints 253, an {@code i8} 0xfd prints
  * -3. It used to be hex, written "0x10" by Fast Sim and "10" by both HDLs, so a success marker
  * that contained a number could not be matched across backends.

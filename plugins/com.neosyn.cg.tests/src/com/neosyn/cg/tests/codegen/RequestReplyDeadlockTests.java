@@ -91,7 +91,7 @@ public class RequestReplyDeadlockTests {
 		assertTrue("TRAPS T31: the deadlock must be named, with its line and the fix\n" + log,
 				log.contains("R_HandshakeLoop.cg:13:") && log.contains("never completes")
 						&& log.contains("fence;"));
-		// founder 12-06: the refusal stays, and it says WHERE the fix goes -- `c.write(1);` is line 12
+		// decision 12-06: the refusal stays, and it says WHERE the fix goes -- `c.write(1);` is line 12
 		assertTrue("TRAPS T31: the error must point at the line of the write to put `fence;` after\n" + log,
 				log.contains("Fix: add `fence;` on a new line right after `c.write(...)` (line 12)"));
 		assertFalse("TRAPS T31: generate must not report success\n" + log, log.contains("Success!"));

@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * What the generated HDL needs from the tool that reads it (TRAPS T28, founder 2026-12-01: list
+ * What the generated HDL needs from the tool that reads it (TRAPS T28, decision 2026-12-01: list
  * every file, plus one note).
  *
  * <p>Verilog: a module {@code `include}s its constants file by bare name ({@code "MacPack.v"},

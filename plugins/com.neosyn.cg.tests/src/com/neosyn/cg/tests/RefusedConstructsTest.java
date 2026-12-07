@@ -214,7 +214,7 @@ public class RefusedConstructsTest {
 
 	/**
 	 * Neither shape is bool ARITHMETIC. Integer arithmetic in an index is fine; `bool == 1` was
-	 * supported on purpose until T197 (founder 11-10: every type error blocks) and is now the
+	 * supported on purpose until T197 (decision 11-10: every type error blocks) and is now the
 	 * blocking ERR_OPERATOR_UNDEFINED, not this code.
 	 */
 	@Test

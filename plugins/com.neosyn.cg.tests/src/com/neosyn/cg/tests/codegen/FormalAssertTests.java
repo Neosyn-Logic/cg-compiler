@@ -30,7 +30,7 @@ import java.util.stream.Stream;
 import org.junit.Test;
 
 /**
- * Plane #253 (founder 11-26, small step): each C⏚ `assert` in the generated Verilog is ALSO an
+ * Plane #253 (decision 11-26, small step): each C⏚ `assert` in the generated Verilog is ALSO an
  * immediate `assert (cond);` inside `` `ifdef FORMAL ``, for SymbiYosys. This class pins the SHAPE
  * that tools/qa/run_formal_gate.sh relies on and that keeps the default output unchanged:
  * <ul>

@@ -77,7 +77,7 @@ public class HeldProducerHandshakeTest extends AbstractVerilogCodegenTest {
 
 		// The producer advances (loading the next value) only when the current one is accepted
 		// (dout_ready) or none is presented yet (!dout_valid); otherwise every register holds.
-		// TRAPS T281 (founder 11-20: a stream output is a one-value slot): the value is HELD until taken
+		// TRAPS T281 (decision 11-20: a stream output is a one-value slot): the value is HELD until taken
 		// (`valid <= valid && !ready`), and each action that writes it (or a push) waits for the slot.
 		assertTrue("held producer must hold its value until taken and gate its writing actions on (!dout_valid || dout_ready) "
 				+ "so it does not advance/overwrite the un-taken value under backpressure",

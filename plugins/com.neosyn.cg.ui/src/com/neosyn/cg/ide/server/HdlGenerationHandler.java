@@ -322,8 +322,8 @@ public class HdlGenerationHandler {
             // TRAPS T224: a ring of held stream links (a request/answer pair between two tasks) makes
             // the generated `ready` signals a combinational loop -- an HDL simulator never advances
             // time and synthesis rejects it, while the bytecode simulator passes. Refuse it before
-            // anything is written, with the fix, rather than emit HDL that cannot work. The founder
-            // chose an explicit FIFO over a hidden buffer or a slower handshake (2026-11-07).
+            // anything is written, with the fix, rather than emit HDL that cannot work. The decision
+            // was an explicit FIFO over a hidden buffer or a slower handshake (2026-11-07).
             List<String> readyLoops = generator.checkRoots(allEntities);
             if (!readyLoops.isEmpty()) {
                 for (String msg : readyLoops) {
@@ -378,7 +378,7 @@ public class HdlGenerationHandler {
                     designRoots.add(entity.getName());
                 }
             }
-            // T312 (founder 11-28): DpnPrinter.resetActual gives an instance spanning 2+ clock domains the RAW reset
+            // T312 (decision 11-28): DpnPrinter.resetActual gives an instance spanning 2+ clock domains the RAW reset
             // (no single domain is right for all of its flip-flops). Such a sub-network then synchronizes the
             // release itself, once per clock it uses, exactly like a root -- before this, every flip-flop inside
             // a multi-clock sub-network (MinerTi60's RgmiiMac) left reset asynchronously. Transitive: a multi-clock

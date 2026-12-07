@@ -426,12 +426,12 @@ public final class StreamLinkMarker {
 	}
 
 	/**
-	 * TRAPS T281 (founder 11-20: a stream output is a one-value slot). The actions of a held producer
+	 * TRAPS T281 (decision 11-20: a stream output is a one-value slot). The actions of a held producer
 	 * that must wait for its slot: every action that writes a SYNCHRONOUS output (an event) -- the held
 	 * stream, or a push: a request whose answer could arrive while a later write waits, and be lost
 	 * (T222's AndFalse), or T168's pulse. An action that reads inputs into state, or sets a BARE
 	 * output (a level, e.g. the 8088 queue's can_accept), never waits, so a push word drained into a
-	 * queue is taken while the held value is unread (accelone PushStream; the 8088 instr_in bytes).
+	 * queue is taken while the held value is unread (a user's PushStream; the 8088 instr_in bytes).
 	 */
 	public static boolean writesSyncOutput(com.neosyn.models.dpn.Action action) {
 		if (action.getOutputPattern() != null) {

@@ -33,7 +33,7 @@ import org.junit.Test;
 /**
  * TRAPS T219: `terminate: "a.finished && b.finished"` was accepted silently and split at the first
  * '.', so simulate died with a ClassFormatError (field "finished && b.finished") and the generated
- * testbench did not elaborate. Founder 2026-11-08: `terminate:` takes one or more `instance.flag`
+ * testbench did not elaborate. Decision 2026-11-08: `terminate:` takes one or more `instance.flag`
  * joined by `&&`; any other form is a blocking error that shows the accepted one. Fixtures in
  * tools/qa/repro/T219: TwoDone (b finishes three cycles after a, so ending on a alone would skip
  * b's check), TermOr, TermNoInstance, TermNotBool.

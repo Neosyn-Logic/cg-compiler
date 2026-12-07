@@ -227,7 +227,7 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 	public void checkAssign(StatementAssign stmt) {
 		Variable variable = stmt.getTarget().getSource().getVariable();
 		if (CgUtil.isPort(variable) && stmt.getOp() != null) {
-			// Founder 11-10 (T259 part 2): `sum = acc;` on a BARE output is `sum.write(acc)` -- a wire,
+			// Decision 11-10 (T259 part 2): `sum = acc;` on a BARE output is `sum.write(acc)` -- a wire,
 			// byte-identical HDL (measured on the 8088's 4 sites). On push/stream/confirm ports `=` would
 			// not send a value (no valid), and `+=`/`++` would read an output: those stay refused.
 			if ("=".equals(stmt.getOp()) && !CgUtil.isInput(variable) && !CgUtil.getInterface(variable).isSync()) {
@@ -686,7 +686,7 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 	}
 
 	/**
-	 * A port named with an HDL keyword (TRAPS T27, founder 2026-12-01: warn, HDL unchanged). The
+	 * A port named with an HDL keyword (TRAPS T27, decision 2026-12-01: warn, HDL unchanged). The
 	 * backend renames it ({@code edge} -> {@code edge_v} in Verilog), silently: a hand-written
 	 * instantiation using the C⏚ name then fails with "port not found", and when the name is a
 	 * keyword of only ONE target, the Verilog and VHDL port lists disagree. Same word lists as

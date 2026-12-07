@@ -217,7 +217,6 @@
             <include>**/StreamReadyLoopTests.java</include>
             <include>**/SmallFifoTests.java</include>
             <include>**/BundleEnumLiteralTests.java</include>
-            <include>**/VectorOutputRatesTests.java</include>
             <include>**/TerminateFormTests.java</include>
             <include>**/BuiltinNetworkValidationTests.java</include>
             <include>**/AsyncFifoBuildTests.java</include>

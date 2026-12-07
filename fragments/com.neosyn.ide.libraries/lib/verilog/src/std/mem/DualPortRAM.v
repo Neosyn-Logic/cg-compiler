@@ -10,7 +10,7 @@
  *
  * Provided "AS IS", without warranty of any kind.
  */
-module DualPortRAM # ( parameter size = 1 , width = 1 , depth = 1 ) ( input clock_a , input clock_b , input [ depth - 1 : 0 ] address_a , input [ width - 1 : 0 ] data_a , input data_a_valid , output reg [ width - 1 : 0 ] q_a , input [ depth - 1 : 0 ] address_b , input [ width - 1 : 0 ] data_b , input data_b_valid , output reg [ width - 1 : 0 ] q_b ) ;
+module DualPortRAM # ( parameter size = 2 , width = 1 , depth = 1 ) ( input clock_a , input clock_b , input [ depth - 1 : 0 ] address_a , input [ width - 1 : 0 ] data_a , input data_a_valid , output reg [ width - 1 : 0 ] q_a , input [ depth - 1 : 0 ] address_b , input [ width - 1 : 0 ] data_b , input data_b_valid , output reg [ width - 1 : 0 ] q_b ) ;
 reg [ width - 1 : 0 ] w1 [ 0 : size - 1 ] ;
 always @ ( posedge clock_a ) begin
 if ( data_a_valid ) begin

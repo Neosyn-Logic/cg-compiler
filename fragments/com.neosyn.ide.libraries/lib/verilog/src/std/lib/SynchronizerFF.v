@@ -11,7 +11,7 @@
  * Provided "AS IS", without warranty of any kind.
  */
 module SynchronizerFF # ( parameter stages = 2 ) ( input reset_n , input din_clock , input dout_clock , input din , output dout ) ;
-reg [ stages - 1 : 0 ] w1 ;
+(* ASYNC_REG = "TRUE" *) reg [ stages - 1 : 0 ] w1 ;
 assign dout = w1 [ stages - 1 ] ;
 integer w2 ;
 always @ ( negedge reset_n or posedge dout_clock ) if ( ~ reset_n ) begin

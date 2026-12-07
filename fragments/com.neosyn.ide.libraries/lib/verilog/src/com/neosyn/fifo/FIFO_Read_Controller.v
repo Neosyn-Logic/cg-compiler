@@ -10,10 +10,19 @@
  *
  * Provided "AS IS", without warranty of any kind.
  */
-module FIFO_Read_Controller # ( parameter depth = 8 ) ( input reset_n , input rd_clock , input enable , output [ depth - 1 : 0 ] gray_value ) ;
-reg [ depth - 1 : 0 ] w1 ;
-reg [ 1 : 0 ] w2 ;
-always @ ( negedge reset_n or posedge rd_clock ) if ( ~ reset_n ) w1 <= { depth { 1'b0 } } ;
-else w1 <= w1 + enable ;
-assign gray_value [ depth - 1 : 0 ] = w1 [ depth - 1 : 0 ] ^ { 1'b0 , w1 [ depth - 1 : 1 ] } ;
+module FIFO_Read_Controller # ( parameter depth = 8 ) ( input reset_n , input rd_clock , input enable , input [ depth : 0 ] wr_gray_sync , output [ depth - 1 : 0 ] rd_address , output reg [ depth : 0 ] rd_gray , output reg empty ) ;
+reg [ depth : 0 ] w1 ;
+wire [ depth : 0 ] w2 = w1 + { { depth { 1'b0 } } , enable } ;
+wire [ depth : 0 ] w3 = ( w2 >> 1 ) ^ w2 ;
+assign rd_address = w1 [ depth - 1 : 0 ] ;
+always @ ( negedge reset_n or posedge rd_clock ) if ( ~ reset_n ) begin
+w1 <= { ( depth + 1 ) { 1'b0 } } ;
+rd_gray <= { ( depth + 1 ) { 1'b0 } } ;
+empty <= 1'b1 ;
+end
+else begin
+w1 <= w2 ;
+rd_gray <= w3 ;
+empty <= ( w3 == wr_gray_sync ) ;
+end
 endmodule

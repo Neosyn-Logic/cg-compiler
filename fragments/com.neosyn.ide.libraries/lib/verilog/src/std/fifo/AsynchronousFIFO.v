@@ -13,28 +13,52 @@
 module AsynchronousFIFO # ( parameter size = 1 , width = 1 , depth = 1 ) ( input din_clock , input dout_clock , input reset_n , input [ width - 1 : 0 ] din , input din_valid , output din_ready , output reg [ width - 1 : 0 ] dout , output reg dout_valid , input dout_ready ) ;
 wire [ depth - 1 : 0 ] w1 ;
 wire [ depth - 1 : 0 ] w2 ;
-wire w3 , w4 ;
-reg w5 ;
-wire [ width - 1 : 0 ] w6 ;
-DualPortRAM # ( . size ( size ) , . width ( width ) , . depth ( depth ) ) w7 ( . clock_a ( din_clock ) , . clock_b ( dout_clock ) , . address_a ( w2 ) , . data_a ( din ) , . data_a_valid ( din_valid ) , . q_a ( ) , . address_b ( w1 ) , . data_b ( ) , . data_b_valid ( ) , . q_b ( w6 ) ) ;
-FIFO_Write_Controller # ( . depth ( depth ) ) w8 ( . reset_n ( reset_n ) , . wr_clock ( din_clock ) , . enable ( din_valid ) , . gray_value ( w2 ) ) ;
-FIFO_Read_Controller # ( . depth ( depth ) ) w9 ( . reset_n ( reset_n ) , . rd_clock ( dout_clock ) , . enable ( w4 ) , . gray_value ( w1 ) ) ;
-assign w4 = w3 & dout_ready ;
-FIFO_Flag_Controller # ( . depth ( depth ) ) w10 ( . reset_n ( reset_n ) , . din_clock ( din_clock ) , . dout_clock ( dout_clock ) , . wr_address ( w2 ) , . rd_address ( w1 ) , . din_rdy ( din_ready ) , . dout_rdy ( w3 ) ) ;
+wire [ depth : 0 ] w3 , w4 , w5 , w6 ;
+wire w7 , w8 ;
+assign din_ready = ~ w7 ;
+wire w9 = din_valid & ~ w7 ;
+reg w10 ;
+reg [ width - 1 : 0 ] w11 ;
+reg w12 ;
+wire [ width - 1 : 0 ] w13 ;
+wire w14 = dout_valid & ~ dout_ready ;
+wire w15 = ~ w8 & ~ ( ( w14 & w12 ) | ( w14 & w10 ) | ( w12 & w10 ) ) ;
+PseudoDualPortRAM # ( . size ( 1 << depth ) , . width ( width ) , . depth ( depth ) ) w16 ( . wr_clock ( din_clock ) , . rd_clock ( dout_clock ) , . wr_address ( w2 ) , . data ( din ) , . data_valid ( w9 ) , . rd_address ( w1 ) , . q ( w13 ) ) ;
+FIFO_Write_Controller # ( . depth ( depth ) ) w17 ( . reset_n ( reset_n ) , . wr_clock ( din_clock ) , . enable ( w9 ) , . rd_gray_sync ( w6 ) , . wr_address ( w2 ) , . wr_gray ( w3 ) , . full ( w7 ) ) ;
+FIFO_Pointer_Sync # ( . depth ( depth ) ) w18 ( . reset_n ( reset_n ) , . clock ( din_clock ) , . din ( w4 ) , . dout ( w6 ) ) ;
+FIFO_Read_Controller # ( . depth ( depth ) ) w19 ( . reset_n ( reset_n ) , . rd_clock ( dout_clock ) , . enable ( w15 ) , . wr_gray_sync ( w5 ) , . rd_address ( w1 ) , . rd_gray ( w4 ) , . empty ( w8 ) ) ;
+FIFO_Pointer_Sync # ( . depth ( depth ) ) w20 ( . reset_n ( reset_n ) , . clock ( dout_clock ) , . din ( w3 ) , . dout ( w5 ) ) ;
 always @ ( negedge reset_n or posedge dout_clock ) if ( ~ reset_n ) begin
 dout <= { width { 1'b0 } } ;
 dout_valid <= 1'b0 ;
+w11 <= { width { 1'b0 } } ;
+w12 <= 1'b0 ;
+w10 <= 1'b0 ;
 end
 else begin
-dout_valid <= w5 ;
-if ( w5 ) begin
-dout <= w6 ;
+w10 <= w15 ;
+if ( dout_valid && ! dout_ready ) begin
+if ( w10 ) begin
+w11 <= w13 ;
+w12 <= 1'b1 ;
 end
 end
-always @ ( negedge reset_n or posedge dout_clock ) if ( ~ reset_n ) begin
-w5 <= 1'b0 ;
+else if ( w12 ) begin
+dout <= w11 ;
+dout_valid <= 1'b1 ;
+if ( w10 ) begin
+w11 <= w13 ;
 end
 else begin
-w5 <= w4 ;
+w12 <= 1'b0 ;
+end
+end
+else if ( w10 ) begin
+dout <= w13 ;
+dout_valid <= 1'b1 ;
+end
+else begin
+dout_valid <= 1'b0 ;
+end
 end
 endmodule

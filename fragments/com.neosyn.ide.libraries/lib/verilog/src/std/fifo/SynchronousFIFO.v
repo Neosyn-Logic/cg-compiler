@@ -14,45 +14,65 @@ module SynchronousFIFO # ( parameter size = 1 , width = 1 , depth = 1 ) ( input 
 reg [ depth - 1 : 0 ] w1 , w2 ;
 reg [ depth : 0 ] w3 ;
 reg w4 ;
-wire [ width - 1 : 0 ] w5 ;
-wire w6 = dout_valid && dout_ready ;
-wire w7 = ! dout_valid || w6 ;
-wire w8 = w7 && w4 ;
-wire w9 = din_valid && din_ready ;
-wire w10 = w7 && w9 && w3 == 0 ;
-wire w11 = w9 && ! w10 ;
-assign din_ready = ( w3 + dout_valid ) < size ;
-assign almost_full = ( w3 + dout_valid + 3 ) > size ;
-wire [ depth - 1 : 0 ] w12 = ( w1 == size - 1 ) ? { depth { 1'b0 } } : w1 + 1'b1 ;
-wire [ depth - 1 : 0 ] w13 = ( w2 == size - 1 ) ? { depth { 1'b0 } } : w2 + 1'b1 ;
-PseudoDualPortRAM # ( . size ( size ) , . width ( width ) , . depth ( depth ) ) w14 ( . rd_clock ( clock ) , . wr_clock ( clock ) , . rd_address ( w8 ? w12 : w1 ) , . wr_address ( w2 ) , . data ( din ) , . data_valid ( w11 ) , . q ( w5 ) ) ;
+reg [ depth : 0 ] w5 ;
+reg w6 , w7 , w8 ;
+wire [ width - 1 : 0 ] w9 ;
+wire w10 = dout_valid && dout_ready ;
+wire w11 = ! dout_valid || w10 ;
+wire w12 = w11 && w4 ;
+wire w13 = din_valid && din_ready ;
+wire w14 = w11 && w13 && w8 ;
+wire w15 = w13 && ! w14 ;
+assign din_ready = w6 ;
+assign almost_full = w7 ;
+wire w16 = w13 && ! w10 ;
+wire w17 = w10 && ! w13 ;
+wire [ depth - 1 : 0 ] w18 = ( w1 == size - 1 ) ? { depth { 1'b0 } } : w1 + 1'b1 ;
+wire [ depth - 1 : 0 ] w19 = ( w2 == size - 1 ) ? { depth { 1'b0 } } : w2 + 1'b1 ;
+PseudoDualPortRAM # ( . size ( size ) , . width ( width ) , . depth ( depth ) ) w20 ( . rd_clock ( clock ) , . wr_clock ( clock ) , . rd_address ( w12 ? w18 : w1 ) , . wr_address ( w2 ) , . data ( din ) , . data_valid ( w15 ) , . q ( w9 ) ) ;
 always @ ( negedge reset_n or posedge clock ) begin
 if ( ~ reset_n ) begin
 w1 <= { depth { 1'b0 } } ;
 w2 <= { depth { 1'b0 } } ;
 w3 <= { ( depth + 1 ) { 1'b0 } } ;
 w4 <= 1'b0 ;
+w5 <= { ( depth + 1 ) { 1'b0 } } ;
+w6 <= size > 0 ;
+w7 <= 3 > size ;
+w8 <= 1'b1 ;
 dout <= { width { 1'b0 } } ;
 dout_valid <= 1'b0 ;
 end
 else begin
-if ( w8 ) begin
-dout <= w5 ;
+if ( w12 ) begin
+dout <= w9 ;
 dout_valid <= 1'b1 ;
-w1 <= w12 ;
+w1 <= w18 ;
 end
-else if ( w10 ) begin
+else if ( w14 ) begin
 dout <= din ;
 dout_valid <= 1'b1 ;
 end
-else if ( w6 ) begin
+else if ( w10 ) begin
 dout_valid <= 1'b0 ;
 end
-if ( w11 ) begin
-w2 <= w13 ;
+if ( w15 ) begin
+w2 <= w19 ;
 end
-w3 <= w3 + w11 - w8 ;
-w4 <= ( w3 - w8 ) != 0 ;
+w3 <= w3 + w15 - w12 ;
+w4 <= w12 ? w3 != 1 : ! w8 ;
+if ( w16 ) begin
+w5 <= w5 + 1'b1 ;
+w6 <= ( w5 + 2 <= size ) ;
+w7 <= w5 + 4 > size ;
+end
+else if ( w17 ) begin
+w5 <= w5 - 1'b1 ;
+w6 <= 1'b1 ;
+w7 <= w5 + 2 > size ;
+end
+if ( w15 && ! w12 ) w8 <= 1'b0 ;
+else if ( w12 && ! w15 ) w8 <= w3 == 1 ;
 end
 end
 endmodule

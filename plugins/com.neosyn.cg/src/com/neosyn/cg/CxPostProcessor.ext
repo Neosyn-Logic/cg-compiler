@@ -1,15 +1,11 @@
-/*******************************************************************************
- * Copyright (c) 2012-2021 Neosyn. All rights reserved.
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  *
- * This file is part of the Neosyn SDK Project.
- *
- * The Neosyn SDK Project cannot be copied and/or distributed without the express
- * Originally developed by Synflow. Now maintained by Neosyn team.
- *
- * History:
- *    Originally developed by Synflow until February 2021 under LGPL.
- *    Now maintained and improved by Neosyn team since January 2024.
- *******************************************************************************/
+ * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
+ * of the Synflow Cx toolchain, originally developed by Synflow.
+ */
 
 import ecore;
 import xtext;

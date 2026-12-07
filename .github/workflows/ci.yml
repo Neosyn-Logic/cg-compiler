@@ -44,7 +44,7 @@ jobs:
           for cg in examples/*.cg; do
             name=$(basename "$cg" .cg)
             out="/tmp/gen_$name"; rm -rf "$out"; mkdir -p "$out"
-            if ! java -jar "$JAR" generate "$cg" --output "$out"; then
+            if ! java -jar "$JAR" generate "$cg" --top "$name" --output "$out"; then
               echo "::error::$name failed to generate"; fail=1; continue
             fi
             vfiles=$(find "$out" -name '*.v')

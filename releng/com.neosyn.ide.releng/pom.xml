@@ -23,7 +23,7 @@
 		<xtext.version>2.34.0</xtext.version>
 		<maven.compiler.source>17</maven.compiler.source>
 		<maven.compiler.target>17</maven.compiler.target>
-		<!-- Skip slow external tool tests (Verilator, Yosys, cocotb) when true -->
+		<!-- Skip slow external tool tests (Verilator, Yosys) when true -->
 		<neosyn.skipSlowTests>false</neosyn.skipSlowTests>
 		<!-- Rewrite the golden .v/.vhd files instead of comparing against them. Declared here
 		     so the tests argLine forwards a real value: it referenced ${neosyn.updateGoldenFiles}

@@ -43,7 +43,6 @@ import com.neosyn.cg.cg.Inst;
 import com.neosyn.cg.cg.Module;
 import com.neosyn.cg.cg.Network;
 import com.neosyn.cg.cg.Task;
-import com.neosyn.cg.instantiation.CompilerLock;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.core.ICodeGenerator;
 import com.neosyn.models.dpn.DpnPackage;
@@ -138,18 +137,10 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
      * Build a {@link Diagnostician} that runs the declarative
      * {@link com.neosyn.cg.validation.CgValidator} (and its @ComposedChecks:
      * ImportUri / NamesAreUnique / Expression / Structural / Warning) on a C⏚
-     * model. See {@link #validatorWired}. Two pieces the standalone CLI injector
-     * does not provide on its own:
-     * <ol>
-     *   <li>an {@link org.eclipse.emf.ecore.EValidator.Registry} that actually
-     *       maps {@code CgPackage} to the validator composite (we register it
-     *       ourselves via a fresh registrar), and</li>
-     *   <li>a validation context carrying {@code CURRENT_LANGUAGE_NAME} — without
-     *       it the language-specific validator is silently skipped (this is the
-     *       exact reason {@code IResourceValidator} returned zero issues on the
-     *       CLI path). We override {@code createDefaultContext()} to set it,
-     *       mirroring Xtext's own {@code ValidatorTester}.</li>
-     * </ol>
+     * model. See {@link #validatorWired}. The same one the editor uses
+     * ({@link CgDiagnostician}: private nsURI-tolerant registry + a context
+     * carrying {@code CURRENT_LANGUAGE_NAME}, the reason
+     * {@code IResourceValidator} returned zero issues on the CLI path).
      * Cached after first build; best-effort — a failure returns null and the
      * ValidationHelper falls back to its (no-@Check) legacy path rather than
      * breaking {@code generate}/{@code simulate}.
@@ -162,25 +153,8 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
         }
         validatorWired = true;
         try {
-            org.eclipse.xtext.validation.EValidatorRegistrar registrar = eValidatorRegistrarProvider.get();
-            // Register into a fresh, private registry so we never mutate shared
-            // global validator state.
-            final org.eclipse.emf.ecore.EValidator.Registry registry =
-                    new org.eclipse.emf.ecore.impl.EValidatorRegistryImpl();
-            registrar.setRegistry(registry);
-            // Registers CgValidator + its @ComposedChecks into the registry.
-            cgValidatorProvider.get().register(registrar);
-
-            final String lang = languageName;
-            cgDiagnostician = new Diagnostician(registry) {
-                @Override
-                public java.util.Map<Object, Object> createDefaultContext() {
-                    java.util.Map<Object, Object> context = super.createDefaultContext();
-                    context.put(org.eclipse.xtext.validation.AbstractInjectableValidator.CURRENT_LANGUAGE_NAME, lang);
-                    context.put(org.eclipse.xtext.validation.CheckMode.KEY, org.eclipse.xtext.validation.CheckMode.ALL);
-                    return context;
-                }
-            };
+            cgDiagnostician = CgDiagnostician.create(eValidatorRegistrarProvider.get(),
+                    cgValidatorProvider.get(), languageName);
         } catch (Exception e) {
             ServerUtils.debugLog("[Validation] could not build CgValidator diagnostician: " + e.getMessage());
             cgDiagnostician = null;
@@ -231,122 +205,150 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
     //
     // TRAPS T78. Every custom request below compiles through the SHARED instantiator, resource set and
     // generators, and each runs on its own pool thread: an FSM or Graph view refresh used to wipe the
-    // mappings of an IR generation in progress. Each takes CompilerLock for its compiler work.
+    // mappings of an IR generation in progress. The handlers take CompilerLock for their compiler work
+    // (REFACTOR 2.4: that is the ONE layer that does); a view reads the mappings inside readInMemory,
+    // under the same hold as the compile that filled them.
 
     @Override
     public CompletableFuture<FsmData> getFsm(GetFsmParams params) {
-        return CompletableFuture.supplyAsync(() -> CompilerLock.call(() -> {
-            FsmData result = new FsmData();
-
+        return afterPendingBuild().thenApplyAsync(x -> {
             try {
-                // Compile the file to IR in memory and read the REAL FSM the HDL
-                // backend emits, so the FSM View matches the generated Verilog
-                // state-for-state. (The legacy AST heuristic only ever guessed a
-                // setup+loop pair and missed scheduler-split states.)
-                Module module = getIrHandler().transformInMemory(params.getUri());
-                if (module == null) {
-                    result.setError("Not a C⏚ module: " + params.getUri());
-                    return result;
-                }
-
-                Task targetTask = findTask(module, params.getTaskName());
-                if (targetTask == null) {
-                    result.setError("No task found"
-                            + (params.getTaskName() != null ? " with name: " + params.getTaskName() : ""));
-                    return result;
-                }
-                result.setTaskName(params.getTaskName());
-
-                // Map the task AST node to its compiled Actor and extract the FSM.
-                com.neosyn.models.dpn.Actor[] actorHolder = new com.neosyn.models.dpn.Actor[1];
-                instantiator.forEachMapping(targetTask, entity -> {
-                    if (entity instanceof com.neosyn.models.dpn.Actor) {
-                        actorHolder[0] = (com.neosyn.models.dpn.Actor) entity;
-                    }
-                });
-
-                if (actorHolder[0] == null) {
-                    // Could not resolve a compiled actor; signal an error so the
-                    // client can fall back to its local source view.
-                    result.setError("Could not compile task to IR");
-                    return result;
-                }
-
-                // Populates states/transitions from the real FSM. An actor with
-                // no FSM leaves them empty — the correct "No FSM" outcome.
-                FsmGraphExtractor.extractFsmFromActor(actorHolder[0], result);
-
+                return getIrHandler().readInMemory(params.getUri(), module -> fsmOf(module, params));
             } catch (Exception e) {
+                FsmData result = new FsmData();
                 result.setError("Error extracting FSM: " + e.getMessage());
+                return result;
+            }
+        });
+    }
+
+    private FsmData fsmOf(Module module, GetFsmParams params) {
+        FsmData result = new FsmData();
+        try {
+            // Compile the file to IR in memory and read the REAL FSM the HDL
+            // backend emits, so the FSM View matches the generated Verilog
+            // state-for-state. (The legacy AST heuristic only ever guessed a
+            // setup+loop pair and missed scheduler-split states.)
+            if (module == null) {
+                result.setError("Not a C⏚ module: " + params.getUri());
+                return result;
             }
 
-            return result;
-        }));
+            Task targetTask = findTask(module, params.getTaskName());
+            if (targetTask == null) {
+                result.setError("No task found"
+                        + (params.getTaskName() != null ? " with name: " + params.getTaskName() : ""));
+                return result;
+            }
+            result.setTaskName(params.getTaskName());
+
+            // Map the task AST node to its compiled Actor and extract the FSM.
+            com.neosyn.models.dpn.Actor[] actorHolder = new com.neosyn.models.dpn.Actor[1];
+            instantiator.forEachMapping(targetTask, entity -> {
+                if (entity instanceof com.neosyn.models.dpn.Actor) {
+                    actorHolder[0] = (com.neosyn.models.dpn.Actor) entity;
+                }
+            });
+
+            if (actorHolder[0] == null) {
+                // Could not resolve a compiled actor; signal an error so the
+                // client can fall back to its local source view.
+                result.setError("Could not compile task to IR");
+                return result;
+            }
+
+            // Populates states/transitions from the real FSM. An actor with
+            // no FSM leaves them empty — the correct "No FSM" outcome.
+            FsmGraphExtractor.extractFsmFromActor(actorHolder[0], result);
+
+        } catch (Exception e) {
+            result.setError("Error extracting FSM: " + e.getMessage());
+        }
+        return result;
     }
 
     // ========== Graph View ==========
 
     @Override
     public CompletableFuture<GraphData> getGraph(GetGraphParams params) {
-        return CompletableFuture.supplyAsync(() -> CompilerLock.call(() -> {
-            GraphData result = new GraphData();
-
+        return afterPendingBuild().thenApplyAsync(x -> {
             try {
-                // Compile the file to IR in memory and read the REAL compiled
-                // DPN (the same network the HDL backend traverses), so the
-                // Network View matches the generated Verilog instead of
-                // approximating connections from source text. The legacy AST
-                // path dropped multi-line reads(...)/writes(...) and could not
-                // resolve named-entity ports; the client falls back to its
-                // local source view if this path reports an error.
-                Module module = getIrHandler().transformInMemory(params.getUri());
-                if (module == null) {
-                    result.setError("Not a C⏚ module: " + params.getUri());
-                    return result;
-                }
-
-                Network targetNetwork = findNetwork(module, params.getNetworkName());
-                if (targetNetwork == null) {
-                    result.setError("No network found" + (params.getNetworkName() != null ? " with name: " + params.getNetworkName() : ""));
-                    return result;
-                }
-                result.setNetworkName(targetNetwork.getName());
-
-                // Map the network AST node to its compiled DPN.
-                com.neosyn.models.dpn.DPN[] dpnHolder = new com.neosyn.models.dpn.DPN[1];
-                instantiator.forEachMapping(targetNetwork, entity -> {
-                    if (entity instanceof com.neosyn.models.dpn.DPN) {
-                        dpnHolder[0] = (com.neosyn.models.dpn.DPN) entity;
-                    }
-                });
-
-                if (dpnHolder[0] == null) {
-                    result.setError("Could not compile network to IR");
-                    return result;
-                }
-
-                FsmGraphExtractor.extractGraphFromDpn(dpnHolder[0], targetNetwork, result);
-
+                return getIrHandler().readInMemory(params.getUri(), module -> graphOf(module, params));
             } catch (Exception e) {
+                GraphData result = new GraphData();
                 result.setError("Error extracting graph: " + e.getMessage());
+                return result;
+            }
+        });
+    }
+
+    private GraphData graphOf(Module module, GetGraphParams params) {
+        GraphData result = new GraphData();
+        try {
+            // Compile the file to IR in memory and read the REAL compiled
+            // DPN (the same network the HDL backend traverses), so the
+            // Network View matches the generated Verilog instead of
+            // approximating connections from source text. The legacy AST
+            // path dropped multi-line reads(...)/writes(...) and could not
+            // resolve named-entity ports; the client falls back to its
+            // local source view if this path reports an error.
+            if (module == null) {
+                result.setError("Not a C⏚ module: " + params.getUri());
+                return result;
             }
 
-            return result;
-        }));
+            Network targetNetwork = findNetwork(module, params.getNetworkName());
+            if (targetNetwork == null) {
+                result.setError("No network found" + (params.getNetworkName() != null ? " with name: " + params.getNetworkName() : ""));
+                return result;
+            }
+            result.setNetworkName(targetNetwork.getName());
+
+            // Map the network AST node to its compiled DPN.
+            com.neosyn.models.dpn.DPN[] dpnHolder = new com.neosyn.models.dpn.DPN[1];
+            instantiator.forEachMapping(targetNetwork, entity -> {
+                if (entity instanceof com.neosyn.models.dpn.DPN) {
+                    dpnHolder[0] = (com.neosyn.models.dpn.DPN) entity;
+                }
+            });
+
+            if (dpnHolder[0] == null) {
+                result.setError("Could not compile network to IR");
+                return result;
+            }
+
+            FsmGraphExtractor.extractGraphFromDpn(dpnHolder[0], targetNetwork, result);
+
+        } catch (Exception e) {
+            result.setError("Error extracting graph: " + e.getMessage());
+        }
+        return result;
     }
 
     // ========== HDL Generation ==========
 
     @Override
     public CompletableFuture<GenerateResult> generate(GenerateParams params) {
-        return CompletableFuture.supplyAsync(() -> CompilerLock.call(() -> getHdlHandler().generate(params)));
+        return afterPendingBuild().thenApplyAsync(x -> getHdlHandler().generate(params));
+    }
+
+    /**
+     * Completes once the builds already queued (didOpen / didChange) have run (TRAPS T231); used by
+     * generate, generateIR, simulate and the FSM / graph views. A generate sent right after opening a project's files ran beside the build and reported
+     * compile errors in files that have none ("7 compile error(s) in 2 file(s) (CPU.cg, ...)" on
+     * Intel-8088). Only the WAIT goes through the request manager: an empty read is queued
+     * behind the pending writes; the work itself stays outside it, because a later write (an
+     * edit) cancels running reads. A cancelled wait still lets the work run, as before.
+     */
+    private CompletableFuture<Object> afterPendingBuild() {
+        return getRequestManager().runRead(cancel -> (Object) null).handle((x, e) -> null);
     }
 
     // ========== IR Generation ==========
 
     @Override
     public CompletableFuture<GenerateResult> generateIR(GenerateIRParams params) {
-        return CompletableFuture.supplyAsync(() -> getIrHandler().generateIR(params));
+        return afterPendingBuild().thenApplyAsync(x -> getIrHandler().generateIR(params));
     }
 
     // ========== Simulation ==========

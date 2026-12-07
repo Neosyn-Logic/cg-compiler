@@ -204,3 +204,43 @@ task IfNested {
 	}
 
 }
+// T45 option C: a push read guarded by its own available() never waits, so the if that holds it
+// need not split the cycle. Two independent guarded reads: s takes a then b in program order.
+// s = (s + a) ^ b per cycle: 1, 1^4 = 5, (5+2)^5 = 2, 2+3 = 5, then 5 held.
+task AvailTwoPush {
+	properties {
+		num_states: 0, num_transitions: 1, /* T45 option C: was 4 */
+		test: {
+			a: [ 1, null, 2, 3, null ],
+			b: [ null, 4, 5, null, null ],
+			y: [ 1, 5, 2, 5, 5 ]
+		}
+	}
+
+	in push u8 a, b; out push u8 y;
+	u8 s;
+
+	void loop() {
+		if (a.available()) { s = (u8) (s + a.read()); }
+		if (b.available()) { s = (u8) (s ^ b.read()); }
+		y.write(s);
+	}
+}
+
+// T45 option C: the else arm runs exactly when the guarded read does not.
+task AvailElse {
+	properties {
+		num_states: 0, num_transitions: 1, /* T45 option C: was 2 */
+		test: {
+			a: [ 1, null, 2, null ],
+			y: [ 1, null, 2, null ],
+			z: [ null, 7, null, 7 ]
+		}
+	}
+
+	in push u8 a; out push u8 y, z;
+
+	void loop() {
+		if (a.available()) { y.write(a.read()); } else { z.write(7); }
+	}
+}

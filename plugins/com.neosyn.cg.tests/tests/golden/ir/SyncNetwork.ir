@@ -9,8 +9,8 @@
         targetPort="SyncNetwork_receiver.ir#//@inputs.0"/>
     <vertices/>
     <vertices xsi:type="com.neosyn.models.dpn:Instance" outgoing="#//@graph/@edges.0"
-        entity="SyncNetwork_sender.ir#/" name="sender" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
+        entity="SyncNetwork_sender.ir#/" name="sender" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;},&quot;entityType&quot;:&quot;com.neosyn.test.golden.SyncNetwork_sender&quot;}"/>
     <vertices xsi:type="com.neosyn.models.dpn:Instance" incoming="#//@graph/@edges.0"
-        entity="SyncNetwork_receiver.ir#/" name="receiver" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
+        entity="SyncNetwork_receiver.ir#/" name="receiver" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;},&quot;entityType&quot;:&quot;com.neosyn.test.golden.SyncNetwork_receiver&quot;}"/>
   </graph>
 </com.neosyn.models.dpn:DPN>

@@ -318,3 +318,35 @@ task SubWord {
 		return ((c1 << 16) >> 8) | c2;
 	}
 }
+// TRAPS T140: a function may assign its own parameter (a local copy) -- in an `if` and with `++`. 3.5.1
+// refused it as "The constant 'v' cannot be assigned"; every back end computes it correctly. (A `while` over
+// a parameter, the reported case, is tools/qa/repro/T140: its loop takes a data-dependent number of
+// cycles, which these per-vector checks cannot line up.)
+task ParamAssign {
+	properties {
+		test: {i: [ 20, 4, 7 ], o: [ 9, 4, 7 ], n: [ 21, 5, 8 ] }
+	}
+
+	push {
+		in u8 i;
+		out u8 o, n;
+	}
+
+	const u8 clamp(u8 v) {
+		if (v > 9) {
+			v = 9;
+		}
+		return v;
+	}
+
+	const u8 next(u8 v) {
+		v++;
+		return v;
+	}
+
+	void loop() {
+		u8 x = i.read();
+		o.write(clamp(x));
+		n.write(next(x));
+	}
+}

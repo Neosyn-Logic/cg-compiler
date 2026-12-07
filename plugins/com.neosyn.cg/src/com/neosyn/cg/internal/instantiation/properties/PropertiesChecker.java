@@ -9,6 +9,8 @@
 
 package com.neosyn.cg.internal.instantiation.properties;
 
+import static com.neosyn.cg.validation.IssueCodes.ERR_RESET_FORM;
+import static com.neosyn.core.IProperties.PROP_NAME;
 import static com.neosyn.models.ir.util.IrUtil.array;
 
 import com.google.gson.JsonArray;
@@ -69,6 +71,28 @@ public abstract class PropertiesChecker {
 		}
 
 		return value;
+	}
+
+	/**
+	 * TRAPS T244. Checks that one element of a "resets" array is an object whose {@code name}, when
+	 * given, is a string. {@code reset: "ready"} was cast to an object and crashed the HDL emitter.
+	 *
+	 * @param reset
+	 *            an element of the "resets" array
+	 * @param hint
+	 *            appended to the message (where the name comes from), may be empty
+	 * @return <code>true</code> if it is valid; otherwise a blocking error was reported at it
+	 */
+	protected boolean checkResetObject(JsonElement reset, String hint) {
+		JsonElement name = reset.isJsonObject() ? reset.getAsJsonObject().get(PROP_NAME) : null;
+		if (reset.isJsonObject()
+				&& (name == null || name.isJsonPrimitive() && name.getAsJsonPrimitive().isString())) {
+			return true;
+		}
+		handler.addError(reset, "reset must be null or an object { type: \"asynchronous\" | \"synchronous\","
+				+ " active: \"low\" | \"high\", name: \"<identifier>\" }" + hint + "; got " + reset,
+				ERR_RESET_FORM);
+		return false;
 	}
 
 	/**

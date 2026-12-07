@@ -9,6 +9,8 @@
 package com.neosyn.cg.tests;
 
 import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_WIDTH_MISMATCH;
+import static com.neosyn.cg.validation.IssueCodes.WARN_BUILTIN_PORT_WIDTH_MISMATCH;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -30,6 +32,7 @@ import org.junit.runner.RunWith;
 import com.google.inject.Inject;
 import com.google.inject.Injector;
 import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
 import com.neosyn.cg.validation.CgValidator;
 
 /**
@@ -156,12 +159,108 @@ public class PortWidthMismatchValidationTest {
             errorsWithCode(result, ERR_PORT_WIDTH_MISMATCH).isEmpty());
     }
 
+    // ---------------------------------------------------------------- TRAPS T316
+    // A built-in end used to be skipped (its IR port carries the library's baked default width).
+    // It is now measured with BuiltinPortTypeResolver.knownPortWidth: a mismatch is a WARNING
+    // (founder's call pending), a correct design stays silent.
+
+    private static final String MUL_SRC =
+        "  src = new task { out sync ready int<32> a; out sync ready int<32> b;\n" +
+        "    void setup() { a.write(3); b.write(4); } };\n";
+
+    @Test
+    public void testBuiltinMultiplyProductIntoNarrowerReaderWarns() throws Exception {
+        // the T316 live case: Multiply width 32 -> p is int<64>, read as int<48>
+        Module result = parse(
+            "network N {\n" + MUL_SRC +
+            "  mul = new std.math.Multiply({width: 32});\n" +
+            "  mul.reads(src.a, src.b);\n" +
+            "  snk = new task { in sync ready int<48> p; out push int<48> y;\n" +
+            "    void loop() { y.write(p.read()); } };\n" +
+            "  snk.reads(mul.p);\n" +
+            "}\n");
+        List<Diagnostic> warnings = withCode(result, WARN_BUILTIN_PORT_WIDTH_MISMATCH, Diagnostic.WARNING);
+        assertEquals(warnings.toString(), 1, warnings.size());
+        String message = warnings.get(0).getMessage();
+        assertTrue(message, message.contains("'mul.p' (64-bit)") && message.contains("'snk.p' (48-bit)"));
+        assertTrue(message, message.contains("2 * width"));
+        // a warning: it neither blocks generate nor reuses the blocking code
+        assertTrue(errorsWithCode(result, ERR_PORT_WIDTH_MISMATCH).isEmpty());
+        assertFalse(BlockingIssueCodes.CODES.contains(WARN_BUILTIN_PORT_WIDTH_MISMATCH));
+    }
+
+    @Test
+    public void testBuiltinMultiplyOperandWiderThanWidthWarns() throws Exception {
+        Module result = parse(
+            "network N {\n" + MUL_SRC +
+            "  mul = new std.math.Multiply({width: 16});\n" +
+            "  mul.reads(src.a, src.b);\n" +
+            "  snk = new task { in sync ready int<32> p; out push int<32> y;\n" +
+            "    void loop() { y.write(p.read()); } };\n" +
+            "  snk.reads(mul.p);\n" +
+            "}\n");
+        // a and b: 32 -> 16; p (2 * 16 = 32) -> int<32> is right
+        List<Diagnostic> warnings = withCode(result, WARN_BUILTIN_PORT_WIDTH_MISMATCH, Diagnostic.WARNING);
+        assertEquals(warnings.toString(), 2, warnings.size());
+    }
+
+    @Test
+    public void testBuiltinCorrectWidthsAreSilent() throws Exception {
+        // the resolver's derived widths: default Multiply 32 -> 64, width 16 -> 32, Divide 16,
+        // a width-8 FIFO (the T256 control: its IR din/dout are 32 whatever `width`)
+        Module result = parse(
+            "network N {\n" +
+            "  src = new task { out sync ready int<32> a; out sync ready int<32> b;\n" +
+            "    out sync ready int<16> c; out sync ready int<16> d;\n" +
+            "    out sync ready int<16> e; out sync ready int<16> f; out push u8 g;\n" +
+            "    void setup() { a.write(1); b.write(2); c.write(3); d.write(4); e.write(5); f.write(6); g.write(7); } };\n" +
+            "  m32 = new std.math.Multiply(); m32.reads(src.a, src.b);\n" +
+            "  m16 = new std.math.Multiply({width: 16}); m16.reads(src.c, src.d);\n" +
+            "  d16 = new std.math.Divide({width: 16}); d16.reads(src.e, src.f);\n" +
+            "  fifo = new std.fifo.SynchronousFIFO({size: 8, width: 8}); fifo.reads(src.g);\n" +
+            "  snk = new task { in sync ready int<64> p64; in sync ready int<32> p32; in sync ready int<16> q;\n" +
+            "    in stream u8 h; out push int<64> y;\n" +
+            "    void loop() { y.write(p64.read() + p32.read() + q.read() + h.read()); } };\n" +
+            "  snk.reads(m32.p, m16.p, d16.q, fifo.dout);\n" +
+            "}\n");
+        assertTrue(withCode(result, WARN_BUILTIN_PORT_WIDTH_MISMATCH, Diagnostic.WARNING).toString(),
+            withCode(result, WARN_BUILTIN_PORT_WIDTH_MISMATCH, Diagnostic.WARNING).isEmpty());
+        assertTrue(errorsWithCode(result, ERR_PORT_WIDTH_MISMATCH).isEmpty());
+    }
+
+    @Test
+    public void testBuiltinFifoFedWiderProducerWarns() throws Exception {
+        Module result = parse(
+            "network N {\n" +
+            "  fifo = new std.fifo.SynchronousFIFO({size: 8, width: 8});\n" +
+            "  p = new task { out push u16 dout; u16 n = 0; void loop() { n++; dout.write(n); } };\n" +
+            "  c = new task { in stream u8 din; out push u8 q; void loop() { q.write(din.read()); } };\n" +
+            "  fifo.reads(p.dout);\n" +
+            "  c.reads(fifo.dout);\n" +
+            "}\n");
+        List<Diagnostic> warnings = withCode(result, WARN_BUILTIN_PORT_WIDTH_MISMATCH, Diagnostic.WARNING);
+        assertEquals(warnings.toString(), 1, warnings.size());
+        assertTrue(warnings.get(0).getMessage(), warnings.get(0).getMessage().contains("'p.dout' (16-bit)")
+            && warnings.get(0).getMessage().contains("'fifo.din' (8-bit)"));
+    }
+
     // =========================================================================
 
+    private Module parse(String network) throws Exception {
+        Module result = parseHelper.parse("package test;\n" + network);
+        assertNotNull(result);
+        assertTrue("Parse errors: " + result.eResource().getErrors(), result.eResource().getErrors().isEmpty());
+        return result;
+    }
+
     private List<Diagnostic> errorsWithCode(Module module, String code) {
+        return withCode(module, code, Diagnostic.ERROR);
+    }
+
+    private List<Diagnostic> withCode(Module module, String code, int severity) {
         AssertableDiagnostics diagnostics = validatorTester.validate(module);
         return diagnostics.getDiagnostic().getChildren().stream()
-            .filter(d -> d.getSeverity() == Diagnostic.ERROR)
+            .filter(d -> d.getSeverity() == severity)
             .filter(d -> d instanceof AbstractValidationDiagnostic
                 && code.equals(((AbstractValidationDiagnostic) d).getIssueCode()))
             .collect(Collectors.toList());

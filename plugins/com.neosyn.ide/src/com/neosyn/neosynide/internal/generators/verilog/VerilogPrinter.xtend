@@ -27,6 +27,7 @@ import com.neosyn.models.ir.Type
 import com.neosyn.models.ir.TypeInt
 import java.util.ArrayList
 import java.util.List
+import java.util.Set
 
 import static com.neosyn.core.IProperties.PROP_CLOCKS
 import static com.neosyn.core.IProperties.PROP_COPYRIGHT
@@ -65,21 +66,28 @@ class VerilogPrinter extends DpnSwitch<CharSequence> {
 		this.pathResolver = pathResolver
 	}
 
+	/** Output port signals of the actor being printed that are `assign` wires, not regs (TRAPS T295). */
+	var Set<String> wireOutputs = emptySet
+
+	def private outputDir(Port port, String signal) {
+		val needReg = port.eContainer instanceof Actor && !wireOutputs.contains(signal)
+		'''output«IF needReg» reg«ENDIF»'''
+	}
+
 	def private void addPorts(List<CharSequence> signals, Port port, Entity entity) {
-		val needReg = port.eContainer instanceof Actor
-		val outputDir = '''output«IF needReg» reg«ENDIF»'''
-		val signalDir = if (port.direction == Direction.INPUT) 'input' else outputDir
+		val name = namer.getName(port)
+		val signalDir = if (port.direction == Direction.INPUT) 'input' else outputDir(port, name)
 
 		// Try to get resolved port type from cache (for inline tasks connecting to built-in entities)
 		val portType = getResolvedPortType(entity, port)
-		signals.add('''«signalDir» «irPrinter.doSwitch(portType)» «namer.getName(port)»''')
+		signals.add('''«signalDir» «irPrinter.doSwitch(portType)» «name»''')
 
 		for (signal : port.additionalInputs) {
 			signals.add('''input «signal.name»''')
 		}
 
 		for (signal : port.additionalOutputs) {
-			signals.add('''«outputDir» «signal.name»''')
+			signals.add('''«outputDir(port, signal.name)» «signal.name»''')
 		}
 	}
 
@@ -104,10 +112,16 @@ class VerilogPrinter extends DpnSwitch<CharSequence> {
 	}
 
 	override caseActor(Actor actor) {
+		// The body first: it says which outputs are `assign` wires (TRAPS T295).
+		val actorPrinter = new ActorPrinter(namer, pathResolver)
+		val body = actorPrinter.printActor(actor)
+		wireOutputs = actorPrinter.constantOutputs
+		val declaration = printModuleDeclaration(actor)
+		wireOutputs = emptySet
 		'''
-		«printModuleDeclaration(actor)»
+		«declaration»
 
-		  «new ActorPrinter(namer, pathResolver).printActor(actor)»
+		  «body»
 
 		endmodule //«actor.simpleName»
 		'''
@@ -151,9 +165,17 @@ class VerilogPrinter extends DpnSwitch<CharSequence> {
 	def private printComment(JsonArray lines) {
 		'''
 		«FOR line : lines»
-		*«IF !line.asString.empty» «line.asString»«ENDIF»
+		*«IF !line.asString.empty» «safeInBlockComment(line.asString)»«ENDIF»
 		«ENDFOR»
 		'''
+	}
+
+	/**
+	 * TRAPS T262: these lines are the source's own `//` comments, printed inside a Verilog block
+	 * comment. A `*` `/` in them ended the block early and `/` `*` nested one: iverilog refused the file.
+	 */
+	def static String safeInBlockComment(String text) {
+		text.replace("*/", "* /").replace("/*", "/ *")
 	}
 
 	/**

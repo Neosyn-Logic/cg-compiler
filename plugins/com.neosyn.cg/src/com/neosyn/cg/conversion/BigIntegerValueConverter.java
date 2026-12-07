@@ -46,6 +46,10 @@ public class BigIntegerValueConverter extends AbstractLexerBasedConverter<BigInt
 		try {
 			// strip underscores if necessary
 			string = string.replace("_", "");
+			// a C `u`/`U` suffix (`0xA5u`): accepted by the INTEGER terminal, carries no meaning
+			if (string.endsWith("u") || string.endsWith("U")) {
+				string = string.substring(0, string.length() - 1);
+			}
 
 			// compute radix
 			int radix;

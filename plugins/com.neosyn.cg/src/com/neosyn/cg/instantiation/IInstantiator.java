@@ -198,6 +198,14 @@ public interface IInstantiator {
 	java.util.List<Port> getArrayPortElements(Entity entity, VarRef ref);
 
 	/**
+	 * The struct- and array-typed ports of {@code entity} by their declared name, each with its leaf IR
+	 * ports in order. Empty when there are none (the default, for test doubles).
+	 */
+	default java.util.Map<String, java.util.List<Port>> getAggregatePorts(Entity entity) {
+		return java.util.Collections.emptyMap();
+	}
+
+	/**
 	 * Registers one flattened leaf field IR Var of a struct-typed STATE
 	 * variable (bug #11 — struct state fields). Called by {@code SkeletonMaker}
 	 * while fanning a {@code struct} state var into scalar entity vars.

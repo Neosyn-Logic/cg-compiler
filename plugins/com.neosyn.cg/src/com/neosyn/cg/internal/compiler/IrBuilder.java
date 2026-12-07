@@ -82,6 +82,15 @@ public class IrBuilder {
 	private Map<Variable, Var> localMap;
 
 	/**
+	 * Every IR Var created for one local DECLARATION (`u8 c = word.read();`), in creation order. A
+	 * declaration is visited once per transition that contains it; the scheduler copies the code
+	 * before a multi-cycle `if` into each branch, so one declaration can give several Vars, while
+	 * {@link #localMap} keeps only the last (TRAPS T220).
+	 */
+	private final com.google.common.collect.ListMultimap<Variable, Var> declarationCopies =
+			com.google.common.collect.ArrayListMultimap.create();
+
+	/**
 	 * Maps a struct-typed local Variable to a per-field name → IR Var lookup.
 	 * Populated by {@link #transformStructLocal(Variable, Struct)} when the
 	 * compiler encounters `Pair p;` and synthesises `p$lo`, `p$hi`, etc.
@@ -578,6 +587,20 @@ public class IrBuilder {
 		Var var = ir.createVar(lineNumber, type, name, assignable);
 		localMap.put(variable, var);
 		return var;
+	}
+
+	/** Records that {@code var} was created for the local declaration {@code variable} (T220). */
+	public final void noteDeclaration(Variable variable, Var var) {
+		declarationCopies.put(variable, var);
+	}
+
+	/** The IR Vars created for each local declaration, for {@code VariablePromoter} (T220). */
+	public final Collection<List<Var>> getDeclarationCopies() {
+		List<List<Var>> groups = new ArrayList<>();
+		for (Variable variable : declarationCopies.keySet()) {
+			groups.add(declarationCopies.get(variable));
+		}
+		return groups;
 	}
 
 	/**

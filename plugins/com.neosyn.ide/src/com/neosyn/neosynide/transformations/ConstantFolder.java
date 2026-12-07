@@ -18,6 +18,7 @@ import com.neosyn.models.ir.IrFactory;
 import com.neosyn.models.ir.OpBinary;
 import com.neosyn.models.ir.OpUnary;
 import com.neosyn.models.ir.util.IrSwitch;
+import com.neosyn.models.ir.util.IrUtil;
 
 /**
  * A deliberately minimal constant folder: it only simplifies boolean short-circuits
@@ -38,8 +39,10 @@ public class ConstantFolder extends IrSwitch<Expression> {
 
 	@Override
 	public Expression caseExprBinary(ExprBinary expr) {
-		Expression e1 = doSwitch(expr.getE1());
-		Expression e2 = doSwitch(expr.getE2());
+		Expression old1 = expr.getE1();
+		Expression old2 = expr.getE2();
+		Expression e1 = doSwitch(old1);
+		Expression e2 = doSwitch(old2);
 
 		OpBinary op = expr.getOp();
 		if (op == OpBinary.LOGIC_AND) {
@@ -53,7 +56,9 @@ public class ConstantFolder extends IrSwitch<Expression> {
 		}
 
 		expr.setE1(e1);
+		dropReplaced(old1, e1);
 		expr.setE2(e2);
+		dropReplaced(old2, e2);
 
 		return expr;
 	}
@@ -65,15 +70,18 @@ public class ConstantFolder extends IrSwitch<Expression> {
 
 	@Override
 	public Expression caseExprResize(ExprResize expr) {
-		Expression subExpr = doSwitch(expr.getExpr());
+		Expression old = expr.getExpr();
+		Expression subExpr = doSwitch(old);
 		expr.setExpr(subExpr);
+		dropReplaced(old, subExpr);
 
 		return expr;
 	}
 
 	@Override
 	public Expression caseExprUnary(ExprUnary expr) {
-		Expression subExpr = doSwitch(expr.getExpr());
+		Expression old = expr.getExpr();
+		Expression subExpr = doSwitch(old);
 
 		OpUnary op = expr.getOp();
 		if (op == OpUnary.LOGIC_NOT) {
@@ -85,8 +93,24 @@ public class ConstantFolder extends IrSwitch<Expression> {
 		}
 
 		expr.setExpr(subExpr);
+		dropReplaced(old, subExpr);
 
 		return expr;
+	}
+
+	/**
+	 * Deletes an operand that folding replaced, with the variable uses it still holds. Setting
+	 * the folded operand in its place only DETACHES the old one: `!(!we && false) && !we`
+	 * nested under an `&&` folds to `!we`, and the dropped `!(!we && false)` kept its use of
+	 * `we` registered on the variable. CodeCleaner then inlined `we` into that detached tree
+	 * and folded it, and its other operand had already moved out: NullPointerException in
+	 * simulate and generate (TRAPS T222). The top level was always fine, because
+	 * CodeCleaner.tryFoldExpression deletes what it replaces; this does the same one level down.
+	 */
+	private static void dropReplaced(Expression old, Expression folded) {
+		if (old != null && old != folded) {
+			IrUtil.delete(old);
+		}
 	}
 
 }

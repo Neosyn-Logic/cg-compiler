@@ -42,7 +42,7 @@ public class Specializer {
 		this.errorHandler = errorHandler;
 	}
 
-	private void addArguments(Entity entity, Instance instance) {
+	private void addArguments(Entity entity, Instance instance, boolean builtin) {
 		JsonObject properties = instance.getProperties();
 		DebugLogger.log(SPECIALIZER, "addArguments for instance: " + instance.getName());
 		DebugLogger.log(SPECIALIZER, "  Properties: " + properties);
@@ -55,7 +55,12 @@ public class Specializer {
 				DebugLogger.log(SPECIALIZER, "    JSON for " + name + ": " + json);
 				Expression value = json == null ? variable.getInitialValue() : transformJson(json);
 				DebugLogger.log(SPECIALIZER, "    Value: " + value);
-				if (value == null) {
+				if (value == null && json == null && builtin) {
+					// TRAPS T256: a std-library parameter the user left out, with no default in the
+					// classpath IR. The built-in's printer supplies its own default, as it always has;
+					// before T256 an earlier exception hid this marker, which is not a user error.
+					DebugLogger.log(SPECIALIZER, "    built-in default for " + name);
+				} else if (value == null) {
 					DebugLogger.log(SPECIALIZER, "    ERROR: null value for " + name);
 					errorHandler.addError(json == null ? properties : json,
 							"Instantiation: invalid value for constant '" + name + "'");
@@ -124,7 +129,7 @@ public class Specializer {
 			JsonElement type = impl.get(PROP_TYPE);
 			DebugLogger.log(SPECIALIZER, "  Implementation type: " + type);
 			if (IMPL_BUILTIN.equals(type) || IMPL_EXTERNAL.equals(type)) {
-				addArguments(entity, instance);
+				addArguments(entity, instance, IMPL_BUILTIN.equals(type));
 			} else {
 				DebugLogger.log(SPECIALIZER, "  Type is not builtin or external");
 			}

@@ -165,6 +165,11 @@ public class DependencySolver extends VoidCxSwitch {
 	}
 
 	private Void handle(EObject eObject) {
+		if (eObject == null || eObject.eIsProxy()) {
+			// unresolved reference (TRAPS T261): the linker already reported it, and a file with
+			// an error never builds -- but the IR pass still walks it, so it must not crash here
+			return DONE;
+		}
 		VertexAdapter adapter = getVertexAdapter(eObject);
 		if (adapter == null) {
 			// type not in current entity

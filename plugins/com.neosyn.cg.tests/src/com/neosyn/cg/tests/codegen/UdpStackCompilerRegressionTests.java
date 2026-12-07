@@ -176,7 +176,9 @@ public class UdpStackCompilerRegressionTests {
 	public void singlePortRamInstance_doesNotNpeOnClocks() throws Exception {
 		assertBuiltinInstantiates("SinglePortRAM",
 				"    ram = new std.mem.SinglePortRAM({size: 256, width: 8});\n"
-				+ "    ram.reads(driver.addr);\n");
+				+ "    ram.reads(driver.addr);\n"
+				// T259 part 3: an unconnected input in a design network now blocks generate
+				+ "    ram.data.reads(driver.addr);\n");
 	}
 
 	/**
@@ -265,7 +267,8 @@ public class UdpStackCompilerRegressionTests {
 					+ "    fifo = new std.fifo.SynchronousFIFO({size: 32, width: 8});\n"
 					+ "    fifo.reads(driver.d);\n"
 					+ "    driver = new task { out u8 d; void loop() { d.write(7); } };\n"
-					+ "    reader = new task { void loop() { q.write(fifo.dout); } };\n"
+					// `.read()`: a bare `fifo.dout` never popped the FIFO and is refused since T214.
+					+ "    reader = new task { void loop() { q.write(fifo.dout.read()); } };\n"
 					+ "}\n");
 
 			Path outputDir = projectDir.resolve("out");

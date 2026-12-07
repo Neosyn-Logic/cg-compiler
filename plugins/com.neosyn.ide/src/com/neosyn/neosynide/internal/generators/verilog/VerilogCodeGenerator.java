@@ -16,7 +16,7 @@ import java.util.Set;
 
 import org.eclipse.emf.ecore.EObject;
 
-import com.google.common.collect.ImmutableSet;
+import com.neosyn.core.HdlKeywords;
 import com.neosyn.core.util.CoreUtil;
 import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.ir.Type;
@@ -37,38 +37,7 @@ import com.neosyn.neosynide.transformations.StreamLinkMarker;
 public class VerilogCodeGenerator extends AbstractGenerator {
 
 	// Verilog-2001 reserved keywords
-	private static Set<String> RESERVED = ImmutableSet.of("always", "and", "assign", "automatic",
-			"begin", "bit", "buf", "bufif0", "bufif1", "byte", "case", "casex", "casez", "cell",
-			"cmos", "config", "deassign", "default", "defparam", "design", "disable", "edge",
-			"else", "end", "endcase", "endconfig", "endfunction", "endgenerate", "endmodule",
-			"endprimitive", "endspecify", "endtable", "endtask", "event", "for", "force", "forever",
-			"fork", "function", "generate", "genvar", "highz0", "highz1", "if", "ifnone", "initial",
-			"instance", "inout", "input", "integer", "join", "large", "liblist", "localparam",
-			"macromodule", "medium", "module", "nand", "negedge", "nmos", "nor", "not",
-			"noshowcancelled", "notif0", "notif1", "or", "output", "parameter", "pmos", "posedge",
-			"primitive", "pull0", "pull1", "pulldown", "pullup", "pulsestyle_onevent",
-			"pulsestyle_ondetect", "rcmos", "real", "realtime", "reg", "release", "repeat", "rnmos",
-			"rpmos", "rtran", "rtranif0", "rtranif1", "scalared", "signed", "showcancelled",
-			"small", "specify", "specparam", "strength", "strong0", "strong1", "supply0", "supply1",
-			"table", "task", "time", "tran", "tranif0", "tranif1", "tri", "tri0", "tri1", "triand",
-			"trior", "trireg", "type", "unsigned", "use", "vectored", "wait", "wand", "weak0",
-			"weak1", "while", "wire", "wor", "xnor", "xor",
-			// SystemVerilog reserved keywords (commonly used as identifiers that cause conflicts)
-			"assert", "assume", "before", "bind", "bins", "binsof", "break", "chandle", "checker",
-			"class", "clocking", "constraint", "context", "continue", "cover", "covergroup",
-			"coverpoint", "cross", "dist", "do", "endchecker", "endclass", "endclocking",
-			"endgroup", "endinterface", "endpackage", "endprogram", "endproperty", "endsequence",
-			"enum", "eventually", "expect", "export", "extends", "extern", "final", "first_match",
-			"foreach", "forkjoin", "global", "iff", "ignore_bins", "illegal_bins", "implements",
-			"implies", "import", "inside", "interface", "intersect", "join_any", "join_none",
-			"let", "local", "logic", "longint", "matches", "modport", "new", "nexttime", "null",
-			"package", "packed", "priority", "program", "property", "protected", "pure", "rand",
-			"randc", "randcase", "randsequence", "ref", "reject_on", "return", "s_always",
-			"s_eventually", "s_nexttime", "s_until", "s_until_with", "sequence", "shortint",
-			"shortreal", "solve", "static", "string", "strong", "struct", "super", "sync_accept_on",
-			"sync_reject_on", "tagged", "this", "throughout", "timeprecision", "timeunit", "typedef",
-			"union", "unique", "unique0", "until", "until_with", "untyped", "var", "virtual", "void",
-			"wait_order", "weak", "wildcard", "with", "within");
+	private static Set<String> RESERVED = HdlKeywords.VERILOG;
 	
 	private Namer namer;
 
@@ -161,6 +130,18 @@ public class VerilogCodeGenerator extends AbstractGenerator {
 		// AddReadyAssignments / SynchronousPrinter can emit the standard (non-pipelined)
 		// ready/valid handshake for them. See StreamLinkMarker.
 		StreamLinkMarker.mark(entity);
+	}
+
+	@Override
+	public void prepareRoots(Iterable<? extends Entity> entities) {
+		// TRAPS T206: a design's own stream outputs face a standard valid/ready consumer
+		StreamLinkMarker.markDesignRoots(entities);
+	}
+
+	@Override
+	public java.util.List<String> checkRoots(Iterable<? extends Entity> entities) {
+		// TRAPS T224: a ring of held stream links is a combinational loop between `ready` signals
+		return StreamLinkMarker.findReadyLoops(entities);
 	}
 
 	@Override

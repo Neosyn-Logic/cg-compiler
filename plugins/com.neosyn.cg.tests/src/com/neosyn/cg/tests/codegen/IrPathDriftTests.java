@@ -9,7 +9,7 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
@@ -18,7 +18,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.Assume;
 import org.junit.Test;
@@ -40,13 +47,15 @@ import com.neosyn.cg.tests.GoldenText;
  *       {@code cg-language-server.jar generate-ir} CLI.
  * </ul>
  *
- * Mechanism: {@link GoldenFileTests#testIR_GoldenSimple_Counter()} already
- * verifies that the Eclipse-path output matches the committed
- * {@code tests/golden/ir/Counter.ir}. This test invokes the LSP path via the
- * standalone server jar and asserts that its output also matches the same
- * golden. If both paths match, IR generation is consistent across them. If the
- * LSP output drifts, this test fails and points the developer at the
- * parallel-code-paths note.
+ * Since REFACTOR 3.2 both paths call one pass chain ({@code IrPassChain}) and record instance entity
+ * types the same way ({@code InstanceEntityTypes}); what is left to drift is around them
+ * (instantiation, the network loop, the rest of serialization).
+ *
+ * Mechanism: {@link GoldenFileTests} verifies that the Eclipse-path output matches the committed
+ * {@code tests/golden/ir/*.ir}. This test runs the LSP path (the standalone server jar) on every
+ * {@code tests/golden/*.cg} fixture and asserts that each IR it writes matches the golden of the same
+ * name -- and that every golden was compared, so a fixture that stops producing an IR fails here.
+ * It compared Counter.ir alone until REFACTOR 3.2.
  *
  * The test is skipped (via {@link Assume}) when the LSP jar is not built, so
  * a fresh checkout that has not yet run {@code mvn package -pl releng/lsp-server}
@@ -54,59 +63,79 @@ import com.neosyn.cg.tests.GoldenText;
  */
 public class IrPathDriftTests {
 
-	private static final String FIXTURE_REL = "tests/golden/GoldenSimple.cg";
-	private static final String GOLDEN_IR_REL = "tests/golden/ir/Counter.ir";
-	private static final String LSP_IR_REL = ".ir/com/neosyn/test/golden/Counter.ir";
+	private static final String GOLDEN_REL = "tests/golden";
+	private static final String LSP_IR_PACKAGE_REL = ".ir/com/neosyn/test/golden";
 
 	@Test
-	public void drift_GoldenSimple_Counter_LspMatchesEclipseGolden() throws Exception {
+	public void drift_everyGolden_LspMatchesEclipseGolden() throws Exception {
 		Path workspaceRoot = findWorkspaceRoot();
 		Path lspJar = workspaceRoot.resolve("releng/lsp-server/target/cg-language-server.jar");
 		Assume.assumeTrue(
 				"LSP jar not built at " + lspJar + "; run `mvn package -pl releng/lsp-server` first",
 				Files.isRegularFile(lspJar));
 
-		Path testsPlugin = workspaceRoot.resolve("plugins/com.neosyn.cg.tests");
-		Path fixture = testsPlugin.resolve(FIXTURE_REL);
-		Path goldenIr = testsPlugin.resolve(GOLDEN_IR_REL);
-		assertTrue("Fixture missing: " + fixture, Files.isRegularFile(fixture));
-		assertTrue("Eclipse-path golden missing: " + goldenIr, Files.isRegularFile(goldenIr));
+		Path golden = workspaceRoot.resolve("plugins/com.neosyn.cg.tests").resolve(GOLDEN_REL);
+		Set<String> goldenIrs = new TreeSet<>();
+		try (Stream<Path> irs = Files.list(golden.resolve("ir"))) {
+			irs.forEach(ir -> goldenIrs.add(ir.getFileName().toString()));
+		}
+		List<Path> fixtures;
+		try (Stream<Path> cgs = Files.list(golden)) {
+			fixtures = cgs.filter(f -> f.toString().endsWith(".cg")).sorted().collect(Collectors.toList());
+		}
+		assertFalse("no golden IR under " + golden, goldenIrs.isEmpty());
 
-		// The fixture runs in a project of its own: in place, its project is this tests plugin (it
-		// has a .project), and generate-ir on a file compiles the file's whole project (TRAPS T182) --
-		// hundreds of fixtures, some broken on purpose. Same relative path, so normalizeSourcePaths
-		// still applies.
-		Path project = Files.createTempDirectory("ir-drift-");
-		Files.writeString(project.resolve(".project"),
-				"<projectDescription><name>ir-drift</name></projectDescription>\n");
-		Path copy = project.resolve(FIXTURE_REL);
-		Files.createDirectories(copy.getParent());
-		Files.copy(fixture, copy);
-		Path lspIr = project.resolve(LSP_IR_REL);
+		Set<String> compared = new TreeSet<>();
+		List<String> drifted = new ArrayList<>();
+		for (Path fixture : fixtures) {
+			// Each fixture runs in a project of its own: in place, its project is this tests plugin (it
+			// has a .project), and generate-ir on a file compiles the file's whole project (TRAPS T182) --
+			// hundreds of fixtures, some broken on purpose. Same relative path, so normalizeSourcePaths
+			// still applies.
+			Path project = Files.createTempDirectory("ir-drift-");
+			try {
+				Files.writeString(project.resolve(".project"),
+						"<projectDescription><name>ir-drift</name></projectDescription>\n");
+				Path copy = project.resolve(GOLDEN_REL).resolve(fixture.getFileName());
+				Files.createDirectories(copy.getParent());
+				Files.copy(fixture, copy);
+				runLspGenerateIr(lspJar, copy);
 
-		runLspGenerateIr(lspJar, copy);
-
-		if (!Files.isRegularFile(lspIr)) {
-			fail("LSP generate-ir produced no IR file at " + lspIr);
+				Path lspIrDir = project.resolve(LSP_IR_PACKAGE_REL);
+				if (!Files.isDirectory(lspIrDir)) {
+					continue;
+				}
+				try (Stream<Path> irs = Files.list(lspIrDir)) {
+					for (Path lspIr : irs.sorted().collect(Collectors.toList())) {
+						String name = lspIr.getFileName().toString();
+						if (!goldenIrs.contains(name)) {
+							continue;
+						}
+						compared.add(name);
+						// Both sides normalised the same way GoldenFileTests does: the IR embeds the absolute
+						// path of its source, so a verbatim compare passed only in the checkout that wrote the
+						// golden. This test failed on the nightly workstation the first time it ran there (S180).
+						String lspText = GoldenText.normalizeSourcePaths(readUtf8(lspIr));
+						String goldenText = GoldenText.normalizeSourcePaths(readUtf8(golden.resolve("ir/" + name)));
+						if (!goldenText.equals(lspText)) {
+							drifted.add(fixture.getFileName() + " -> " + name);
+						}
+					}
+				}
+			} finally {
+				try (Stream<Path> walk = Files.walk(project)) {
+					walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+				}
+			}
 		}
 
-		// Both sides normalised the same way GoldenFileTests does: the IR embeds the absolute path
-		// of its source, so a verbatim compare passed only in the checkout that wrote the golden.
-		// This test failed on the nightly build machine the first time it ran there (S180).
-		String lspText = GoldenText.normalizeSourcePaths(readUtf8(lspIr));
-		try (java.util.stream.Stream<Path> walk = Files.walk(project)) {
-			walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-		}
-		String goldenText = GoldenText.normalizeSourcePaths(readUtf8(goldenIr));
-
-		assertEquals(
-				"IR-path drift detected: cg-language-server.jar generate-ir produced "
-						+ "an IR for com.neosyn.test.golden.Counter that does NOT match the "
-						+ "Eclipse-path golden at " + GOLDEN_IR_REL + ". "
-						+ "See memory/feedback_parallel_code_paths.md — the two paths have "
-						+ "diverged. Grep both com.neosyn.cg/generator/ and "
-						+ "com.neosyn.cg.ui/ide/server/ for the relevant transformation.",
-				goldenText, lspText);
+		Set<String> missing = new TreeSet<>(goldenIrs);
+		missing.removeAll(compared);
+		assertTrue("the LSP path wrote no IR for these goldens: " + missing, missing.isEmpty());
+		assertTrue("IR-path drift detected: cg-language-server.jar generate-ir does NOT match the "
+				+ "Eclipse-path golden for " + drifted + ". The pass chain is shared (IrPassChain); look at "
+				+ "what surrounds it: com.neosyn.cg/generator/CgGenerator vs com.neosyn.cg.ui/ide/server/"
+				+ "TransformationHandler + IrGenerationHandler.", drifted.isEmpty());
 	}
 
 	private static void runLspGenerateIr(Path lspJar, Path fixture)

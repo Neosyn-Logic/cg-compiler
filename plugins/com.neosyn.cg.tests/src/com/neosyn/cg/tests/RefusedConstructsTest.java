@@ -212,7 +212,11 @@ public class RefusedConstructsTest {
 		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_BOOL_ARITHMETIC));
 	}
 
-	/** `bool == 1` is supported on purpose (BlockingIssueCodes NB); integer arithmetic in an index is fine. */
+	/**
+	 * Neither shape is bool ARITHMETIC. Integer arithmetic in an index is fine; `bool == 1` was
+	 * supported on purpose until T197 (founder 11-10: every type error blocks) and is now the
+	 * blocking ERR_OPERATOR_UNDEFINED, not this code.
+	 */
 	@Test
 	public void comparingABool_andIntegerIndexArithmetic_areNotThisError() throws Exception {
 		String[] bodies = {
@@ -224,7 +228,138 @@ public class RefusedConstructsTest {
 			List<String> codes = errorCodes(task(BOOL_STATE, body));
 			assertEquals(body + " -> " + codes, 0, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_ARITHMETIC));
 		}
-		assertFalse(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_OPERATOR_UNDEFINED));
+		List<String> cmp = errorCodes(task(BOOL_STATE, bodies[0]));
+		assertEquals(bodies[0] + " -> " + cmp, 1, count(cmp, com.neosyn.cg.validation.IssueCodes.ERR_OPERATOR_UNDEFINED));
+		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_OPERATOR_UNDEFINED));
+	}
+
+	/**
+	 * TRAPS T257: a validation phase that throws skips the rest of the entity's checks. It was a
+	 * warning and the CLI printed "Success!" (T197 found it: a null-typed `?:` condition NPE'd the
+	 * whole type check). Its code must block. No shape is known to throw any more, so this pins the
+	 * code; the behaviour is CgValidator.guarded().
+	 */
+	@Test
+	public void anUnfinishedCheck_blocks() {
+		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_CHECK_DID_NOT_FINISH));
+	}
+
+	/** TRAPS T199: a bit or a slice of a bool was a narrowing warning; then an NPE (bit) or wrong HDL (slice). */
+	@Test
+	public void selectingBitsOfABool_isRefused() throws Exception {
+		String ports = "    in push u16 w; out push u8 lo;\n    bool flags[4];";
+		String[] bodies = {
+				"        bool v = w.read(); lo.write(v[7:0]);",
+				"        bool v = w.read(); lo.write(v[3] ? 1 : 0);",
+				"        bool v = w.read(); v[0] = true; lo.write(v ? 1 : 0);",
+				"        lo.write(flags[1][2] ? 1 : 0);",
+				"        bool v = w.read(); lo.write(w.available() ? v[7:0] : 0);",
+		};
+		for (String body : bodies) {
+			List<String> codes = errorCodes(task(ports, body));
+			assertEquals(body + " -> " + codes, 1, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_BIT_SELECT));
+		}
+		String[] fine = {
+				"        u16 v = w.read(); lo.write(v[7:0]);",
+				"        u16 v = w.read(); lo.write(v[3] ? 1 : 0);",
+				"        lo.write(flags[1] ? 1 : 0);",
+		};
+		for (String body : fine) {
+			List<String> codes = errorCodes(task(ports, body));
+			assertEquals(body + " -> " + codes, 0, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_BIT_SELECT));
+		}
+		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_BOOL_BIT_SELECT));
+	}
+
+	/**
+	 * TRAPS T212: `v[i]` with a `for` index (or any run-time index) was a type-mismatch warning, then the
+	 * simulator, Verilog and VHDL all used a fixed bit -- a popcount loop gave 0. A constant index is fine.
+	 */
+	@Test
+	public void aBitSelectWithARunTimeIndex_isRefused() throws Exception {
+		String ports = "    in push u16 w; out push u8 lo;\n    const int K = 3;";
+		String[] bodies = {
+				"        u16 v = w.read(); u8 c = 0; for (int i = 0; i < 16; i++) { if (v[i]) { c++; } } lo.write(c);",
+				"        u16 v = w.read(); u4 k = (u4) v; lo.write(v[k] ? 1 : 0);",
+				"        u16 v = w.read(); for (int i = 0; i < 8; i++) { v[i] = 1; } lo.write((u8) v);",
+		};
+		for (String body : bodies) {
+			List<String> codes = errorCodes(task(ports, body));
+			assertEquals(body + " -> " + codes, 1,
+					count(codes, com.neosyn.cg.validation.IssueCodes.ERR_NON_CONSTANT_BIT_SELECT));
+		}
+		String[] fine = {
+				"        u16 v = w.read(); lo.write(v[3] ? 1 : 0);",
+				"        u16 v = w.read(); lo.write(v[K] ? 1 : 0);",
+				"        u16 v = w.read(); lo.write(v[K + 1] ? 1 : 0);",
+				"        u16 v = w.read(); v[K] = 1; lo.write((u8) v);",
+		};
+		for (String body : fine) {
+			List<String> codes = errorCodes(task(ports, body));
+			assertEquals(body + " -> " + codes, 0,
+					count(codes, com.neosyn.cg.validation.IssueCodes.ERR_NON_CONSTANT_BIT_SELECT));
+		}
+		// an ARRAY port's index selects the port, not a bit: it keeps the port-index message (regress T50)
+		List<String> portCodes = errorCodes(task("    in push u8 W[4]; out push u8 lo;\n    u8 i;",
+				"        i = 1; lo.write(W[i].read());"));
+		assertEquals("W[i].read() -> " + portCodes, 0,
+				count(portCodes, com.neosyn.cg.validation.IssueCodes.ERR_NON_CONSTANT_BIT_SELECT));
+		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_NON_CONSTANT_BIT_SELECT));
+	}
+
+	/**
+	 * TRAPS T214: a push or stream input used as a value without `.read()` -- `acc + x` -- had no
+	 * diagnostic: the simulator waited for the input, the Verilog used the data wires every clock.
+	 */
+	@Test
+	public void aPushInputUsedWithoutRead_isRefused() throws Exception {
+		String ports = "    in push u8 x; in stream u8 s; in u8 b; out push u16 y;\n    u16 acc;";
+		String[] bodies = {
+				"        acc = (u16) (acc + x); y.write(acc);",
+				"        y.write((u16) s);",
+				"        if (x == 3) { y.write(1); }",
+		};
+		for (String body : bodies) {
+			List<String> codes = errorCodes(task(ports, body));
+			assertEquals(body + " -> " + codes, 1,
+					count(codes, com.neosyn.cg.validation.IssueCodes.ERR_PORT_WITHOUT_READ));
+		}
+		String[] fine = {
+				"        acc = (u16) (acc + x.read()); y.write(acc);",
+				"        if (s.available()) { y.write((u16) s.read()); }",
+				"        y.write((u16) b);", // a bare (wire) input is read by its name
+				// a bare use of a port the task also reads: the value just read (AES AddRoundKey)
+				"        acc = (u16) x.read(); y.write((u16) (acc + x));",
+				// a bare use next to `.available()` on the same port (Ethernet RGMII_Recv)
+				"        if (s.available()) { y.write((u16) s); }",
+		};
+		for (String body : fine) {
+			List<String> codes = errorCodes(task(ports, body));
+			assertEquals(body + " -> " + codes, 0,
+					count(codes, com.neosyn.cg.validation.IssueCodes.ERR_PORT_WITHOUT_READ));
+		}
+		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_PORT_WITHOUT_READ));
+	}
+
+	/**
+	 * TRAPS T216: a duplicate declaration was reported but did not block: a `const` declared twice made
+	 * `simulate` die with a ClassFormatError (duplicate field), a local declared twice in one block
+	 * silently kept the second, and `generate` printed Success! for both.
+	 */
+	@Test
+	public void aDuplicateDeclaration_blocks() throws Exception {
+		String dup = com.neosyn.cg.validation.IssueCodes.ERR_DUPLICATE_DECLARATIONS;
+		String port = "    push { in u8 x; out u8 y; }";
+		String twoConsts = "package test;\ntask T {\n    const int N = 4;\n    const int N = 5;\n" + port
+				+ "\n    void loop() { y.write((u8) (x.read() + N)); }\n}\n";
+		assertTrue(twoConsts + " -> " + errorCodes(twoConsts), count(errorCodes(twoConsts), dup) >= 1);
+		String twoLocals = task(port, "        u8 v = x.read();\n        u8 v = 0;\n        y.write(v);");
+		assertTrue(twoLocals + " -> " + errorCodes(twoLocals), count(errorCodes(twoLocals), dup) >= 1);
+		// the same local name in two SIBLING blocks is two variables, not a duplicate
+		String siblings = task(port, "        u8 a = x.read();\n        if (a > 3) { u8 t = a; y.write(t); }"
+				+ " else { u8 t = 1; y.write(t); }");
+		assertEquals(siblings + " -> " + errorCodes(siblings), 0, count(errorCodes(siblings), dup));
+		assertTrue(BlockingIssueCodes.CODES.contains(dup));
 	}
 
 	private static String combinational(String fields, String body) {

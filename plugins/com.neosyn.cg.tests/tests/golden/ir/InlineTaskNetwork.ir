@@ -15,7 +15,7 @@
         entity="Producer.ir#/" name="source" properties="{&quot;entityType&quot;:&quot;com.neosyn.test.golden.Producer&quot;,&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
     <vertices xsi:type="com.neosyn.models.dpn:Instance" incoming="#//@graph/@edges.0"
         outgoing="#//@graph/@edges.1" entity="InlineTaskNetwork_doubler.ir#/" name="doubler"
-        properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
+        properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;},&quot;entityType&quot;:&quot;com.neosyn.test.golden.InlineTaskNetwork_doubler&quot;}"/>
     <vertices xsi:type="com.neosyn.models.dpn:Instance" incoming="#//@graph/@edges.1"
         entity="Consumer.ir#/" name="sink" properties="{&quot;entityType&quot;:&quot;com.neosyn.test.golden.Consumer&quot;,&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
   </graph>

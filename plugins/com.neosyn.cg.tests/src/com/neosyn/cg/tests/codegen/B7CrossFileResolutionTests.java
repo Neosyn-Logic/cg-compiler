@@ -9,6 +9,7 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -410,10 +411,50 @@ public class B7CrossFileResolutionTests {
 					expected.contains("source_dout_ready = 1'b1"));
 
 			String source = new String(Files.readAllBytes(sourceV), StandardCharsets.UTF_8);
-			assertTrue("Held producer must hold its FSM on (dout_ready || !dout_valid)",
-					source.contains("if (dout_ready || !dout_valid)"));
+			// TRAPS T281: held until taken, and the writing action waits for the slot
+			assertTrue("Held producer must hold its value until taken and gate its writing actions on the slot",
+					source.contains("dout_valid <= dout_valid && !dout_ready;") && source.contains("(!dout_valid || dout_ready))"));
 		} finally {
 			deleteRecursive(projectDir);
+		}
+	}
+
+	/**
+	 * TRAPS T265 (S217): a task using a struct from a bundle in ANOTHER file, in a file whose own
+	 * entities did not pull that bundle in during instantiation, failed its transform with
+	 * "NullPointerException -- ResourceSet.getLoadOptions() ... resourceSet is null": the lazy
+	 * cross-file bundle lookup in InstantiatorImpl.getMapping ran after update() had reset the
+	 * resource set. generate skipped the entities ("2 entity/entities skipped"), simulate ran a
+	 * half-built class (NoSuchFieldError) -- on 3.5.2 too. Both load orders are checked.
+	 */
+	@Test
+	public void bundleStructFromAnotherFile_inAnInlineTask_transformsInEitherLoadOrder() throws Exception {
+		Path lspJar = findWorkspaceRoot().resolve("releng/lsp-server/target/cg-language-server.jar");
+		Assume.assumeTrue("LSP jar not built at " + lspJar, Files.isRegularFile(lspJar));
+		String[][] orders = { { "ATypes.cg", "ZUser.cg" }, { "ZTypes.cg", "AUser.cg" } };
+		for (String[] order : orders) {
+			Path projectDir = Files.createTempDirectory("b7-bundlestruct-");
+			try {
+				writeUtf8(projectDir.resolve(order[0]), "package q;\n"
+						+ "bundle PktTypes {\n    struct Desc { u8 len; u8 chk; }\n}\n");
+				writeUtf8(projectDir.resolve(order[1]), "package q;\n"
+						+ "task P1 { out push PktTypes.Desc desc;\n"
+						+ "  void loop() { PktTypes.Desc d; d.len = 1; d.chk = 2; desc.write(d); } }\n"
+						+ "network T {\n"
+						+ "  properties { test: { terminate: \"mon.finished\" } }\n"
+						+ "  p = new P1();\n"
+						+ "  mon = new task { in push PktTypes.Desc desc; bool finished = false;\n"
+						+ "    void loop() { PktTypes.Desc v = desc.read(); assert(v.len == 1); finished = true; } };\n"
+						+ "  mon.reads(p.desc);\n"
+						+ "}\n");
+				String out = runLspGenerateIr(lspJar, projectDir);
+				String where = order[1] + " with " + order[0] + ": " + out;
+				assertFalse("no transform error, " + where, out.contains("Transform error"));
+				assertFalse("no crash, " + where, out.contains("NullPointerException"));
+				assertTrue("must generate, " + where, out.contains("Success!"));
+			} finally {
+				deleteRecursive(projectDir);
+			}
 		}
 	}
 
@@ -525,6 +566,79 @@ public class B7CrossFileResolutionTests {
 			assertTrue("a loose file must still compile on its own: " + out, out.contains("Success!"));
 		} finally {
 			deleteRecursive(loose);
+		}
+	}
+
+	/**
+	 * TRAPS T191: {@code generate-ir} on a folder holding two projects took its root from the first
+	 * file it walked, so one project got its IR and the other none -- behind "Success!". Each
+	 * project now gets its own .ir.
+	 */
+	@Test
+	public void generateIrOnAFolderOfProjects_buildsEveryProject() throws Exception {
+		Path workspaceRoot = findWorkspaceRoot();
+		Path lspJar = workspaceRoot.resolve("releng/lsp-server/target/cg-language-server.jar");
+		Assume.assumeTrue("LSP jar not built at " + lspJar, Files.isRegularFile(lspJar));
+
+		Path ws = Files.createTempDirectory("t191-ws-");
+		try {
+			for (String name : new String[] { "Alpha", "Beta" }) {
+				Path pkg = ws.resolve(name + "/src/p" + name.toLowerCase());
+				Files.createDirectories(pkg);
+				writeUtf8(pkg.resolve(name + ".cg"), "package p" + name.toLowerCase() + ";\ntask " + name
+						+ " { in push u8 a; out push u8 y; void loop() { y.write(a.read()); } }\n");
+			}
+			String out = runLspGenerateIr(lspJar, ws);
+			assertTrue("generate-ir must succeed: " + out, out.contains("Success!"));
+			for (String name : new String[] { "Alpha", "Beta" }) {
+				assertTrue(name + " must get its own IR: " + out,
+						Files.isRegularFile(ws.resolve(name + "/.ir/p" + name.toLowerCase() + "/" + name + ".ir")));
+			}
+		} finally {
+			deleteRecursive(ws);
+		}
+	}
+
+	/**
+	 * TRAPS T192: {@code generate} on a folder holding two projects found no project marker at or
+	 * above the folder, fell back to its PARENT and wrote both projects into
+	 * {@code <parent>/verilog-gen} -- outside the folder named. Each project now gets its own.
+	 */
+	@Test
+	public void generateOnAFolderOfProjects_writesEachProjectsOwnOutput() throws Exception {
+		Path workspaceRoot = findWorkspaceRoot();
+		Path lspJar = workspaceRoot.resolve("releng/lsp-server/target/cg-language-server.jar");
+		Assume.assumeTrue("LSP jar not built at " + lspJar, Files.isRegularFile(lspJar));
+
+		Path parent = Files.createTempDirectory("t192-");
+		Path ws = Files.createDirectories(parent.resolve("ws"));
+		try {
+			for (String name : new String[] { "Alpha", "Beta" }) {
+				Path pkg = ws.resolve(name + "/src/p" + name.toLowerCase());
+				Files.createDirectories(pkg);
+				writeUtf8(pkg.resolve(name + ".cg"), "package p" + name.toLowerCase() + ";\ntask " + name
+						+ " { in push u8 a; out push u8 y; void loop() { y.write(a.read()); } }\n");
+			}
+			ProcessBuilder pb = new ProcessBuilder("java", "-jar", lspJar.toString(),
+					"generate", ws.toAbsolutePath().toString(), "--target", "verilog");
+			pb.environment().put("NEOSYN_CG_DEV", "1");
+			pb.redirectErrorStream(true);
+			pb.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
+			Process p = pb.start();
+			if (!p.waitFor(120, TimeUnit.SECONDS)) {
+				p.destroyForcibly();
+				fail("LSP generate timed out after 120s");
+			}
+			String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+			assertEquals("generate must succeed: " + out, 0, p.exitValue());
+			assertFalse("nothing may be written beside the folder named: " + out,
+					Files.exists(parent.resolve("verilog-gen")));
+			for (String name : new String[] { "Alpha", "Beta" }) {
+				assertTrue(name + " must get its own HDL: " + out,
+						Files.isRegularFile(ws.resolve(name + "/verilog-gen/p" + name.toLowerCase() + "/" + name + ".v")));
+			}
+		} finally {
+			deleteRecursive(parent);
 		}
 	}
 

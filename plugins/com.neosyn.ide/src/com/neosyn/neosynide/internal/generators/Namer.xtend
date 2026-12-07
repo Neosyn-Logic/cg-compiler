@@ -13,6 +13,7 @@ import com.neosyn.models.dpn.Entity
 import com.neosyn.models.dpn.Instance
 import com.neosyn.models.dpn.Port
 import com.neosyn.models.dpn.State
+import com.neosyn.models.dpn.Unit
 import com.neosyn.models.ir.Procedure
 import com.neosyn.models.ir.Var
 import java.util.HashSet
@@ -109,6 +110,9 @@ class Namer {
 	 */
 	val Map<Entity, Set<String>> collidingByEntity = newHashMap
 
+	/** Per entity: lower-cased name -> the spellings declared for it, so a derived name can join a group later. */
+	val Map<Entity, Map<String, Set<String>>> spellingsByEntity = newHashMap
+
 	/** Per entity, the lower-cased names {@link #freshName} has handed out. */
 	val Map<Entity, Set<String>> freshByEntity = newHashMap
 
@@ -144,6 +148,7 @@ class Namer {
 		// collision. At this point the entity about to be printed is fully transformed.
 		declaredByEntity.remove(entity)
 		collidingByEntity.remove(entity)
+		spellingsByEntity.remove(entity)
 		// Called once per file printed: the fresh names start again at _1, so a regenerate in a
 		// long LSP session prints the same file.
 		freshByEntity.remove(entity)
@@ -165,8 +170,18 @@ class Namer {
 		// Bounded: recomputing is cheap and gives the same answer, so an LSP session that
 		// generates for thousands of entities does not hold them all.
 		if (declaredByEntity.size > 4096) {
+			// Keep the entity being printed: its derived names (declareDerived) exist nowhere else.
+			val keptDeclared = declaredByEntity.get(scope)
+			val keptColliding = collidingByEntity.get(scope)
+			val keptSpellings = spellingsByEntity.get(scope)
 			declaredByEntity.clear
 			collidingByEntity.clear
+			spellingsByEntity.clear
+			if (scope !== null && keptDeclared !== null) {
+				declaredByEntity.put(scope, keptDeclared)
+				collidingByEntity.put(scope, keptColliding)
+				spellingsByEntity.put(scope, keptSpellings)
+			}
 		}
 		val Map<String, Set<String>> byLower = newHashMap
 		// typed: the (Notifier, boolean) overload would give a TreeIterator this code cannot walk
@@ -188,6 +203,7 @@ class Namer {
 			}
 		}
 		declaredByEntity.put(entity, new HashSet<String>(byLower.keySet))
+		spellingsByEntity.put(entity, byLower)
 		val Set<String> colliding = new HashSet<String>
 		if (foldsCase) {
 			for (entry : byLower.entrySet) {
@@ -219,6 +235,41 @@ class Namer {
 	def private Set<String> collidingIn(Entity entity) {
 		index(entity)
 		collidingByEntity.get(entity) ?: emptySet
+	}
+
+	/**
+	 * Names the back end itself DECLARES in the entity being printed, which no model object
+	 * carries: a network's {@code <instance>_<port>} signals and their {@code _valid}/{@code _ready}
+	 * companions. Call it after {@link #setScope} and before printing anything.
+	 *
+	 * <p>Without it two ports {@code n} and {@code N} of one instance became the signals
+	 * {@code src_n} and {@code src_N} -- one identifier to VHDL -- and {@code generate} said
+	 * Success while GHDL refused the file (TRAPS T255). The reflective index cannot see them:
+	 * they are built from an instance name and a port name of ANOTHER entity.
+	 */
+	def void declareDerived(Iterable<String> names) {
+		index(scope)
+		val byLower = spellingsByEntity.get(scope)
+		val declared = declaredByEntity.get(scope)
+		val colliding = collidingByEntity.get(scope)
+		if (byLower === null || declared === null || colliding === null) {
+			return
+		}
+		for (name : names) {
+			if (name !== null) {
+				val key = name.toLowerCase
+				var spellings = byLower.get(key)
+				if (spellings === null) {
+					spellings = new HashSet<String>
+					byLower.put(key, spellings)
+				}
+				spellings.add(name)
+				declared.add(key)
+				if (foldsCase && spellings.size > 1) {
+					colliding.add(key)
+				}
+			}
+		}
 	}
 
 	/**
@@ -286,19 +337,104 @@ class Namer {
 		} else {
 			GeneratorExtensions.getPortName(port)
 		}
-		safeNameIn(name, ownerOf(port) ?: scope)
+		val owner = ownerOf(port) ?: scope
+		safePortName(name, owner)
+	}
+
+	/**
+	 * A port's companion ({@code n_valid}, {@code n_ready}) as the DECLARING entity spells it.
+	 * Like {@link #getName(Port)}, a port map's formal names the component's port, so it is
+	 * escaped by the component's collisions, not the network's: {@code \n_valid\} in the
+	 * component's port list must be {@code \n_valid\ =>} in the port map (TRAPS T255).
+	 */
+	def getPortFlagName(Port port, String flag) {
+		val name = if (port.name !== null) port.name else GeneratorExtensions.getPortName(port)
+		val owner = ownerOf(port) ?: scope
+		safePortName(name + "_" + flag, owner)
+	}
+
+	/**
+	 * A port name (or a companion of one) is decided by its entity's PORT LIST alone, so the
+	 * entity's own file and a parent's port map always agree. Only two ports (or companions)
+	 * that differ in case collide, as {@code n} and {@code N} do; VHDL cannot rename those, so
+	 * both are escaped. A port colliding with anything else is left alone, because when the
+	 * entity is printed its colliding locals are renamed ({@code const Q} becomes {@code Q_v}
+	 * next to port {@code q}). A collision set taken from the whole entity, as a parent sees it
+	 * before that rename, escaped the formal to {@code \q\} while the entity declared
+	 * {@code q} (S214, found by the census on Test_Divide).
+	 */
+	def private String safePortName(String name, Entity owner) {
+		if (name === null) {
+			return "__null__"
+		}
+		val colliding = portCollidingIn(owner)
+		if (isKeyword(name) && !colliding.contains(name.toLowerCase) && !hasIllegalSequence(name)) {
+			return rename(name, owner)
+		}
+		if (isKeyword(name) || colliding.contains(name.toLowerCase) || hasIllegalSequence(name)) {
+			name.escape
+		} else {
+			name
+		}
+	}
+
+	/** Lower-cased port names (and companions) of {@code entity} spelt two ways; empty unless VHDL. */
+	def private Set<String> portCollidingIn(Entity entity) {
+		val Set<String> colliding = new HashSet<String>
+		if (!foldsCase || entity === null) {
+			return colliding
+		}
+		val Map<String, Set<String>> byLower = newHashMap
+		for (Port p : entity.inputs + entity.outputs) {
+			val base = if (p.name !== null) p.name else GeneratorExtensions.getPortName(p)
+			if (base !== null) {
+				for (String form : #[base, base + "_valid", base + "_ready", base + "_ack", base + "_last"]) {
+					var spellings = byLower.get(form.toLowerCase)
+					if (spellings === null) {
+						spellings = new HashSet<String>
+						byLower.put(form.toLowerCase, spellings)
+					}
+					spellings.add(form)
+				}
+			}
+		}
+		for (entry : byLower.entrySet) {
+			if (entry.value.size > 1) {
+				colliding.add(entry.key)
+			}
+		}
+		colliding
 	}
 
 	def getName(Procedure procedure) {
-		safeNameIn(procedure.name, ownerOf(procedure) ?: scope)
+		safeNameIn(procedure.name, ownerOf(procedure) ?: scope, scope)
 	}
 
 	def getName(State state) {
-		safeNameIn(state.name, ownerOf(state) ?: scope)
+		safeNameIn(state.name, ownerOf(state) ?: scope, scope)
 	}
 
 	def getName(Var variable) {
-		safeNameIn(variable.name, ownerOf(variable) ?: scope)
+		safeNameIn(baseName(variable), ownerOf(variable) ?: scope, scope)
+	}
+
+	/**
+	 * The name a variable is printed from, before any keyword rename or escape. A BUNDLE constant
+	 * is qualified with its bundle, {@code <Bundle>_<NAME>}, in the bundle's own file and at every
+	 * use (TRAPS T283, founder 11-20: always, not only on a clash). A task that reads {@code A.N}
+	 * and {@code B.N} includes both bundles into one Verilog module, or {@code use}s both VHDL
+	 * packages, so the bare {@code N} was declared twice (iverilog refused) or ambiguous (GHDL hid
+	 * both) -- and with a single include, {@code A.N + B.N} compiled as {@code N + N}, the wrong
+	 * value. The simulator always told them apart. Locals of a bundle's functions are not
+	 * qualified: they live in the function.
+	 */
+	def String baseName(Var variable) {
+		val container = variable.eContainer
+		if (container instanceof Unit && variable.name !== null) {
+			(container as Unit).simpleName + "_" + variable.name
+		} else {
+			variable.name
+		}
 	}
 
 	/**
@@ -306,24 +442,25 @@ class Namer {
 	 * an escaped one when nothing else will do.
 	 */
 	def final getSafeName(String name) {
-		safeNameIn(name, scope)
+		safeNameIn(name, scope, scope)
 	}
 
 	/**
 	 * The name to print. {@code owner} is the entity that DECLARES it, which is what the rename of
 	 * a keyword is keyed off so the same name comes out the same in the owner's file and in a
 	 * parent's port map. Escaping for a CASE collision is keyed off the entity being PRINTED
-	 * instead: two spellings collide inside one declarative region, and the region that matters is
-	 * the file being written.
+	 * instead ({@code region}): two spellings collide inside one declarative region, and the
+	 * region that matters is the file being written -- except for a PORT, whose region is its own
+	 * entity's port list even when a parent's port map prints it (TRAPS T255).
 	 */
-	def private String safeNameIn(String name, Entity owner) {
+	def private String safeNameIn(String name, Entity owner, Entity region) {
 		if (name === null) {
 			return "__null__"
 		}
-		if (isKeyword(name) && !collidingIn(scope).contains(name.toLowerCase) && !hasIllegalSequence(name)) {
+		if (isKeyword(name) && !collidingIn(region).contains(name.toLowerCase) && !hasIllegalSequence(name)) {
 			return rename(name, owner)
 		}
-		escapeIfNeeded(name)
+		escapeIfNeeded(name, region)
 	}
 
 	/**
@@ -371,11 +508,11 @@ class Namer {
 	/**
 	 * If the given name needs to be escaped, escapes it.
 	 */
-	def private escapeIfNeeded(String name) {
+	def private escapeIfNeeded(String name, Entity region) {
 		if (name === null) {
 			return "__null__"
 		}
-		if (isKeyword(name) || collidingIn(scope).contains(name.toLowerCase) || hasIllegalSequence(name)) {
+		if (isKeyword(name) || collidingIn(region).contains(name.toLowerCase) || hasIllegalSequence(name)) {
 			name.escape
 		} else {
 			name

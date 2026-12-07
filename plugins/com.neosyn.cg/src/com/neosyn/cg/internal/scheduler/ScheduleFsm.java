@@ -212,9 +212,35 @@ public class ScheduleFsm extends Schedule {
 		return getTransitions(getNode());
 	}
 
+	/**
+	 * The transitions still OPEN at this point (no target yet): the paths the next statement runs
+	 * on. After a multi-cycle `if` the current set also holds transitions whose clock is over -- the
+	 * pre-`if` one a fence closed (an `if` with a `break`), the break/continue branches -- and what
+	 * they read or wrote is not "this clock". With none open (unreachable code), the node's own.
+	 */
+	List<Transition> openTransitions() {
+		List<Transition> open = new ArrayList<>();
+		for (Transition transition : getTransitions()) {
+			if (transition.getTarget() == null) {
+				open.add(transition);
+			}
+		}
+		if (open.isEmpty()) {
+			open.add(getTransition());
+		}
+		return open;
+	}
+
+	/**
+	 * TRAPS T302: asks the OPEN transitions only, as addToInputPattern records (T217). It asked
+	 * every transition of the set: `while (run) { x = din.read(); if (x == 3) { break; } y =
+	 * din.read(); ... }` found `din` on the pre-`if` transition the `break`'s fence had closed, so
+	 * the read of `y`, already a clock later, started ANOTHER clock: 3 clocks a pass instead of 2,
+	 * and on a bare port a false T282 re-read warning. hasBeenWritten, the same.
+	 */
 	@Override
 	protected boolean hasBeenRead(Port port) {
-		for (Transition transition : getTransitions()) {
+		for (Transition transition : openTransitions()) {
 			if (transition.getAction().getInputPattern().contains(port)) {
 				return true;
 			}
@@ -238,9 +264,40 @@ public class ScheduleFsm extends Schedule {
 		}
 	}
 
+	/**
+	 * After a multi-cycle `if`, the current node is the transition from BEFORE the `if` (already
+	 * merged into the `if`'s state) and its children are the branch transitions -- some of them
+	 * closed by a `break`/`continue`. A read that follows the `if` was recorded on the node's own
+	 * transition, the one before it: `while (b) { n++; if (n == 15) { break; } b = bit.read(); }`
+	 * made the loop header CONSUME a bit it never stored, so every iteration ate two items, and the
+	 * simulator and the Verilog both decoded the wrong bits (TRAPS T217; the write side was T135).
+	 * Record it on the transitions still open (no target yet) -- the paths that actually run the
+	 * read. With none open (unreachable code) fall back to the node's own action, as before.
+	 */
+	@Override
+	protected void addToInputPattern(Port port, boolean peek) {
+		List<Transition> open = new ArrayList<>();
+		for (Transition transition : getTransitions()) {
+			if (transition.getTarget() == null) {
+				open.add(transition);
+			}
+		}
+		if (open.isEmpty()) {
+			super.addToInputPattern(port, peek);
+			return;
+		}
+		for (Transition transition : open) {
+			if (peek) {
+				transition.getAction().getPeekPattern().add(port);
+			} else {
+				transition.getAction().getInputPattern().add(port);
+			}
+		}
+	}
+
 	@Override
 	protected boolean hasBeenWritten(Port port) {
-		for (Transition transition : getTransitions()) {
+		for (Transition transition : openTransitions()) {
 			if (transition.getAction().getOutputPattern().contains(port)) {
 				return true;
 			}

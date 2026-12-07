@@ -34,8 +34,8 @@ import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.Module;
 import com.neosyn.cg.cg.Task;
 import com.neosyn.cg.cg.Variable;
-import com.neosyn.cg.generator.CombinationalVisitor;
-import com.neosyn.cg.generator.FsmBeautifier;
+import com.neosyn.cg.internal.compiler.passes.CombinationalVisitor;
+import com.neosyn.cg.internal.compiler.passes.FsmBeautifier;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.compiler.ActorTransformer;
 import com.neosyn.cg.internal.compiler.FramedLastCheck;
@@ -237,6 +237,21 @@ public class FramedPortIrTest {
 		List<String> w = lastWarnings("        while (!a.last) {\n            u8 v = a.read();\n"
 				+ "            y.write(v, false);\n        }\n");
 		assertFalse("the exit cycle reads a.last without reading a", w.isEmpty());
+	}
+
+	/** TRAPS T236: the read is in the loop CONDITION, which the IR keeps without a line: was ":0:". */
+	@Test
+	public void whileNotLast_isReportedAtTheLoopLine() throws Exception {
+		List<String> w = lastWarnings("        while (!a.last) {\n            u8 v = a.read();\n"
+				+ "            y.write(v, false);\n        }\n");
+		assertFalse(w.isEmpty());
+		for (String s : w) {
+			assertFalse(s, s.contains(":0:"));
+		}
+		// The condition itself has no line in the IR: the loop's line (6) or its first statement (7) --
+		// with no FSM (one state) the fallback is the task's first statement line. Never 0.
+		assertTrue(w.toString(), w.get(0).contains(":6: `a.last` is read in a cycle that does not read `a`")
+				|| w.get(0).contains(":7: `a.last` is read in a cycle that does not read `a`"));
 	}
 
 	/**

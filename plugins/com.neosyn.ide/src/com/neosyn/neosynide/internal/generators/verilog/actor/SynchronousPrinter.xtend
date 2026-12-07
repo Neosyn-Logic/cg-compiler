@@ -12,6 +12,8 @@ package com.neosyn.neosynide.internal.generators.verilog.actor
 import com.neosyn.models.dpn.Action
 import com.neosyn.models.dpn.Actor
 import com.neosyn.models.dpn.Port
+import com.neosyn.models.ir.Def
+import com.neosyn.models.util.EcoreHelper
 import com.neosyn.neosynide.internal.generators.Namer
 import com.neosyn.neosynide.transformations.ArrayWritePort
 import com.neosyn.neosynide.transformations.StreamLinkMarker
@@ -63,7 +65,7 @@ class SynchronousPrinter extends ProcessPrinter {
 		// only tasks with clocks use this method, so we know we have one clock
 		sensitivity.add('posedge ' + actor.properties.getAsJsonArray(PROP_CLOCKS).head.asString)
 
-		'''
+		val process = '''
 		always @(«sensitivity.join(' or ')») begin // body of «actor.simpleName»
 		  «IF hasReset»
 		  if («IF negateReset»~«ENDIF»«resetName») begin
@@ -80,6 +82,9 @@ class SynchronousPrinter extends ProcessPrinter {
 		  «ENDIF»
 		end
 		'''
+		// Nothing happens on the clock (a test bench stimulus port that is only reset): no empty
+		// `end else begin end` after the reset branch (TRAPS T116 c1, 518 test bench files).
+		process.toString.replaceFirst("\\n  end else begin\\n(?:[ \\t]*\\n)*  end\\n", "\n  end\n")
 	}
 
 	/**
@@ -116,6 +121,11 @@ class SynchronousPrinter extends ProcessPrinter {
 		val stallPath = !readyOutputPorts.empty && !isDirectHeldProducer(actor, readyOutputPorts)
 		if (stallPath) {
 			extraActionGuard = [Action a | slotFreeFor(a, readyOutputPorts)]
+		} else if (!readyOutputPorts.empty) {
+			// TRAPS T281 (option C): a held producer waits PER ACTION too -- only an action that
+			// writes the held output waits for its slot; one that writes none (a push input drained
+			// into a queue) runs, so a push word that arrives meanwhile is taken, not lost.
+			extraActionGuard = [Action a | slotFreeForBody(a, readyOutputPorts)]
 		}
 		val seq = if (actor.hasFsm) printFsm(actor.fsm, false) else printActions(actor.actions, false)
 		extraActionGuard = null
@@ -146,10 +156,10 @@ class SynchronousPrinter extends ProcessPrinter {
 		// by a cycle; advance the scheduler (loading the next value) ONLY when the current value is
 		// accepted («readySig») or none is presented yet (!«validSig»). Otherwise every register
 		// holds, so no value is dropped under consumer backpressure.
-		if («readySig» || !«validSig») begin
-		  «validSig» <= 1'b0;
-		  «seq»
-		end
+		// TRAPS T281: only an action that writes `«port.name»` waits for its slot (its own guard
+		// below); the value presented stays until taken.
+		«validSig» <= «validSig» && !«readySig»;
+		«seq»
 		«ELSE»
 		«resetPortFlags(actor.outputs.filter[synchronous].filter[o | !readyOutputPorts.contains(o)], false)»
 
@@ -189,6 +199,10 @@ class SynchronousPrinter extends ProcessPrinter {
 	 * AddReadyAssignments uses to decide which actions assign `stall`, so the guard and the
 	 * stall can never disagree about which ports an action produces on.
 	 */
+	def private String slotFreeForBody(Action action, List<Port> readyOutputPorts) {
+		if (StreamLinkMarker.writesSyncOutput(action)) slotFree(readyOutputPorts) else null
+	}
+
 	def private String slotFreeFor(Action action, List<Port> readyOutputPorts) {
 		val written = readyOutputPorts.filter[p | action.outputPattern.ports.contains(p)].toList
 		if (written.empty) null else slotFree(written)

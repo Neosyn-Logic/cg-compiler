@@ -17,7 +17,9 @@ import java.util.List;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.CgFactory;
+import com.neosyn.cg.cg.ExpressionVariable;
 import com.neosyn.cg.cg.StatementIf;
+import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.services.VoidCxSwitch;
 import com.neosyn.models.node.Node;
 import com.neosyn.models.util.Void;
@@ -39,6 +41,27 @@ public class IfAnalyzer extends VoidCxSwitch {
 		node = new Node(node, branch);
 		visit(this, branch.getBody());
 		node = node.getParent();
+		return DONE;
+	}
+
+	/**
+	 * TRAPS T304. A call to a function with side effects is followed into the function, as
+	 * CycleDetector and the schedulers do (AbstractCycleScheduler.call), so an `if` in the callee
+	 * gets its own path entries like the same `if` written inline. Without them IfDeveloper ran
+	 * out of path inside the callee and attached that `if` whole with no ports recorded:
+	 * `if (udp) { emit(b); }` with `emit` doing `if (n >= 2) { s1.write(x); }` put `s1` in no
+	 * output pattern, so no slot guard waited for the reader and words were overwritten in
+	 * Verilog, VHDL and the simulator. A call outside any `if` never reaches here: its callee's
+	 * statements are already in the transition body (caseStatementAssign does not associate the
+	 * call itself).
+	 */
+	@Override
+	public Void caseExpressionVariable(ExpressionVariable expr) {
+		super.caseExpressionVariable(expr);
+		Variable variable = expr.getSource().getVariable();
+		if (CgUtil.isFunctionNotConstant(variable)) {
+			visit(this, variable.getBody());
+		}
 		return DONE;
 	}
 

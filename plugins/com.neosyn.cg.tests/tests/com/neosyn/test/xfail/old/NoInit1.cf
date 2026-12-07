@@ -1,8 +1,0 @@
-port out u8 o;
-
-void main() {
-  int x = 0;
-  int y;
-  int z = x + y;
-  o.write(z);
-}

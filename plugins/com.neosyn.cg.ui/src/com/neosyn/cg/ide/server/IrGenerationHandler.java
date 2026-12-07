@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Stream;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
@@ -78,6 +77,14 @@ public class IrGenerationHandler {
         return transformationHandler.getTransformErrors();
     }
 
+    /**
+     * TRAPS T31: run the request/reply checks once every file of the run is transformed -- a peer
+     * task may live in a file compiled after the one that sends the request.
+     */
+    public void runRequestReplyChecks() {
+        transformationHandler.runPendingRequestReplyChecks();
+    }
+
     /** Hold transform crash lines until {@link #releaseTransformPrints}. TRAPS T180. */
     public void holdTransformPrints() {
         transformationHandler.holdPrints();
@@ -86,6 +93,16 @@ public class IrGenerationHandler {
     /** Print (true) or drop (false) the held transform crash lines. TRAPS T180. */
     public void releaseTransformPrints(boolean print) {
         transformationHandler.releasePrints(print);
+    }
+
+    /** Simulate's hold across its whole run, IR build and target check (TRAPS T307). */
+    public void holdTransformPrintsForCaller() {
+        transformationHandler.holdForCaller();
+    }
+
+    /** End simulate's hold: print (true) or drop (false, the run was refused) the held lines. */
+    public void releaseTransformPrintsForCaller(boolean print) {
+        transformationHandler.releaseForCaller(print);
     }
 
     /**
@@ -217,14 +234,7 @@ public class IrGenerationHandler {
                 searchPath = projectOrParent(searchPath);
             }
 
-            List<String> allCgUris;
-            try (Stream<Path> paths = Files.walk(searchPath)) {
-                allCgUris = paths.filter(Files::isRegularFile)
-                     .filter(p -> p.toString().endsWith(".cg"))
-                     .filter(p -> !p.toString().contains(File.separator + "."))
-                     .map(p -> p.toUri().toString())
-                     .collect(java.util.stream.Collectors.toList());
-            }
+            List<String> allCgUris = ServerUtils.walkCgUris(searchPath);
 
             ServerUtils.debugLog("[IR] Found " + allCgUris.size() + " .cg files starting from " + searchPath);
 
@@ -232,6 +242,16 @@ public class IrGenerationHandler {
                 result.setSuccess(false);
                 result.setMessage("No .cg files found in project");
                 return result;
+            }
+
+            // A directory that is no project itself but holds several (a workspace folder such as
+            // the cores repo): the root below came from whichever file the walk met first, so that
+            // one project got its IR and every other was left out behind "Success!" (TRAPS T191).
+            if (Files.isDirectory(searchPath) && !ServerUtils.inProject(searchPath)) {
+                List<String> roots = ServerUtils.projectRootsOf(allCgUris);
+                if (roots.size() > 1) {
+                    return generateEachProject(roots);
+                }
             }
 
             // Use first .cg file to determine project root
@@ -253,30 +273,16 @@ public class IrGenerationHandler {
             ServerUtils.cleanDirectory(outputDir);
             Files.createDirectories(Paths.get(outputDir));
 
-            // Primary set: the files discovered from the request (whole project
-            // when simulate passes a projectUri; the input file's subtree when
-            // generate-ir is given a single file) — unchanged from before.
-            Path projectPath = Paths.get(projectRoot);
-            List<String> urisToProcess = allCgUris.stream()
-                .filter(uri -> {
-                    String uriPath = ServerUtils.convertUriToPath(uri);
-                    return uriPath != null && Paths.get(uriPath).startsWith(projectPath);
-                })
-                .collect(java.util.stream.Collectors.toList());
-
-            // Plus every project this one cross-references via a cg.deps manifest
-            // (no source copying): walk the dependency roots and add their .cg
-            // files so an `import` of a sibling project's package resolves like
-            // an intra-project import.
-            List<String> sourceRoots = ServerUtils.resolveSourceRoots(projectRoot);
-            if (sourceRoots.size() > 1) {
-                List<String> depRoots = new ArrayList<>(sourceRoots.subList(1, sourceRoots.size()));
-                for (String depUri : ServerUtils.collectCgUris(depRoots)) {
-                    if (!urisToProcess.contains(depUri)) {
-                        urisToProcess.add(depUri);
-                    }
-                }
-                ServerUtils.debugLog("[IR] Added dependency roots: " + depRoots);
+            // What to compile: the project's files when the walk began at its root (simulate's
+            // projectUri, a project folder, a file in a marked project), else the walked subtree;
+            // plus every cg.deps root's files either way.
+            List<String> urisToProcess;
+            if (CgSourceSet.realPath(projectRoot).equals(CgSourceSet.realPath(searchPath.toString()))) {
+                // The walk began AT the project root: its files plus the cg.deps roots' are exactly
+                // the source set generate and simulate build (REFACTOR 2.1c).
+                urisToProcess = new ArrayList<>(CgSourceSet.forRoot(projectRoot).uris());
+            } else {
+                urisToProcess = subtreeAndDeps(allCgUris, projectRoot);
             }
 
             ServerUtils.debugLog("[IR] Compiling " + urisToProcess.size() + " .cg files");
@@ -339,6 +345,10 @@ public class IrGenerationHandler {
                 }
             }
 
+            // TRAPS T31: the request/reply checks need every file transformed (a peer task may
+            // live in a file compiled after the one that sends the request).
+            transformationHandler.runPendingRequestReplyChecks();
+
             // Fold in any transform errors collected during IR generation.
             allErrors.addAll(transformationHandler.getTransformErrors());
 
@@ -356,7 +366,7 @@ public class IrGenerationHandler {
                 for (String warn : targetValidation.getWarnings()) {
                     if (!allWarnings.contains(warn)) {
                         allWarnings.add(warn);
-                        System.err.println("[neosyn] warning: " + warn);
+                        Diagnostics.warning(warn);
                     }
                 }
                 for (String err : targetValidation.getErrors()) {
@@ -375,11 +385,17 @@ public class IrGenerationHandler {
 
             result.setWarnings(allWarnings);
             result.setSuccess(allErrors.isEmpty());
+            result.setIrWarnings(transformationHandler.getIrWarnings());
 
             // Surface the collected errors on stderr so the CLI ("Generation
             // completed with N error(s)") is actionable instead of opaque.
+            // Not the transform crash lines: TransformationHandler has already printed (or held, or
+            // deliberately withheld, T261) each of them, and printing them again here showed every
+            // crash twice in simulate (TRAPS T307).
             for (String err : allErrors) {
-                System.err.println("[neosyn] " + err);
+                if (!transformationHandler.getTransformErrors().contains(err)) {
+                    Diagnostics.print(err);
+                }
             }
 
             if (allErrors.isEmpty()) {
@@ -405,17 +421,14 @@ public class IrGenerationHandler {
     }
 
     /**
-     * Transform a single file's module to IR in memory, WITHOUT serializing any
-     * {@code .ir} files to disk. Callers can then read the live IR (e.g. an
-     * Actor's real FSM via {@code instantiator.forEachMapping}). Returns the
-     * transformed {@link Module}, or {@code null} if the URI is not a C⏚ module.
-     *
-     * <p>Used by the FSM View so it renders the same state machine the HDL
-     * backend emits, rather than a source-text approximation.
+     * Transforms {@code fileUri} to IR in memory (no files written), then runs {@code read} on its module
+     * (null when the file is not one) under the SAME hold of the lock: what {@code read} looks up in the
+     * instantiator, the next compile replaces (TRAPS T78). The FSM and Graph views read through it. It
+     * returned the module until REFACTOR 2.4, so its caller read the mappings outside the lock unless it
+     * took the lock itself.
      */
-    public Module transformInMemory(String fileUri) {
-        // TRAPS T78: clears and refills the shared instantiator; see CompilerLock.
-        return CompilerLock.call(() -> transformInMemoryLocked(fileUri));
+    public <T> T readInMemory(String fileUri, java.util.function.Function<Module, T> read) {
+        return CompilerLock.call(() -> read.apply(transformInMemoryLocked(fileUri)));
     }
 
     private Module transformInMemoryLocked(String fileUri) {
@@ -452,6 +465,7 @@ public class IrGenerationHandler {
         instantiator.clearData();
         instantiator.updateDirect(module);
         transformationHandler.transformModule(module);
+        transformationHandler.runPendingRequestReplyChecks();
         return module;
     }
 
@@ -474,13 +488,72 @@ public class IrGenerationHandler {
         if (base == null) {
             return new ArrayList<>();
         }
-        try (Stream<Path> paths = Files.walk(base)) {
-            return paths.filter(Files::isRegularFile)
-                    .filter(p -> p.toString().endsWith(".cg"))
-                    .filter(p -> !p.toString().contains(File.separator + "."))
-                    .map(p -> p.toUri().toString())
-                    .collect(java.util.stream.Collectors.toList());
+        return ServerUtils.walkCgUris(base);
+    }
+
+    /**
+     * A walk that began BELOW the project root (a loose file's folder, a sub-directory): the walked
+     * files inside the root, then every cg.deps root's files -- an `import` of a sibling project's
+     * package then resolves like an intra-project import.
+     */
+    private static List<String> subtreeAndDeps(List<String> walked, String projectRoot) {
+        Path projectPath = Paths.get(projectRoot);
+        List<String> uris = walked.stream()
+            .filter(uri -> {
+                String uriPath = ServerUtils.convertUriToPath(uri);
+                return uriPath != null && Paths.get(uriPath).startsWith(projectPath);
+            })
+            .collect(java.util.stream.Collectors.toList());
+        List<String> sourceRoots = ServerUtils.resolveSourceRoots(projectRoot);
+        if (sourceRoots.size() > 1) {
+            List<String> depRoots = new ArrayList<>(sourceRoots.subList(1, sourceRoots.size()));
+            for (String depUri : ServerUtils.collectCgUris(depRoots)) {
+                if (!uris.contains(depUri)) {
+                    uris.add(depUri);
+                }
+            }
+            ServerUtils.debugLog("[IR] Added dependency roots: " + depRoots);
         }
+        return uris;
+    }
+
+    /** generateIR for each project in turn, each into its own .ir; one result for them all. */
+    private GenerateResult generateEachProject(List<String> roots) {
+        GenerateResult all = new GenerateResult();
+        List<String> files = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        List<String> failed = new ArrayList<>();
+        List<IrWarning> irWarnings = new ArrayList<>();
+        for (String root : roots) {
+            GenerateIRParams one = new GenerateIRParams();
+            one.setProjectUri(root);
+            GenerateResult r = generateIRLocked(one);
+            if (r.getGeneratedFiles() != null) {
+                files.addAll(r.getGeneratedFiles());
+            }
+            if (r.getErrors() != null) {
+                errors.addAll(r.getErrors());
+            }
+            if (r.getWarnings() != null) {
+                warnings.addAll(r.getWarnings());
+            }
+            if (r.getIrWarnings() != null) {
+                irWarnings.addAll(r.getIrWarnings());
+            }
+            if (!r.isSuccess()) {
+                failed.add(Paths.get(root).getFileName() + ": " + r.getMessage());
+            }
+        }
+        all.setGeneratedFiles(files);
+        all.setErrors(errors);
+        all.setWarnings(warnings);
+        all.setIrWarnings(irWarnings);
+        all.setSuccess(failed.isEmpty());
+        all.setMessage(failed.isEmpty()
+                ? "Generated " + files.size() + " IR file(s) in " + roots.size() + " projects"
+                : failed.size() + " of " + roots.size() + " projects failed -- " + String.join("; ", failed));
+        return all;
     }
 
     /**
@@ -536,7 +609,7 @@ public class IrGenerationHandler {
         }
 
         Module module = (Module) root;
-        ServerUtils.debugLog("[IR] Module package: " + module.getPackage());
+        ServerUtils.debugLog("[IR] Module package: " + com.neosyn.cg.CgUtil.packageOf(module));
 
         // Clear and update instantiator
         instantiator.clearData();
@@ -642,7 +715,7 @@ public class IrGenerationHandler {
 
             // Ensure all references are contained
             ensureAllReferencesContained(entity);
-            preserveInstanceEntityTypes(entity);
+            com.neosyn.cg.internal.compiler.passes.InstanceEntityTypes.record(entity);
 
             // Log post-cleanup instruction count
             if (entity instanceof com.neosyn.models.dpn.Actor) {
@@ -724,26 +797,4 @@ public class IrGenerationHandler {
         }
     }
 
-    /**
-     * Store entity type names in instance properties for bytecode generation.
-     */
-    private void preserveInstanceEntityTypes(Entity entity) {
-        if (!(entity instanceof com.neosyn.models.dpn.DPN)) {
-            return;
-        }
-
-        com.neosyn.models.dpn.DPN dpn = (com.neosyn.models.dpn.DPN) entity;
-        for (com.neosyn.models.dpn.Instance instance : dpn.getInstances()) {
-            Entity instanceEntity = instance.getEntity();
-            if (instanceEntity != null) {
-                String entityTypeName = instanceEntity.getName();
-                com.google.gson.JsonObject props = instance.getProperties();
-                if (props == null) {
-                    props = new com.google.gson.JsonObject();
-                }
-                props.addProperty("entityType", entityTypeName);
-                instance.setProperties(props);
-            }
-        }
-    }
 }

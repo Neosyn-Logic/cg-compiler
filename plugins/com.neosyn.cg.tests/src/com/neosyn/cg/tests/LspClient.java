@@ -38,13 +38,20 @@ public final class LspClient {
 	private final Map<Integer, JsonObject> responses = new HashMap<>();
 	private final AtomicInteger nextId = new AtomicInteger();
 	private volatile boolean dead;
+	/** Server notifications (publishDiagnostics, logMessage, ...), in arrival order. */
+	private final java.util.List<JsonObject> notifications = new java.util.ArrayList<>();
 
 	public LspClient(Path jar, Path cwd) throws IOException {
+		this(jar, cwd, null);
+	}
+
+	/** {@code stderr}: where the server's standard error goes (discarded when null). */
+	public LspClient(Path jar, Path cwd, Path stderr) throws IOException {
 		String java = Paths.get(System.getProperty("java.home"), "bin", "java").toString();
 		ProcessBuilder pb = new ProcessBuilder(java, "-jar", jar.toString());
 		pb.environment().put("NEOSYN_CG_DEV", "1");
 		pb.directory(cwd.toFile());
-		pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+		pb.redirectError(stderr == null ? ProcessBuilder.Redirect.DISCARD : ProcessBuilder.Redirect.to(stderr.toFile()));
 		process = pb.start();
 		out = process.getOutputStream();
 		Thread reader = new Thread(this::readLoop, "lsp-reader");
@@ -75,6 +82,10 @@ public final class LspClient {
 					reply.add("result", "workspace/configuration".equals(msg.get("method").getAsString())
 							? new JsonArray() : JsonNull.INSTANCE);
 					send(reply);
+				} else if (msg.has("method")) {
+					synchronized (notifications) {
+						notifications.add(msg);
+					}
 				} else if (msg.has("id") && !msg.has("method")) {
 					synchronized (responses) {
 						responses.put(msg.get("id").getAsInt(), msg);
@@ -150,6 +161,13 @@ public final class LspClient {
 			msg.add("params", params);
 		}
 		send(msg);
+	}
+
+	/** A copy of the server notifications received so far. */
+	public java.util.List<JsonObject> notifications() {
+		synchronized (notifications) {
+			return new java.util.ArrayList<>(notifications);
+		}
 	}
 
 	public void close() {

@@ -81,10 +81,7 @@
             Test categories:
             - CgIRGenerationTest: IR generation (no external tools needed)
             - VerilatorPassTests: Verilog simulation with Verilator (open-source)
-            - YosysSynthesisTests: Synthesis with Yosys (open-source, placeholder)
-            - CocotbPassTests: Python testbenches with cocotb (placeholder)
-            - VerilogPassTests: Verilog with ModelSim (requires license)
-            - VhdlPassTests: VHDL with ModelSim (requires license)
+            - YosysSynthesisTests: Synthesis with Yosys (open-source)
           -->
           <includes>
             <!-- Always run: no external tools needed -->
@@ -102,10 +99,13 @@
             <include>**/VerilogTempNamesTest.java</include>
             <include>**/GeneratedNoiseTest.java</include>
             <include>**/ArrayWritePortTest.java</include>
+            <include>**/DeadActionTest.java</include>
             <include>**/HeldProducerHandshakeTest.java</include>
             <include>**/ConstantLoopUnrollTest.java</include>
             <include>**/LoopControlValidationTest.java</include>
             <include>**/BuiltinPortTypeResolverTest.java</include>
+            <!-- REFACTOR 1.2c: renamed .java.disabled in Jan 2026 with no reason given; 28 tests of the same resolver -->
+            <include>**/BuiltinEntityDetectionTest.java</include>
             <include>**/FastSimSupportTest.java</include>
             <include>**/SimTargetSelectorTest.java</include>
             <include>**/ProjectRootResolutionTest.java</include>
@@ -116,7 +116,18 @@
             <include>**/FramedStreamValidationTest.java</include>
             <include>**/RefusedConstructsTest.java</include>
             <include>**/DeprecatedInterfaceWarningTest.java</include>
-            <!-- T172: present for months, never run until 2026-10-19 (all pass; XFailTests stays out, see T173/T174) -->
+            <include>**/PortHdlKeywordWarningTest.java</include>
+            <include>**/PackagePathWarningTest.java</include>
+
+            <include>**/HdlDependenciesTest.java</include>
+
+            <include>**/ClockConstraintsTest.java</include>
+            <include>**/SizeofConstantValidationTest.java</include>
+
+            <include>**/NetworkEnumLiteralScopeTest.java</include>
+            <include>**/FenceNoEffectWarningTest.java</include>
+            <include>**/UnconnectedInputValidationTest.java</include>
+            <!-- T172: present for months, never run until 2026-10-19 (all pass); XFailTests joined once T174 was fixed (`0215849`) -->
             <include>**/CgGoToDefinitionTests.java</include>
             <include>**/CgHoverServiceTests.java</include>
             <include>**/CombinationalInputPatternTest.java</include>
@@ -128,17 +139,33 @@
             <include>**/VhdlAssertMessageTest.java</include>
             <include>**/FramedPortIrTest.java</include>
             <include>**/CombinationalForwardCheckTest.java</include>
+            <include>**/PushInputMissedCheckTest.java</include>
+            <include>**/PushWriteOnceFixTest.java</include>
             <include>**/SumWrapsWarningTest.java</include>
             <include>**/FirstErrorPerLineTests.java</include>
             <include>**/WideMultiplyLintTest.java</include>
             <include>**/StructSentinelValidationTest.java</include>
             <include>**/EnumSentinelValidationTest.java</include>
+            <include>**/EnumLiteralAmbiguousTest.java</include>
+            <include>**/PortConnectedTwiceValidationTest.java</include>
+            <include>**/PortDirectionValidationTest.java</include>
+            <include>**/StructWholeValueBlockingTest.java</include>
+            <include>**/DuplicatePropertiesBlockingTest.java</include>
+            <include>**/ResetAndClockNameBlockingTest.java</include>
+            <include>**/ClockAssociationBlockingTest.java</include>
+            <include>**/ClockDomainCombinationalTest.java</include>
+            <include>**/MulSextTernaryTests.java</include>
+            <include>**/FormalAssertTests.java</include>
+            <include>**/ConstantArrayIndexRangeTest.java</include>
+            <include>**/IdleConstantBlockingTest.java</include>
+            <include>**/ConstAndArityBlockingTest.java</include>
             <include>**/GenericArgValidationTest.java</include>
             <include>**/NetworkConstParamTest.java</include>
             <include>**/PortWidthMismatchValidationTest.java</include>
             <include>**/CyclicImportValidationTest.java</include>
             <include>**/CgFoldingRangeTests.java</include>
             <include>**/CgInlayHintTests.java</include>
+            <include>**/CgCompletionTests.java</include>
             <include>**/CgCodeActionTests.java</include>
             <include>**/CgSemanticTokenTests.java</include>
             <include>**/CgSyntaxErrorTest.java</include>
@@ -174,10 +201,35 @@
             <include>**/VhdlLexicalTests.java</include>
             <include>**/CombOutputHardwareTests.java</include>
             <include>**/SchedulerSensitivityTests.java</include>
+            <!-- TRAPS T209: a narrowed signed compare stays signed in Verilog (skipped without the jar or iverilog) -->
+            <include>**/SignedTruncCompareTests.java</include>
+            <include>**/InlinedConstantWidthTests.java</include>
+            <include>**/RootStreamOutputTests.java</include>
+            <include>**/EarlyReturnTests.java</include>
+            <include>**/CastInitialValueTests.java</include>
+            <include>**/SignedArrayElementTests.java</include>
+            <include>**/UnaryBreakTests.java</include>
+            <include>**/StaleLocalTests.java</include>
+            <include>**/LostWriteTests.java</include>
+            <include>**/CastWrapTests.java</include>
+            <include>**/AndFalseTests.java</include>
+            <include>**/IndexPastEndTests.java</include>
+            <include>**/StreamReadyLoopTests.java</include>
+            <include>**/SmallFifoTests.java</include>
+            <include>**/BundleEnumLiteralTests.java</include>
+            <include>**/VectorOutputRatesTests.java</include>
+            <include>**/TerminateFormTests.java</include>
+            <include>**/BuiltinNetworkValidationTests.java</include>
             <include>**/AsyncFifoBuildTests.java</include>
             <include>**/StructPortValidationTests.java</include>
             <include>**/UnreadStreamInputTests.java</include>
             <include>**/RequestReplyDeadlockTests.java</include>
+            <include>**/TypeErrorsBlockTests.java</include>
+            <include>**/OptionalPackageTests.java</include>
+            <include>**/SwitchRefusalTests.java</include>
+            <include>**/NamedWiringRefusalTests.java</include>
+            <include>**/StructPortPositionalWiringTests.java</include>
+            <include>**/T259BlockingTests.java</include>
             <include>**/HeldBuiltinStreamTests.java</include>
             <include>**/ConditionalCycleBreakWriteTests.java</include>
             <include>**/ConditionalBreakThenIfTests.java</include>
@@ -185,6 +237,8 @@
             <include>**/FramedVhdlTests.java</include>
             <include>**/FramedSimulatorTests.java</include>
             <include>**/FramedTestVectorsTests.java</include>
+            <!-- TRAPS T13/T324: a relative generate output folder is under the current directory, not the project (skipped without the jar) -->
+            <include>**/GenerateOutputPathTests.java</include>
             <!-- Target vendor parameter (S181): reset release synchronizer in design roots only -->
             <include>**/TargetVendorResetSynchronizerTests.java</include>
             <!-- TRAPS T66: combinational temporaries get defaults, no inferred latch -->
@@ -193,16 +247,16 @@
             <include>**/LspConcurrentCompileTests.java</include>
             <!-- REFACTOR 4a.2: textDocument/rename through the jar (its binding comes from a "ui" Xtext fragment) -->
             <include>**/LspRenameTests.java</include>
+            <!-- completion after a dot = the receiver's members, through the jar -->
+            <include>**/LspCompletionTests.java</include>
+            <!-- TRAPS T326: a network edited into a task must not throw while re-indexing -->
+            <include>**/LspEntityKindChangeTests.java</include>
             <!-- TRAPS T186: a terminate: test runs until its terminate holder, not its first monitor -->
             <include>**/TerminateHolderTests.java</include>
             <include>**/SimulateSafetyTest.java</include>
             <!-- Slow tests: skipped when -Dneosyn.skipSlowTests=true -->
             <include>**/VerilatorPassTests.java</include>
             <include>**/YosysSynthesisTests.java</include>
-            <include>**/CocotbPassTests.java</include>
-            <!-- ModelSim (proprietary) - uncomment if ModelSim is installed -->
-            <!-- <include>**/VerilogPassTests.java</include> -->
-            <!-- <include>**/VhdlPassTests.java</include> -->
           </includes>
           <!-- Explicitly include bundles needed for test runtime -->
           <dependencies>

@@ -350,13 +350,22 @@ public class GoldenFileTests extends AbstractCxTest {
 	 * @param entityName  Fully qualified name of the entity to test
 	 */
 	private void testVerilogGeneration(String sourceFile, String entityName) throws Exception {
+		testHdlGeneration(sourceFile, entityName, verilogGenerator, "verilog");
+	}
+
+	/**
+	 * Generates {@code entityName} with {@code generator} and compares it with
+	 * {@code tests/golden/<target>/<Name>.<ext>}.
+	 */
+	private void testHdlGeneration(String sourceFile, String entityName, ICodeGenerator generator, String target)
+			throws Exception {
 		// Compile and generate IR first
 		Module module = getModule("golden/" + sourceFile + ".cg");
 		assertOk(module);
 
-		IGenerator generator = getInjector().getInstance(IGenerator.class);
+		IGenerator irGenerator = getInjector().getInstance(IGenerator.class);
 		Resource resource = module.eResource();
-		generator.doGenerate(resource, access);
+		irGenerator.doGenerate(resource, access);
 
 		// Find the entity
 		Entity entity = null;
@@ -377,31 +386,25 @@ public class GoldenFileTests extends AbstractCxTest {
 			return;
 		}
 
-		// Generate Verilog
-		verilogGenerator.setOutputFolder(outputPath);
+		generator.setOutputFolder(outputPath);
 		for (Entity anEntity : DpnFactory.eINSTANCE.collectEntities(entity)) {
-			verilogGenerator.transform(anEntity);
-			verilogGenerator.print(anEntity);
+			generator.transform(anEntity);
+			generator.print(anEntity);
 		}
 
-		// Read generated Verilog
-		String verilogPath = Paths.get(outputPath, "verilog-gen",
-				entityName.replace('.', '/').replace("/", java.io.File.separator) + ".v").toString();
-		Path verilogFile = Paths.get(verilogPath);
-
-		if (!Files.exists(verilogFile)) {
+		String ext = "." + generator.getFileExtension();
+		Path hdlFile = Paths.get(outputPath, target + "-gen",
+				entityName.replace('.', '/').replace("/", java.io.File.separator) + ext);
+		if (!Files.exists(hdlFile)) {
 			// Try simpler path
-			verilogFile = Paths.get(outputPath, "verilog-gen", getSimpleName(entityName) + ".v");
+			hdlFile = Paths.get(outputPath, target + "-gen", getSimpleName(entityName) + ext);
 		}
+		// It compared "" when the file was missing: a golden of "" would pass with a dead printer.
+		assertTrue(target + " for " + entityName + " was not generated at " + hdlFile, Files.exists(hdlFile));
+		String generatedContent = new String(Files.readAllBytes(hdlFile), StandardCharsets.UTF_8);
 
-		String generatedContent = "";
-		if (Files.exists(verilogFile)) {
-			generatedContent = new String(Files.readAllBytes(verilogFile), StandardCharsets.UTF_8);
-		}
-
-		// Compare with golden file
-		String goldenPath = GOLDEN_BASE + "/verilog/" + getSimpleName(entityName) + ".v";
-		compareOrUpdate(goldenPath, generatedContent, "Verilog for " + entityName);
+		String goldenPath = GOLDEN_BASE + "/" + target + "/" + getSimpleName(entityName) + ext;
+		compareOrUpdate(goldenPath, generatedContent, target + " for " + entityName);
 	}
 
 	/**

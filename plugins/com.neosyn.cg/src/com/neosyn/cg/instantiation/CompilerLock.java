@@ -23,6 +23,11 @@ import java.util.function.Supplier;
  * progress: TRAPS T78, AES failing IR generation in the IDE with "Port not found" while the CLI stayed
  * clean, reproduced 8/8 by requesting {@code neosyn/getFsm} during {@code neosyn/generateIR}.
  *
+ * <p>Taken in ONE layer: the server's handlers ({@code IrGenerationHandler}, {@code HdlGenerationHandler},
+ * {@code SimulationHandler}) take it in their public entries, and their callers -- the language server's
+ * requests, the CLI -- never do (REFACTOR 2.4). A caller that needs the instantiator's mappings after a
+ * compile reads them inside the handler's hold ({@code IrGenerationHandler.readInMemory}), not after it.
+ *
  * <p>Reentrant, so a locked operation may call another (simulate -> generateIR -> generateIRForFile).
  * Hold it only around compiler work, never around a running simulation.
  */

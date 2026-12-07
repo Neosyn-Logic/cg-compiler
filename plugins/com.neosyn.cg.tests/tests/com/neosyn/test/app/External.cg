@@ -6,7 +6,7 @@ network TestExternal {
 		clocks: ["clock_in", "clock_out"],
 		test: {
 			din:  [   53, null, null, 727, null, null,  7, null, null, null, null, null, 433, null, null, 2963, null, null,  661, null, null, null, null ],
-			dout: [ null,   0,   53,   53, 53,  727,  727,  727,    7,    7,   7,    7,    7,    7,  433,  433,  433, 2963, 2963, 2963,  661,  661,  661 ]
+			dout: [ null,   0,    0,   53,   53, 53,  727,  727,  727,    7,    7,   7,    7,    7,    7,  433,  433,  433, 2963, 2963, 2963,  661,  661 ]
 		}
 	}
 

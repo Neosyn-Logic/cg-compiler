@@ -29,6 +29,7 @@ import org.junit.Test;
 /**
  * M3 (model friendliness, 2026-09-30): a line the parser derailed reports only its first parse error.
  * `in stream u8 in;` gave the right message ("`in` is a reserved word") plus two cascade errors
+ * (since Redesign #7 `in` is a legal port name, so the test uses `push`, still reserved)
  * on the same line -- "extraneous input ')'" and "read cannot be resolved" -- and a model treats
  * all three as real. Uses `generate-ir`, the command the agent kit's cg_check runs.
  *
@@ -46,10 +47,10 @@ public class FirstErrorPerLineTests {
 			writeProject(projectDir, "first-error");
 			Path cg = pkgDir.resolve("T.cg");
 			writeUtf8(cg, "package p;\n"
-					+ "task T { in stream u8 in; out stream u8 y; void loop() { y.write(in.read()); } }\n");
+					+ "task T { in stream u8 push; out stream u8 y; void loop() { y.write(push.read()); } }\n");
 			String out = run(List.of("java", "-jar", lspJar.toString(), "generate-ir", cg.toString()), projectDir);
 			long onLine2 = out.lines().filter(l -> l.contains("T.cg:2:")).count();
-			assertTrue("the real error must be reported\n" + out, out.contains("`in` is a reserved word"));
+			assertTrue("the real error must be reported\n" + out, out.contains("`push` is a reserved word"));
 			assertEquals("M3: one error for the derailed line, not its cascade\n" + out, 1, onLine2);
 		} finally {
 			deleteRecursive(projectDir);

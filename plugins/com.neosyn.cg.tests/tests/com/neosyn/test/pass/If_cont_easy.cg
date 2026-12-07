@@ -59,7 +59,7 @@ task ComputationalIf {
 
 task ConditionedDualPortsWrite {
 	properties {
-		num_states: 0, num_transitions: 2,
+		num_states: 0, num_transitions: 1 /* T45 step 2b: bare ports no longer split the cycle */,
 		test: {
 			in1: [ true, false, true, false, false ],
 			result1: [ true,  true, true,  true, true ],
@@ -82,7 +82,7 @@ task ConditionedDualPortsWrite {
 
 task ConditionedWrite {
 	properties {
-		num_states: 0, num_transitions: 2,
+		num_states: 0, num_transitions: 1 /* T45 step 2b: bare ports no longer split the cycle */,
 		test: {in1: [ true, false, true, false, false ], result1: [ false, true, false, true, true ] }
 	}
 
@@ -147,7 +147,7 @@ task IfBasic {
 
 task IfBitSelect {
 	properties {
-		num_states: 0, num_transitions: 2,
+		num_states: 0, num_transitions: 1 /* T45 step 2b option B: push writes no longer split the cycle */,
 		test: {
 			a: [ false, null, true, null ],
 			b: [  true, null, true, null ],
@@ -222,7 +222,7 @@ task IfElseIf {
 
 task IfElseIf2 {
 	properties {
-		num_states: 2, num_transitions: 3,
+		num_states: 2, num_transitions: 2 /* T45 step 2b option B: push writes no longer split the cycle */,
 		test: {
 			data:  [    6, 5,    5, 4,    4,    4, 3,    3,    3,    3, 2 ],
 			value: [ null, 6, null, 5, null, null, 4, null, null, null, 3 ],

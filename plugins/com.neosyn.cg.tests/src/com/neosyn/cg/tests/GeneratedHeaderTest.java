@@ -65,6 +65,17 @@ public class GeneratedHeaderTest extends AbstractVerilogCodegenTest {
 		assertNoMachineFacts("ExternalReady_src.v", v);
 	}
 
+	@Test
+	public void commentMarkersInTheSourceCommentDoNotEndTheVerilogHeader() throws Exception {
+		// TRAPS T262: the copied `//` comment says "/* old */"; verbatim, its "*/" closed the header comment
+		generateNetworks("com/neosyn/test/codegen/HeaderCommentMarkers.cg", "com.neosyn.test.codegen.HeaderCommentMarkers");
+		String v = read("verilog-gen/com/neosyn/test/codegen/HeaderCommentMarkers.v");
+		assertTrue("the comment text is kept, its markers broken:\n" + head(v), v.contains("see the / * old * / version"));
+		String header = v.substring(0, v.indexOf("module "));
+		assertFalse("no comment marker survives inside a header comment:\n" + head(v),
+				header.contains("/* old") || header.contains("old */"));
+	}
+
 	private static void assertNoMachineFacts(String what, String text) {
 		assertFalse(what + " must not name a project derived from a path:\n" + head(text), text.contains("Project    :"));
 		if (LOGIN != null && !LOGIN.isEmpty() && !"Jane Example".equals(LOGIN)) {

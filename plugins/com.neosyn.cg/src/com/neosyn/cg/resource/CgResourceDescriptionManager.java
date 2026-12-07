@@ -59,11 +59,15 @@ public class CgResourceDescriptionManager extends DefaultResourceDescriptionMana
 			// check instantiator to see if necessary to revalidate specialized sub-entities
 			for (IEObjectDescription objDesc : resDesc.getExportedObjectsByType(Literals.NETWORK)) {
 				CgEntity entity = instantiator.getEntity(objDesc.getEObjectURI());
-				if (entity != null) {
-					Network network = (Network) entity;
-					if (isAffected(network, candidate)) {
+				if (entity instanceof Network) {
+					if (isAffected((Network) entity, candidate)) {
 						return true;
 					}
+				} else if (entity != null) {
+					// TRAPS T326: indexed as a network, but the file now says `task` (or another entity):
+					// its kind changed, so whatever uses it must be revalidated. The unchecked cast here
+					// threw ClassCastException inside Xtext's Indexer and aborted the incremental build.
+					return true;
 				}
 			}
 		}

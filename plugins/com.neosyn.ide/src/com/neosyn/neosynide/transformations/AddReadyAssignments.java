@@ -28,10 +28,12 @@ import com.neosyn.models.dpn.Transition;
 import com.neosyn.models.graph.Edge;
 import com.neosyn.models.ir.BlockBasic;
 import com.neosyn.models.ir.Def;
+import com.neosyn.models.ir.ExprTernary;
 import com.neosyn.models.ir.Expression;
 import com.neosyn.models.ir.InstStore;
 import com.neosyn.models.ir.IrFactory;
 import com.neosyn.models.ir.Var;
+import com.neosyn.models.util.EcoreHelper;
 import com.neosyn.models.util.Void;
 
 /**
@@ -116,16 +118,28 @@ public class AddReadyAssignments extends Transformation {
 	 * another output waited, and the relay read one value three times (TRAPS T115). No ready
 	 * output, or none written by this action: nothing to wait for.
 	 */
+	private static boolean bodyWrites(Action action, Port out) {
+		for (com.neosyn.models.ir.Def def : com.neosyn.models.util.EcoreHelper.getObjects(action.getBody(),
+				com.neosyn.models.ir.Def.class)) {
+			if (def.getVariable() == out) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private Expression directHeldInputReady(Action action) {
 		List<Port> readyOuts = new java.util.ArrayList<>();
 		dpn.getReadyPorts(currentActor.getOutputs()).forEach(readyOuts::add);
-		if (readyOuts.size() == 1 && StreamLinkMarker.isMarked(currentActor,
-				StreamLinkMarker.PROP_DIRECT_HELD_OUTPUTS, readyOuts.get(0).getName())) {
-			return directHeldOutputSlotFree();
-		}
+		// TRAPS T281 (option C): a held producer now waits per action too (the printers' guard
+		// counts the held output when the action's pattern OR body writes it), so its relay ready
+		// is that same per-action slot: an action that writes no held output takes its input now.
+		boolean held = readyOuts.size() == 1 && StreamLinkMarker.isMarked(currentActor,
+				StreamLinkMarker.PROP_DIRECT_HELD_OUTPUTS, readyOuts.get(0).getName());
 		Expression cond = null;
+		boolean waits = held && StreamLinkMarker.writesSyncOutput(action);
 		for (Port out : readyOuts) {
-			if (!action.getOutputPattern().getPorts().contains(out)) {
+			if (!action.getOutputPattern().getPorts().contains(out) && !waits) {
 				continue;
 			}
 			Var outReady = out.getAdditionalInputs().get(0);
@@ -150,11 +164,65 @@ public class AddReadyAssignments extends Transformation {
 				continue;
 			}
 			Action action = ((Transition) outgoing).getAction();
-			if (action != null && action.getInputPattern().getPorts().contains(port)) {
-				return true;
+			if (action != null && (action.getInputPattern().getPorts().contains(port)
+					|| guardedReady(action, port) != null)) {
+				return true; // a read kept inside its if reads the port too (T45 step 3.2)
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The {@code ready = armCond ? 1 : !valid} GuardedStreamReady stored in {@code action}'s
+	 * combinational procedure for a stream read it kept inside its if, or null.
+	 */
+	private static ExprTernary guardedReady(Action action, Port port) {
+		if (action.getCombinational() == null || action.getInputPattern().getPorts().contains(port)) {
+			return null;
+		}
+		Var ready = port.getAdditionalOutputs().get(0);
+		for (InstStore store : EcoreHelper.getObjects(action.getCombinational(), InstStore.class)) {
+			if (store.getTarget().getVariable() == ready && store.getValue() instanceof ExprTernary) {
+				return (ExprTernary) store.getValue();
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * TRAPS T45 option C step 3.2: the ready of a stream read kept inside its if, in a task WITH a
+	 * stream output. GuardedStreamReady stored {@code armCond ? 1 : !valid}; with a stall that is not
+	 * yet what the split form did. In the arm: what the split read action stored, gated as the
+	 * merged action is -- the action fires only when the slots of the outputs IT writes are free
+	 * (the printers' per-action guard; the whole scheduler on a held producer), and it writes the
+	 * other arms' outputs too, so ready waits for those slots, or the producer would count a value
+	 * taken on a cycle the arm did not run. Out of the arm: the default action's back-pressure
+	 * {@code !stall && !valid}. Without a stall (step 3.1) the store stays as it is.
+	 */
+	private void completeGuardedReady(Action action, State target) {
+		if (stall == null || isEmpty(dpn.getReadyPorts(currentActor.getOutputs()))) {
+			return;
+		}
+		for (Port port : GuardedStreamReady.guardedPorts(currentActor)) {
+			ExprTernary ternary = guardedReady(action, port);
+			if (ternary == null) {
+				continue;
+			}
+			if (!(ternary.getE1() instanceof com.neosyn.models.ir.ExprBool)) {
+				throw new IllegalStateException("internal error (TRAPS T45 step 3.2): the ready of " + port.getName()
+						+ " in " + action.getName() + " is no longer the one GuardedStreamReady stored");
+			}
+			Expression inArm = directHeldInputReady(action);
+			if (!isDirectHeldInput(port)) {
+				inArm = ir.and(inArm, ir.not(stall));
+				// the registered-producer drain (see addCombinationalAssignments(FSM, ..))
+				if (target != null && !stateReadsPort(target, port)) {
+					inArm = ir.and(inArm, ir.not(port.getAdditionalInputs().get(0)));
+				}
+			}
+			ternary.setE1(inArm);
+			ternary.setE2(ir.and(ir.not(stall), ternary.getE2()));
+		}
 	}
 
 	private void addCombinationalAssignments(FSM fsm, List<Action> actions) {
@@ -194,7 +262,9 @@ public class AddReadyAssignments extends Transformation {
 							continue;
 						}
 
-						Expression readyValue = stall != null ? ir.not(stall) : ir.createExprBool(true);
+						// TRAPS T276: the action fires only when the slots of the stream outputs it writes
+						// are free, so ready waits for them too, not only for !stall.
+						Expression readyValue = stall != null ? ir.and(directHeldInputReady(action), ir.not(stall)) : ir.createExprBool(true);
 						// Registered-producer drain: if this read transitions AWAY from
 						// reading `port` (the target state does not read it again), the
 						// consumer takes a SINGLE element, so it must pulse ready —
@@ -219,6 +289,7 @@ public class AddReadyAssignments extends Transformation {
 						block.add(ir.createInstStore(ready, readyValue));
 					}
 				}
+				completeGuardedReady(action, transition.getTarget());
 			}
 
 			Action defaultAction = createDefaultAction("defaultAction_" + state.getName(), ports);
@@ -261,9 +332,10 @@ public class AddReadyAssignments extends Transformation {
 				Expression relayReady = isDirectHeldInput(port) ? directHeldInputReady(action) : null;
 				// When stall is null (no stream outputs), always assert ready
 				Expression readyValue = relayReady != null ? relayReady
-						: (stall != null ? ir.not(stall) : ir.createExprBool(true));
+						: (stall != null ? ir.and(directHeldInputReady(action), ir.not(stall)) : ir.createExprBool(true)); // T276
 				block.add(ir.createInstStore(ready, readyValue));
 			}
+			completeGuardedReady(action, null);
 		}
 
 		actions.add(createDefaultAction("defaultAction", ports));

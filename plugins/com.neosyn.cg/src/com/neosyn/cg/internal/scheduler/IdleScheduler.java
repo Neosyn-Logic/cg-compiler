@@ -54,7 +54,7 @@ public class IdleScheduler {
 	 * @return DONE
 	 */
 	protected Void associate(EObject eObject) {
-		for (Transition transition : schedule.getTransitions()) {
+		for (Transition transition : schedule.openTransitions()) {
 			transition.getBody().add(eObject);
 		}
 		return DONE;
@@ -77,9 +77,22 @@ public class IdleScheduler {
 		// add mapping
 		schedule.instantiator.putMapping(schedule.actor, cntIdle, irCntIdle);
 
-		// add assign to cntIdle
-		Transition transition = schedule.getTransition();
-		transition.getBody().add(assign(cntIdle, expr(numCycles)));
+		// add assign to cntIdle, on every transition still open (TRAPS T299). After a multi-cycle
+		// `if` the node's own transition is the pre-`if` one CycleScheduler REMOVED from the FSM, and
+		// the open paths are its children: the assign on the node's own transition was lost, the
+		// counter started at 0 and `idle(n)` lasted no time at all, on every pass.
+		EObject init = assign(cntIdle, expr(numCycles));
+		boolean placed = false;
+		for (Transition open : schedule.getTransitions()) {
+			if (open.getSource() != null && open.getTarget() == null) {
+				open.getBody().add(init);
+				placed = true;
+			}
+		}
+		if (!placed) {
+			schedule.getTransition().getBody().add(init);
+		}
+		Transition transition;
 
 		// start new cycle for loop's body
 		schedule.startNewCycle();
@@ -111,9 +124,13 @@ public class IdleScheduler {
 	public void scheduleIdle(StatementIdle idle) {
 		int numCycles = schedule.instantiator.evaluateInt(schedule.actor, idle.getNumCycles());
 
-		// check whether we can start idling in this transition or we need a fence first
+		// check whether we can start idling in this transition or we need a fence first. TRAPS T303: on
+		// the OPEN transitions only (as T302). After an `if` with a `break`, the set still holds the
+		// pre-`if` transition the fence closed; its body is not empty, so `while (true) { x++;
+		// q.write(x); if (s) { break; } idle(2); }` fenced again before idling: 4 clocks a pass, 3
+		// without the `if`. associate() likewise appends the idle to open transitions only.
 		boolean isFenceNeeded = false;
-		for (Transition transition : schedule.getTransitions()) {
+		for (Transition transition : schedule.openTransitions()) {
 			if (!Schedule.isEmpty(transition.getBody())) {
 				isFenceNeeded = true;
 				break;

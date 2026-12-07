@@ -44,6 +44,17 @@ public class Path {
 	}
 
 	/**
+	 * Appends a branch at the END of this path: the branches are taken in the order they are
+	 * appended (unlike {@link #add(Node)}, which prepends).
+	 *
+	 * @param branch
+	 *            the branch taken by the next non-simple 'if' on this path
+	 */
+	void append(Branch branch) {
+		conds.addLast(branch);
+	}
+
+	/**
 	 * Returns the next statement cond of this path.
 	 * 
 	 * @return a StatementCond

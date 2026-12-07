@@ -28,8 +28,8 @@ import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.Module;
 import com.neosyn.cg.cg.Task;
 import com.neosyn.cg.cg.Variable;
-import com.neosyn.cg.generator.CombinationalVisitor;
-import com.neosyn.cg.generator.FsmBeautifier;
+import com.neosyn.cg.internal.compiler.passes.CombinationalVisitor;
+import com.neosyn.cg.internal.compiler.passes.FsmBeautifier;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.compiler.ActorTransformer;
 import com.neosyn.cg.internal.scheduler.CycleScheduler;
@@ -346,8 +346,10 @@ public class FsmGenerationTest {
 			"}\n"
 		);
 		assertValidActionNames(actor);
-		assertTrue("available() check should create >= 2 actions",
-			actor.getActions().size() >= 2);
+		// T45 option C: the read is guarded by its own available() -- one action, not waiting on data
+		assertEquals("available() check is one action", 1, actor.getActions().size());
+		assertTrue("a read under its own available() is not in the guard",
+			actor.getActions().get(0).getInputPattern().getPorts().isEmpty());
 	}
 
 	/**
@@ -674,8 +676,11 @@ public class FsmGenerationTest {
 			"}\n"
 		);
 		assertValidActionNames(actor);
-		assertTrue("Else-if with available() should create >= 2 actions",
-			actor.getActions().size() >= 2);
+		// T45 option C: each arm reads only the port its own available() tests (the else-if's
+		// condition is `b.available()`), so neither waits: one action, waiting on neither port
+		assertEquals("Else-if with available() is one action", 1, actor.getActions().size());
+		assertTrue("reads under their own available() are not in the guard",
+			actor.getActions().get(0).getInputPattern().getPorts().isEmpty());
 	}
 
 	/**
@@ -782,27 +787,33 @@ public class FsmGenerationTest {
 		assertFalse("test setup: 'tick' should have a validity signal",
 			portValids.isEmpty());
 
-		// Find the loop state: it has a self-looping body transition; the other
-		// outgoing transition is the loop exit.
+		// Find the loop state: it has a self-looping body transition (the one that reads `tick`)
+		// and an exit transition (one that does not). Since TRAPS T77 the exit edge carries the
+		// next pass's `j = 0` and loops on the header too, so tell them apart by the read, not by
+		// where they go.
 		Transition body = null, exit = null;
 		for (State s : actor.getFsm().getStates()) {
-			Transition selfLoop = null, other = null;
+			Transition reader = null, other = null;
 			for (Edge e : s.getOutgoing()) {
 				Transition t = (Transition) e;
-				if (t.getSource() == t.getTarget()) {
-					selfLoop = t;
-				} else {
+				boolean readsTick = false;
+				for (Port port : t.getAction().getInputPattern().getPorts()) {
+					readsTick |= "tick".equals(port.getName());
+				}
+				if (readsTick && t.getSource() == t.getTarget()) {
+					reader = t;
+				} else if (!readsTick) {
 					other = t;
 				}
 			}
-			if (selfLoop != null && other != null) {
-				body = selfLoop;
+			if (reader != null && other != null) {
+				body = reader;
 				exit = other;
 				break;
 			}
 		}
 		assertNotNull("expected a self-looping loop-body transition", body);
-		assertNotNull("expected a diverging loop-exit transition", exit);
+		assertNotNull("expected a loop-exit transition that does not read tick", exit);
 
 		// The body must gate on the port validity; the exit must NOT.
 		assertTrue("loop-body scheduler should gate on the port-validity signal",
@@ -849,5 +860,114 @@ public class FsmGenerationTest {
 
 		assertEquals("inputPattern should have 2 ports",
 			2, action.getInputPattern().getPorts().size());
+	}
+
+	// =========================================================================
+	// TRAPS T77: a loop's init-only entry cycle is folded onto the incoming edges
+	// =========================================================================
+
+	/** Transitions that target the FSM's initial state (the loop()-restart edges). */
+	private static int edgesIntoInitial(FSM fsm) {
+		int n = 0;
+		for (Transition t : fsm.getTransitions()) {
+			if (t.getTarget() == fsm.getInitialState()) {
+				n++;
+			}
+		}
+		return n;
+	}
+
+	/**
+	 * `loop() { for (i = 0; ...) }`: the exit edge used to go back to the init state (one clock a
+	 * pass for `i = 0`). Now it carries the init and loops on the header; only the entry out of
+	 * reset still runs the init state.
+	 */
+	@Test
+	public void testLoopInitFoldedOntoReentryEdge() throws Exception {
+		Actor actor = parseAndTransform(
+			"package test;\n" +
+			"task T77For {\n" +
+			"    out push u8 o;\n" +
+			"    u8 i;\n" +
+			"    void loop() {\n" +
+			"        for (i = 0; i < 4; i++) {\n" +
+			"            o.write(i);\n" +
+			"        }\n" +
+			"    }\n" +
+			"}\n"
+		);
+		FSM fsm = actor.getFsm();
+		assertNotNull(fsm);
+		assertEquals("states (reset entry + header)", 2, fsm.getStates().size());
+		assertEquals("no edge goes back to the init state", 0, edgesIntoInitial(fsm));
+	}
+
+	/** `o.write(77); fence; for (...)`: the init moves before the fence; its state disappears. */
+	@Test
+	public void testLoopInitFoldedAfterFence() throws Exception {
+		Actor actor = parseAndTransform(
+			"package test;\n" +
+			"task T77Fence {\n" +
+			"    out push u8 o;\n" +
+			"    u8 i;\n" +
+			"    void loop() {\n" +
+			"        o.write(77);\n" +
+			"        fence;\n" +
+			"        for (i = 0; i < 4; i++) {\n" +
+			"            o.write(i);\n" +
+			"        }\n" +
+			"    }\n" +
+			"}\n"
+		);
+		assertEquals("states (was 3 with the init-only state)", 2, actor.getFsm().getStates().size());
+	}
+
+	/** The entry cycle also writes a port: not an init-only cycle, left as it was. */
+	@Test
+	public void testLoopEntryWithWriteNotFolded() throws Exception {
+		Actor actor = parseAndTransform(
+			"package test;\n" +
+			"task T77Write {\n" +
+			"    out push u8 o;\n" +
+			"    u8 i;\n" +
+			"    u8 x;\n" +
+			"    void loop() {\n" +
+			"        x++;\n" +
+			"        o.write(x);\n" +
+			"        for (i = 0; i < 4; i++) {\n" +
+			"            o.write(i);\n" +
+			"        }\n" +
+			"    }\n" +
+			"}\n"
+		);
+		FSM fsm = actor.getFsm();
+		assertEquals(2, fsm.getStates().size());
+		assertEquals("the exit edge still restarts loop()", 1, edgesIntoInitial(fsm));
+	}
+
+	/**
+	 * The loop is in a function whose parameter feeds the init: not folded, because the call's
+	 * parameter store cannot be shared by two actions (it was lost on the second one).
+	 */
+	@Test
+	public void testLoopEntryWithCallParameterNotFolded() throws Exception {
+		Actor actor = parseAndTransform(
+			"package test;\n" +
+			"task T77Param {\n" +
+			"    out push u8 o;\n" +
+			"    u8 i;\n" +
+			"    u8 k = 5;\n" +
+			"    void emit(u8 base) {\n" +
+			"        for (i = base; i < (u8) (base + 3); i++) {\n" +
+			"            o.write(i);\n" +
+			"        }\n" +
+			"    }\n" +
+			"    void loop() {\n" +
+			"        emit(k);\n" +
+			"        k = (u8) (k + 7);\n" +
+			"    }\n" +
+			"}\n"
+		);
+		assertEquals("the exit edge still restarts loop()", 1, edgesIntoInitial(actor.getFsm()));
 	}
 }

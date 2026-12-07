@@ -49,13 +49,13 @@ task ConstantIncremented {
 
   in u5 toto; out u5 tata;
 
-  int f(int x) {
-    x++;
-    return x;
-  }
+  // Was `x++` on a function PARAMETER; since T140 (2026-10-29) a parameter may be assigned (a local copy,
+  // correct on every back end), so the increment of a real constant is what stays refused.
+  const u5 K = 3;
 
   void loop() {
-    tata.write((u5) f(toto.read));
+    K++;
+    tata.write(K);
   }
 
 }

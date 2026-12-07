@@ -429,7 +429,7 @@ task WhileLoopIf2 {
 
 task WhileLoopIf3 {
 	properties {
-		num_states: 2, num_transitions: 4,
+		num_states: 2, num_transitions: 3 /* T45 step 2b option B: push writes no longer split the cycle */,
 		test: {
 			start: [ true ],
 			res: [ null, 0, null, null, null, 4, null, null, null, 8, null, null, null, 12 ]

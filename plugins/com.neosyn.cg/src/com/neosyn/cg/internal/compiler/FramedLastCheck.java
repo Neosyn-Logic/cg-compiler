@@ -78,7 +78,7 @@ public final class FramedLastCheck {
 							|| action.getPeekPattern() != null && action.getPeekPattern().contains(port);
 					if (!read) {
 						String name = port.getName();
-						warnings.add(file + ":" + load.getLineNumber() + ": `" + name + ".last` is read in a"
+						warnings.add(file + ":" + line(load, action, actor) + ": `" + name + ".last` is read in a"
 								+ " cycle that does not read `" + name + "` -- `last` belongs to the value read IN"
 								+ " THAT CYCLE (AXI TLAST); here it is whatever is on the wire. Read it with the"
 								+ " value: `u8 v = " + name + ".read(); bool end = " + name + ".last;`");
@@ -87,6 +87,75 @@ public final class FramedLastCheck {
 			}
 		}
 		return new ArrayList<>(warnings);
+	}
+
+	/**
+	 * The source line to report for {@code load}. A load copied into the scheduler from a loop or
+	 * branch CONDITION has line 0 (TRAPS T236: `while (!din.last)` was reported at line 0, which the
+	 * editor shows on line 1): then the nearest container with a line, else the first line of the
+	 * FSM state the action leaves -- the loop or branch whose condition it is (the exit of
+	 * `while (!din.last) { ... }` would otherwise point at the statement AFTER the loop) -- else the
+	 * first line of the action's body.
+	 */
+	private static int line(InstLoad load, Action action, Actor actor) {
+		for (EObject c = load; c != null && c != action; c = c.eContainer()) {
+			int n = lineOf(c);
+			if (n > 0) {
+				return n;
+			}
+		}
+		int first = 0;
+		if (actor.getFsm() != null) {
+			com.neosyn.models.dpn.State from = null;
+			for (com.neosyn.models.dpn.Transition t : actor.getFsm().getTransitions()) {
+				if (t.getAction() == action) {
+					from = t.getSource();
+				}
+			}
+			for (com.neosyn.models.dpn.Transition t : actor.getFsm().getTransitions()) {
+				if (from != null && t.getSource() == from) {
+					for (Integer n : t.getLines()) {
+						if (n != null && n > 0 && (first == 0 || n < first)) {
+							first = n;
+						}
+					}
+				}
+			}
+			if (first > 0) {
+				return first;
+			}
+		}
+		first = firstLine(action);
+		if (first > 0) {
+			return first;
+		}
+		// A single-state task has no FSM, and a loop's EXIT action may hold no statement: the first
+		// line of any action of the task is then the loop it belongs to.
+		for (Action other : actor.getActions()) {
+			int n = firstLine(other);
+			if (n > 0 && (first == 0 || n < first)) {
+				first = n;
+			}
+		}
+		return first;
+	}
+
+	private static int firstLine(Action action) {
+		int first = 0;
+		for (Iterator<EObject> it = action.getBody() == null ? java.util.Collections.<EObject>emptyIterator()
+				: action.getBody().eAllContents(); it.hasNext();) {
+			int n = lineOf(it.next());
+			if (n > 0 && (first == 0 || n < first)) {
+				first = n;
+			}
+		}
+		return first;
+	}
+
+	private static int lineOf(EObject o) {
+		EStructuralFeature f = o.eClass().getEStructuralFeature("lineNumber");
+		Object v = f == null ? null : o.eGet(f);
+		return v instanceof Integer ? (Integer) v : 0;
 	}
 
 	private static boolean in(EObject o, Procedure procedure) {

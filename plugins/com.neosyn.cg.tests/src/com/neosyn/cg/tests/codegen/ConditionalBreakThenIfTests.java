@@ -61,6 +61,18 @@ public class ConditionalBreakThenIfTests {
 		check("T137", "t137", "Test_T137ConsumerPause", "T137 OK");
 	}
 
+	/**
+	 * TRAPS T203: `if (flag) { run++; } else { if (flag) { v.write(run); } run = 100; flag = true; }`
+	 * then `if (x == 5) { v.write(run); flag = false; }`. The second `if` is multi-cycle, so the
+	 * statements before it (the whole outer if/else) went into its scheduler, and the IfDeveloper
+	 * appended the developed outer `if` after them: its condition read `flag` after the else had
+	 * set it, and the then-arm ran every iteration on both back ends.
+	 */
+	@Test
+	public void developedIfBeforeAMultiCycleIf_testsItsConditionFirst() throws Exception {
+		check("T203", "t203", "Test_T203Branch", "T203 OK");
+	}
+
 	private static void check(String trap, String pkg, String top, String done) throws Exception {
 		Path lspJar = requireLspJar();
 		Path fixture = findWorkspaceRoot().resolve("tools/qa/repro/" + trap + "/" + top + ".cg");

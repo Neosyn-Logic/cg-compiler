@@ -9,12 +9,15 @@
 
 package com.neosyn.cg.ide.server;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.eclipse.xtext.ide.server.MultiRootWorkspaceConfigFactory;
 import org.eclipse.xtext.workspace.FileProjectConfig;
+import org.eclipse.xtext.workspace.FileSourceFolder;
 import org.eclipse.xtext.workspace.IProjectConfig;
 import org.eclipse.xtext.workspace.IWorkspaceConfig;
 
@@ -35,6 +38,10 @@ import org.eclipse.xtext.workspace.IWorkspaceConfig;
  * cross-resource visibility per project container, and {@code FileProjectConfig}
  * has no inter-project dependency declaration.</p>
  *
+ * <p>Every source folder, the project's own and each dependency root, is a {@link CgSourceFolder}:
+ * it indexes the files {@link ServerUtils#walkCgUris} gives the CLI for that folder, not every file
+ * below it (Plane #250).</p>
+ *
  * <p>Failure to augment leaves the stock (workspace-folders-only) config intact,
  * so this can never make base indexing worse than stock Xtext.</p>
  */
@@ -46,6 +53,7 @@ public class CgWorkspaceConfigFactory extends MultiRootWorkspaceConfigFactory {
 		try {
 			for (IProjectConfig pc : config.getProjects()) {
 				if (pc instanceof FileProjectConfig) {
+					useCliFileSet((FileProjectConfig) pc);
 					addDepSourceFolders((FileProjectConfig) pc);
 				}
 			}
@@ -53,6 +61,24 @@ public class CgWorkspaceConfigFactory extends MultiRootWorkspaceConfigFactory {
 			System.err.println("[CgLanguageServer] cg.deps editor indexing disabled (" + e + ")");
 		}
 		return config;
+	}
+
+	/**
+	 * Replaces the project's stock source folders with {@link CgSourceFolder}s of the same names, so
+	 * the editor indexes exactly the files the CLI compiles (Plane #250).
+	 */
+	private void useCliFileSet(FileProjectConfig project) {
+		Set<FileSourceFolder> folders = project.getSourceFolders();
+		List<String> names = new ArrayList<>();
+		for (FileSourceFolder f : folders) {
+			if (!(f instanceof CgSourceFolder)) {
+				names.add(f.getName());
+			}
+		}
+		folders.removeIf(f -> !(f instanceof CgSourceFolder));
+		for (String name : names) {
+			folders.add(new CgSourceFolder(project, name));
+		}
 	}
 
 	/**
@@ -72,7 +98,7 @@ public class CgWorkspaceConfigFactory extends MultiRootWorkspaceConfigFactory {
 			String dep = roots.get(i);
 			// An absolute path resolves to itself against the project base, so the
 			// source folder points at the sibling dependency project directory.
-			project.addSourceFolder(dep);
+			project.getSourceFolders().add(new CgSourceFolder(project, dep));
 			System.err.println("[CgLanguageServer] cg.deps: indexing dependency root "
 					+ dep + " into project " + project.getName());
 		}

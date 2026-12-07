@@ -64,8 +64,56 @@ public class SchedulerSensitivityTests {
 			+ "    };\n"
 			+ "}\n";
 
+	/**
+	 * TRAPS T271: the read decision depends on a BARE input from another task ({@code gt.g}),
+	 * through a flag updated before it -- the shape of a miner's front end waiting for
+	 * {@code drained}. While the flag waits, nothing else the function reads changes; when only
+	 * {@code gt_g} rose, {@code @(*)} did not re-run, {@code ready} stayed 0, the clocked block
+	 * still took the value, the FIFO was not popped, and the same byte was read again.
+	 */
+	private static final String GATED_READ = "package p;\n"
+			+ "network GatedRead {\n"
+			+ "    properties { test: { terminate: \"cons.finished\" } }\n"
+			+ "    fifo = new std.fifo.SynchronousFIFO({ size: 8, width: 8 });\n"
+			+ "    prod = new task { u8 v; void loop() { if (v < 40) { fifo.din.write(v); v = (u8) (v + 1); } } };\n"
+			+ "    gt = new task { out bool g; u3 c; void loop() { c = (u3) (c + 1); g.write(c == 0); } };\n"
+			+ "    cons = new task {\n"
+			+ "        bool finished; bool bad; u8 n; bool waiting;\n"
+			+ "        void loop() {\n"
+			+ "            bool open = gt.g.read();\n"
+			+ "            if (waiting && open) { waiting = false; }\n"
+			+ "            if (!waiting && n < 40) {\n"
+			+ "                u8 b = fifo.dout.read();\n"
+			+ "                if (b != n) { bad = true; print(\"T271 byte \", n, \" got \", b, \"\\n\"); }\n"
+			+ "                n = (u8) (n + 1);\n"
+			+ "                waiting = true;\n"
+			+ "            }\n"
+			+ "            if (!finished && n == 40) { print(\"T271 done bad=\", bad, \"\\n\"); assert(!bad); finished = true; }\n"
+			+ "        }\n"
+			+ "    };\n"
+			+ "}\n";
+
 	@Test
 	public void counterGatedFifoReader_readsEveryValueInVerilog() throws Exception {
+		String cons = simulate("CountedRead", COUNTED_READ, "T147");
+		// and why: the call passes what the function reads
+		assertTrue("the scheduler call must pass the signals its function reads, not the dummy alone\n" + cons,
+				cons.contains("(_sched_dummy, k, fifo_dout_valid, n)"));
+	}
+
+	@Test
+	public void bareInputGatedFifoReader_readsEveryValueInVerilog() throws Exception {
+		String cons = simulate("GatedRead", GATED_READ, "T271");
+		// and why: the bare input the function reads is one of its arguments
+		assertTrue("TRAPS T271: the scheduler call must pass the bare input gt_g it reads\n" + cons,
+				cons.matches("(?s).*isSchedulable_\\w+\\(_sched_dummy, [^)]*\\bgt_g\\b.*"));
+	}
+
+	/**
+	 * Generates {@code top} from {@code source}, runs its testbench under iverilog, checks the
+	 * reader saw every value in order ({@code tag} marks its prints), returns {@code <top>_cons.v}.
+	 */
+	private static String simulate(String top, String source, String tag) throws Exception {
 		Path lspJar = requireLspJar();
 		Assume.assumeTrue("iverilog not installed", onPath("iverilog") && onPath("vvp"));
 		Path projectDir = Files.createTempDirectory("sched-sens-");
@@ -73,7 +121,7 @@ public class SchedulerSensitivityTests {
 			Path pkgDir = projectDir.resolve("src/p");
 			Files.createDirectories(pkgDir);
 			writeProject(projectDir, "sched-sens");
-			writeUtf8(pkgDir.resolve("CountedRead.cg"), COUNTED_READ);
+			writeUtf8(pkgDir.resolve(top + ".cg"), source);
 
 			Path outputDir = projectDir.resolve("out");
 			String log = runLspGenerate(lspJar, projectDir, outputDir, "verilog");
@@ -83,31 +131,27 @@ public class SchedulerSensitivityTests {
 			List<String> files;
 			List<String> dirs;
 			try (Stream<Path> walk = Files.walk(outputDir)) {
-				tb = walk.filter(f -> f.getFileName().toString().equals("CountedRead.tb.v")).findFirst()
+				tb = walk.filter(f -> f.getFileName().toString().equals(top + ".tb.v")).findFirst()
 						.orElseThrow(() -> new AssertionError("no testbench: " + log));
 			}
 			try (Stream<Path> walk = Files.walk(gen)) {
-				files = walk.filter(f -> f.toString().endsWith(".v") && !f.getFileName().toString().equals("CountedRead.v"))
+				files = walk.filter(f -> f.toString().endsWith(".v") && !f.getFileName().toString().equals(top + ".v"))
 						.map(Path::toString).collect(Collectors.toList());
 			}
 			try (Stream<Path> walk = Files.walk(gen)) {
 				dirs = walk.filter(Files::isDirectory).map(d -> "-I" + d).collect(Collectors.toList());
 			}
-			List<String> compile = new ArrayList<>(List.of("iverilog", "-g2012", "-s", "CountedRead_tb", "-o", "t.vvp"));
+			List<String> compile = new ArrayList<>(List.of("iverilog", "-g2012", "-s", top + "_tb", "-o", "t.vvp"));
 			compile.addAll(dirs);
 			compile.add(tb.toString());
 			compile.addAll(files);
 			String built = run(compile, outputDir);
 			assertTrue("iverilog failed\n" + built, lastExit == 0);
 			String sim = run(List.of("vvp", "-n", "t.vvp"), outputDir);
-			assertFalse("TRAPS T147: the reader got a wrong value\n" + sim, sim.contains("T147 byte"));
+			assertFalse("TRAPS " + tag + ": the reader got a wrong value\n" + sim, sim.contains(tag + " byte"));
 			assertTrue("the run must reach its end and check it\n" + sim,
-					sim.contains("T147 done bad=0") && sim.contains("[check]"));
-
-			// and why: the call passes what the function reads
-			String cons = readGenerated(outputDir, "CountedRead_cons.v", log);
-			assertTrue("the scheduler call must pass the signals its function reads, not the dummy alone\n" + cons,
-					cons.contains("(_sched_dummy, k, fifo_dout_valid, n)"));
+					sim.contains(tag + " done bad=0") && sim.contains("[check]"));
+			return readGenerated(outputDir, top + "_cons.v", log);
 		} finally {
 			deleteRecursive(projectDir);
 		}

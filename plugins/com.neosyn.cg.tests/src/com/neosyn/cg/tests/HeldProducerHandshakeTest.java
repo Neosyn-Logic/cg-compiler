@@ -77,9 +77,11 @@ public class HeldProducerHandshakeTest extends AbstractVerilogCodegenTest {
 
 		// The producer advances (loading the next value) only when the current one is accepted
 		// (dout_ready) or none is presented yet (!dout_valid); otherwise every register holds.
-		assertTrue("held producer must gate its action scheduler on (dout_ready || !dout_valid) "
+		// TRAPS T281 (founder 11-20: a stream output is a one-value slot): the value is HELD until taken
+		// (`valid <= valid && !ready`), and each action that writes it (or a push) waits for the slot.
+		assertTrue("held producer must hold its value until taken and gate its writing actions on (!dout_valid || dout_ready) "
 				+ "so it does not advance/overwrite the un-taken value under backpressure",
-				v.contains("if (dout_ready || !dout_valid)"));
+				v.contains("dout_valid <= dout_valid && !dout_ready;") && v.contains("(!dout_valid || dout_ready)) begin"));
 	}
 
 	/**
@@ -112,8 +114,8 @@ public class HeldProducerHandshakeTest extends AbstractVerilogCodegenTest {
 				+ "not the local stall, so a ready chain propagates backpressure",
 				v.contains("din_ready = (dout_ready || !dout_valid)"));
 		// The relay must also hold its FSM on the same condition.
-		assertTrue("relay must hold its scheduler on the output slot",
-				v.contains("if (dout_ready || !dout_valid)"));
+		assertTrue("relay must hold its value until taken and gate the action that writes it on the output slot (T281)",
+				v.contains("dout_valid <= dout_valid && !dout_ready;") && v.contains("(!dout_valid || dout_ready)) begin"));
 	}
 
 	/**
@@ -147,7 +149,7 @@ public class HeldProducerHandshakeTest extends AbstractVerilogCodegenTest {
 				"app", "fifos", "Fib.v")), StandardCharsets.UTF_8)
 				.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("(?m)//.*$", "");
 		assertTrue("a producer writing into a FIFO must hold its value until taken "
-				+ "(if (dout_ready || !dout_valid)), or it overwrites while the FIFO is full",
-				fib.contains("if (dout_ready || !dout_valid)"));
+				+ "(valid held until ready; the writing action waits for the slot, T281), or it overwrites while the FIFO is full",
+				fib.contains("dout_valid <= dout_valid && !dout_ready;") && fib.contains("(!dout_valid || dout_ready)) begin"));
 	}
 }

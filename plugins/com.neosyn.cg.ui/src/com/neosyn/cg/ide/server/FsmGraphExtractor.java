@@ -313,6 +313,8 @@ public final class FsmGraphExtractor {
             }
 
             String type = connect.getType();
+            // a named connection (`dut.x.reads(...)`, Redesign #6) says which port it wires
+            String named = connect.getPort();
 
             for (VarRef portRef : connect.getPorts()) {
                 ConnectionData conn = new ConnectionData();
@@ -323,21 +325,21 @@ public final class FsmGraphExtractor {
                         conn.setSourceInstance(null);
                         conn.setSourcePort(portName);
                         conn.setTargetInstance(instanceName);
-                        conn.setTargetPort("in");
+                        conn.setTargetPort(named != null ? named : "in");
                     } else {
                         String[] parts = parsePortRef(portRef);
                         if (parts != null) {
                             conn.setSourceInstance(parts[0]);
                             conn.setSourcePort(parts[1]);
                             conn.setTargetInstance(instanceName);
-                            conn.setTargetPort("in");
+                            conn.setTargetPort(named != null ? named : "in");
                         }
                     }
                 } else if ("writes".equals(type)) {
                     String portName = getPortName(portRef);
                     if (isThis) {
                         conn.setSourceInstance(instanceName);
-                        conn.setSourcePort("out");
+                        conn.setSourcePort(named != null ? named : "out");
                         conn.setTargetInstance(null);
                         conn.setTargetPort(portName);
                     }

@@ -49,6 +49,13 @@ public class CgValueConverter extends DefaultTerminalConverters {
 	@Inject
 	private KeywordAlternativeConverter validIDConverter;
 
+	// One instance per rule: a KeywordAlternativeConverter is bound to the rule it is set up with.
+	@Inject
+	private KeywordAlternativeConverter nameConverter;
+
+	@Inject
+	private KeywordAlternativeConverter memberNameConverter;
+
 	@ValueConverter(rule = "BOOL")
 	public IValueConverter<Boolean> getBoolConverter() {
 		return boolValueConverter;
@@ -82,6 +89,18 @@ public class CgValueConverter extends DefaultTerminalConverters {
 	@ValueConverter(rule = "ValidID")
 	public IValueConverter<String> getValidIDConverter() {
 		return validIDConverter;
+	}
+
+	/** `VarName`: ID or a contextual keyword (`in`, `out`, `sync`, `ready`, `ack`) -- Redesign #7. */
+	@ValueConverter(rule = "VarName")
+	public IValueConverter<String> getNameConverter() {
+		return nameConverter;
+	}
+
+	/** `MemberName`: as `VarName` without `ready`, for names also reached after a `.` -- Redesign #7. */
+	@ValueConverter(rule = "MemberName")
+	public IValueConverter<String> getMemberNameConverter() {
+		return memberNameConverter;
 	}
 
 	@ValueConverter(rule = "STRING")

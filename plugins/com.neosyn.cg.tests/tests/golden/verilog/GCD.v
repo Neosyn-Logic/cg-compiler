@@ -84,7 +84,7 @@ module GCD(
         end
       
         // synthesis translate_off
-        default: $stop;
+        default: $fatal(1);
         // synthesis translate_on
       endcase
     end

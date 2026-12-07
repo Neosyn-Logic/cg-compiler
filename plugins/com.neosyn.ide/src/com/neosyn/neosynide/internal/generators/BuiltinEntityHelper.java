@@ -385,6 +385,16 @@ public class BuiltinEntityHelper {
 			int depth = BuiltinPortTypeResolver.ceilLog2(props.get("size").getAsInt());
 			params.put("depth", new JsonPrimitive(depth));
 		}
+		// TRAPS T316: Multiply declares `pwidth = width * 2` (Math.cg), but its HDL modules default the
+		// generic to 64 whatever `width`, so `new Multiply({width: 16})` instantiated a 64-bit p: a
+		// wider Verilog port, and VHDL that does not elaborate (a 64-bit p mapped to a 32-bit actual).
+		// Pass the derived value, as `depth` above, so the HDL agrees with the declaration and Fast Sim.
+		if ("Multiply".equals(simpleName) && props.has("width") && !props.has("pwidth")) {
+			JsonElement w = props.get("width");
+			if (w.isJsonPrimitive() && w.getAsJsonPrimitive().isNumber()) {
+				params.put("pwidth", new JsonPrimitive(2 * w.getAsInt()));
+			}
+		}
 		return params;
 	}
 

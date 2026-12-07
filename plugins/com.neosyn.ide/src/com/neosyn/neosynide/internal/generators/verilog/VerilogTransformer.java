@@ -21,6 +21,7 @@ import com.neosyn.models.ir.transform.SSATransformation;
 import com.neosyn.models.ir.transform.SSAVariableRenamer;
 import com.neosyn.models.ir.transform.StoreOnceTransformation;
 import com.neosyn.models.util.Void;
+import com.neosyn.neosynide.internal.generators.verilog.transformations.EarlyReturnEliminator;
 import com.neosyn.neosynide.internal.generators.verilog.transformations.LoopIndexMaker;
 import com.neosyn.neosynide.internal.generators.verilog.transformations.ResizeExtractor;
 import com.neosyn.neosynide.internal.generators.verilog.transformations.TruncationNarrower;
@@ -29,6 +30,9 @@ import com.neosyn.neosynide.transformations.ArrayWritePort;
 import com.neosyn.neosynide.transformations.CodeCleaner;
 import com.neosyn.neosynide.transformations.AddReadyAssignments;
 import com.neosyn.neosynide.transformations.AddBufferedInputs;
+import com.neosyn.neosynide.transformations.DeadActionRemover;
+import com.neosyn.neosynide.transformations.GuardFactFolder;
+import com.neosyn.neosynide.transformations.GuardedStreamReady;
 import com.neosyn.neosynide.transformations.PortNameDisambiguator;
 
 /**
@@ -48,6 +52,9 @@ import com.neosyn.neosynide.transformations.PortNameDisambiguator;
  * <li>{@code AddReadyAssignments} → {@code AddBufferedInputs} — the stream handshake: ready
  * assignments MUST run first because the buffered-input pass reads them to decide which
  * ports each action consumes.</li>
+ * <li>{@code DeadActionRemover} — LAST: an action whose guard folded to {@code false} (an
+ * impossible combination of {@code if} arms) is not printed; every decision above is already
+ * made, so nothing else changes (TRAPS T45 step 2a).</li>
  * </ol>
  */
 public class VerilogTransformer extends AbstractTransformer {
@@ -65,14 +72,24 @@ public class VerilogTransformer extends AbstractTransformer {
 	@Override
 	protected Iterable<Transformation> getTransformations() {
 		return ImmutableList.<Transformation> of( //
+				// the ready of a stream read kept inside its if (TRAPS T45 option C step 3.1); FIRST,
+				// on the body as built: CodeCleaner folds or drops the read's load
+				new GuardedStreamReady(),
 				// an array written once per action gets one registered write port, so synthesis
 				// can map it to RAM (TRAPS T45); must run before StoreOnce
 				new ArrayWritePort(),
 				// makes sure there is at most one store per variable per cycle
-				new BodyTransformation(new StoreOnceTransformation()),
+				new BodyTransformation(new StoreOnceTransformation(true)),
+				//
+				// a Verilog function has no `return`: nothing may follow one on any path (TRAPS T207)
+				new ProcedureTransformation(new EarlyReturnEliminator()), //
 				//
 				// cleans up code
 				new ProcedureTransformation(new SSATransformation()), //
+				new ProcedureTransformation(new CodeCleaner()), //
+				// an `if` the action's guard already decides becomes a literal, and a second
+				// CodeCleaner drops the dead branch (TRAPS T45, after step 2b). After SSA: one def per local
+				new GuardFactFolder(),
 				new ProcedureTransformation(new CodeCleaner()), //
 				new ProcedureTransformation(new PhiRemoval()), //
 				new ProcedureTransformation(new SSAVariableRenamer()), //
@@ -92,7 +109,9 @@ public class VerilogTransformer extends AbstractTransformer {
 				// task-to-task sync-ready link uses the standard ready=1 form, not the
 				// registered-producer ready=!valid pulse the bytecode/VHDL backends keep.
 				new AddReadyAssignments(true),
-				new AddBufferedInputs());
+				new AddBufferedInputs(),
+				// an action whose guard folded to `false` is not printed (TRAPS T45 step 2a); LAST
+				new DeadActionRemover());
 	}
 
 }

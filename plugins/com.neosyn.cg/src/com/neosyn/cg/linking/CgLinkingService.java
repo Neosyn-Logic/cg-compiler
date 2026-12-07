@@ -45,8 +45,26 @@ import com.neosyn.cg.cg.Variable;
  */
 public class CgLinkingService extends DefaultLinkingService {
 
+	/**
+	 * Returns nothing rather than an object the reference cannot hold. In a half-parsed file
+	 * (error recovery turning `u8 state = 0;` into a declaration) a scope can offer a VARIABLE
+	 * for a type name; Xtext then reports the same unresolved-reference diagnostic it gives for an
+	 * empty result, but first logs "[ERROR] LazyLinkingResource - An element of type VariableImpl
+	 * is not assignable to the reference TypeRef.typeDef" to stderr -- 3-21 lines of noise above
+	 * the real syntax error (seen next to TRAPS T261; guard: regress.sh "T261").
+	 */
 	@Override
 	public List<EObject> getLinkedObjects(EObject context, EReference ref, INode node)
+			throws IllegalNodeException {
+		List<EObject> linked = link(context, ref, node);
+		final EClass requiredType = ref.getEReferenceType();
+		if (requiredType != null && linked.size() == 1 && !requiredType.isInstance(linked.get(0))) {
+			return Collections.<EObject> emptyList();
+		}
+		return linked;
+	}
+
+	private List<EObject> link(EObject context, EReference ref, INode node)
 			throws IllegalNodeException {
 		final EClass requiredType = ref.getEReferenceType();
 		if (requiredType == null) {

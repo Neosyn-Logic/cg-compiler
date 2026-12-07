@@ -1,0 +1,32 @@
+/*
+ * TRAPS T275: a function named with a Verilog keyword (`event`, reported by accelone in an RV32IM
+ * core) was printed as-is -- `function [7 : 0] event(...)` -- and iverilog refused the module. The
+ * Verilog printer now escapes a function's name as it escapes every other identifier (`\event `),
+ * in the definition, its return assignment and every call. VHDL already did.
+ *
+ * Vectors, so every backend checks the VALUE: y = x + 1, through a bundle function and a task one.
+ */
+package com.neosyn.test.pass.reservedfunctionname;
+
+bundle ReservedFns {
+	u8 event(u8 x) { return (u8) (x + 1); }
+}
+
+task ReservedFunctionName {
+	properties {
+		test: {
+			a: [ 1, 2, 254 ],
+			y: [ 2, 3, 255 ],
+			z: [ 3, 4, 0 ]
+		}
+	}
+	in push u8 a; out push u8 y, z;
+
+	const u8 begin(u8 x) { return (u8) (x + 2); }
+
+	void loop() {
+		u8 v = a.read();
+		y.write(ReservedFns.event(v));
+		z.write(begin(v));
+	}
+}

@@ -136,7 +136,8 @@ public class GeneratedNoiseTest extends AbstractVerilogCodegenTest {
 		assertTrue("fixture sanity: three states in a two-bit register:\n" + v,
 				v.contains("reg [1 : 0] FSM;") && v.contains("localparam third"));
 		assertTrue("the default returns to the initial state:\n" + v, SAFE_STATE.matcher(v).find());
-		assertTrue("$stop is kept for simulation:\n" + v, v.contains("$stop;"));
+		// $fatal(1), not $stop: an illegal state must fail `vvp -n` with status 1 (TRAPS T247 follow-up)
+		assertTrue("$fatal(1) is kept for simulation:\n" + v, v.contains("$fatal(1);") && !v.contains("$stop;"));
 	}
 
 	/** The other side: every encoding is a state, so a safe state would be dead code. */
@@ -193,6 +194,49 @@ public class GeneratedNoiseTest extends AbstractVerilogCodegenTest {
 		for (Entity e : DpnFactory.eINSTANCE.collectEntities(top)) {
 			generator.transform(e);
 			generator.print(e);
+		}
+	}
+
+	/**
+	 * TRAPS T116 c3: a task whose work is all in setup() -- a test monitor's shape -- ends in a
+	 * state no transition leaves. Its case item read `FSM_..._2: begin end`, as if a body were
+	 * missing (171 files over the cores); it now says `// done`. The test bench's own
+	 * stimulus/expected modules (TestGenerator, T116 c2) are left as they are.
+	 */
+	@Test
+	public void verilogMarksATerminalStateDone() throws Exception {
+		generateNetworks("com/neosyn/test/codegen/DoneState.cg", "com.neosyn.test.codegen.DoneState",
+				"com.neosyn.test.codegen.DoneStateVec");
+		String v = read("verilog-gen/com/neosyn/test/codegen/DoneState_seq.v");
+		assertTrue("fixture sanity: the task has an FSM:\n" + v, v.contains("case (FSM)"));
+		assertTrue("fixture sanity: the task reads a stream:\n" + v, v.contains("din_ready"));
+		assertTrue("the terminal state says it is done:\n" + v, DONE_V.matcher(v).find());
+		assertFalse("an empty state item is left:\n" + v, EMPTY_STATE_V.matcher(v).find());
+
+		String tb = printTestbench(verilogGenerator, "com.neosyn.test.codegen.DoneStateVec", ".tb.v");
+		assertTrue("fixture sanity: the test bench ends in an empty state (T116 c2):\n" + tb,
+				EMPTY_STATE_V.matcher(tb).find());
+		assertFalse("a test bench module is marked done (T116 c2 is left alone):\n" + tb,
+				tb.contains("// done"));
+	}
+
+	private static final Pattern DONE_V = Pattern.compile("FSM_\\w+: begin\\s*\\n\\s*// done\\s*\\n\\s*end\\b");
+	private static final Pattern EMPTY_STATE_V = Pattern.compile("^\\s*\\w+: begin\\s*\\n\\s*end\\b", Pattern.MULTILINE);
+
+	/**
+	 * Prints the test bench of an entity {@link #generateNetworks} already
+	 * generated, and returns the one file ending in {@code suffix} under the output folder.
+	 */
+	private String printTestbench(ICodeGenerator generator, String entityName, String suffix) throws Exception {
+		Resource ir = resourceSet.getResource(access.getURI(entityName.replace('.', '/') + ".ir"), true);
+		Entity entity = (Entity) ir.getContents().get(0);
+		generator.setOutputFolder(outputPath);
+		generator.printTestbench(entity);
+		String simple = entityName.substring(entityName.lastIndexOf('.') + 1);
+		try (java.util.stream.Stream<java.nio.file.Path> files = Files.walk(Paths.get(outputPath))) {
+			java.nio.file.Path tb = files.filter(p -> p.getFileName().toString().equals(simple + suffix))
+					.findFirst().orElseThrow(() -> new AssertionError("no " + simple + suffix + " under " + outputPath));
+			return new String(Files.readAllBytes(tb), StandardCharsets.UTF_8);
 		}
 	}
 

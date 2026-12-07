@@ -249,22 +249,149 @@ public class TestGenerator {
 	}
 
 	/**
-	 * Creates an "expected" instance and connect the given DUT's outputs to its inputs.
-	 * 
+	 * The {@code terminate:} flags of an entity's {@code test} property, each an
+	 * {@code <instance>.<variable>} path; the run ends when ALL of them are true. A user writes
+	 * them as one string, joined by {@code &&} (TRAPS T219, founder 2026-11-08:
+	 * {@code "a.finished && b.finished"}; EntityPropertiesChecker refuses any other form). The
+	 * harness this class builds for a task with two or more checked outputs carries an ARRAY,
+	 * one flag per checker (TRAPS T226). Empty when there is none.
+	 */
+	public static List<String> getTerminatePaths(JsonObject properties) {
+		List<String> paths = new ArrayList<>();
+		if (properties == null || !properties.has(PROP_TEST) || !properties.get(PROP_TEST).isJsonObject()) {
+			return paths;
+		}
+		JsonElement terminate = properties.getAsJsonObject(PROP_TEST).get("terminate");
+		if (terminate == null || terminate.isJsonNull()) {
+			return paths;
+		}
+		if (terminate.isJsonArray()) {
+			terminate.getAsJsonArray().forEach(path -> paths.add(path.getAsString()));
+		} else {
+			for (String path : terminate.getAsString().split("&&")) {
+				paths.add(path.trim());
+			}
+		}
+		paths.removeIf(String::isEmpty);
+		return paths;
+	}
+
+	/**
+	 * Creates the checker instance(s) and connects the given DUT's outputs to their inputs.
+	 *
+	 * <p>TRAPS T226. Each output port's vector lists that port's writes, in order, so each port must
+	 * advance on its OWN writes. One checker FSM whose every state read every port waited for vector
+	 * i of all ports at once: a task writing {@code every} on each input and {@code odd} on odd ones
+	 * lost the {@code every} values written while the checker waited for {@code odd} (push has no
+	 * back-pressure) and failed a correct design. So, as {@link #createStimulus} does for inputs,
+	 * two or more checked outputs get one checker each, {@code expected_<port>}, and the harness
+	 * ends when every checker has seen its last vector. Outputs with no vectors are never read;
+	 * they stay on the first checker, as they were on the single one.
+	 *
+	 * <p>Only when every value is a write EVENT: each checked output has a valid signal (push or
+	 * stream) and no {@code null} in its vector. A bare output has no write to wait for, so its
+	 * vector i means "beside the other outputs' vector i" (InstructionQueue checks
+	 * {@code can_accept} beside each {@code instr}), and a {@code null} is a POSITION in that
+	 * shared sequence (MemRequest: {@code write_data: [null, null, null, null, 9320]}). Split
+	 * apart, both were sampled on the wrong cycle -- the 8088 atoms caught it. Those vectors keep
+	 * the single lock-step {@code expected} checker, built exactly as before; so does a task with
+	 * one checked output.
+	 *
 	 * @param dpn
 	 *            wrapper DPN
 	 * @param dut
 	 *            Design Under Test
 	 */
 	private void createExpected(DPN dpn, Instance dut) {
+		JsonObject test = dut.getEntity().getProperties().getAsJsonObject(PROP_TEST);
+		List<Port> checked = new ArrayList<>();
+		List<Port> unchecked = new ArrayList<>();
+		for (Port output : dut.getEntity().getOutputs()) {
+			JsonArray json = (test != null) ? test.getAsJsonArray(output.getName()) : null;
+			(json != null && json.size() > 0 ? checked : unchecked).add(output);
+		}
+
+		List<String> flags = new ArrayList<>();
+		if (checked.size() < 2 || !allWriteEvents(checked, test)) {
+			addFlag(flags, createChecker(dpn, dut, "expected", dut.getEntity().getOutputs(), test));
+		} else {
+			Set<String> taken = new HashSet<>();
+			dpn.getInstances().forEach(instance -> taken.add(instance.getName()));
+			for (int k = 0; k < checked.size(); k++) {
+				Port output = checked.get(k);
+				List<Port> ports = new ArrayList<>();
+				ports.add(output);
+				if (k == 0) {
+					ports.addAll(unchecked);
+				}
+				String name = "expected_" + output.getName();
+				for (int n = 1; taken.contains(name); n++) {
+					name = "expected_" + output.getName() + "_" + n;
+				}
+				taken.add(name);
+				addFlag(flags, createChecker(dpn, dut, name, ports, test));
+			}
+		}
+
+		if (!flags.isEmpty()) {
+			JsonObject terminate = new JsonObject();
+			if (flags.size() == 1) {
+				terminate.addProperty("terminate", flags.get(0));
+			} else {
+				JsonArray all = new JsonArray();
+				flags.forEach(all::add);
+				terminate.add("terminate", all);
+			}
+			dpn.getProperties().add(PROP_TEST, terminate);
+		}
+	}
+
+	/** True when each port's vector lists write events only: a valid signal, no null entry. */
+	private static boolean allWriteEvents(List<Port> ports, JsonObject test) {
+		for (Port port : ports) {
+			if (port.getInterface() == null || !port.getInterface().isSync()) {
+				return false;
+			}
+			for (JsonElement value : test.getAsJsonArray(port.getName())) {
+				if (value.isJsonNull() || value.isJsonArray() && hasNull(value.getAsJsonArray())) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	private static boolean hasNull(JsonArray frame) {
+		for (JsonElement value : frame) {
+			if (value.isJsonNull()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void addFlag(List<String> flags, String flag) {
+		if (flag != null) {
+			flags.add(flag);
+		}
+	}
+
+	/**
+	 * Creates one checker instance reading the given DUT outputs, with an FSM that checks their
+	 * vectors in lock-step: state i reads vector i of every port that has one.
+	 *
+	 * @return the checker's done flag as an {@code <instance>.<variable>} path, or null when it
+	 *         checks nothing
+	 */
+	private String createChecker(DPN dpn, Instance dut, String instanceName, List<Port> outputs,
+			JsonObject test) {
 		JsonArray clocks = dpn.getProperties().getAsJsonArray(PROP_CLOCKS);
 		String clock = clocks.get(clocks.size() - 1).getAsString();
-		Instance expected = createInstance(dpn, "expected", clock);
+		Instance expected = createInstance(dpn, instanceName, clock);
 
 		Map<Port, Vectors> ports = new HashMap<>();
-		JsonObject test = dut.getEntity().getProperties().getAsJsonObject(PROP_TEST);
 		int numValues = 0;
-		for (Port output : dut.getEntity().getOutputs()) {
+		for (Port output : outputs) {
 			// Read the DUT output with the SAME interface it declares. A sync-ready
 			// output keeps its valid/ready handshake so the checker WAITS for each
 			// emitted value instead of sampling a fixed cycle — required when the DUT
@@ -351,11 +478,6 @@ public class TestGenerator {
 
 			source = addTransition(fsm, source, action);
 		}
-		if (allChecked != null) {
-			JsonObject terminate = new JsonObject();
-			terminate.addProperty("terminate", expected.getName() + "." + allChecked.getName());
-			dpn.getProperties().add(PROP_TEST, terminate);
-		}
 
 		// Guarantee at least one action on the synthetic 'expected' actor. When
 		// the DUT output is a stream port the skip-cycle action above is
@@ -375,6 +497,7 @@ public class TestGenerator {
 			action.getCombinational().setName("comb_main");
 			action.getScheduler().setName("isSchedulable_main");
 		}
+		return allChecked == null ? null : expected.getName() + "." + allChecked.getName();
 	}
 
 	private FSM createFsm(Instance instance) {

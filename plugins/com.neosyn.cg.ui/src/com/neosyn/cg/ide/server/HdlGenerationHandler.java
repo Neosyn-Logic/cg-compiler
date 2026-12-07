@@ -14,6 +14,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,6 +26,7 @@ import java.util.stream.Stream;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 
+import com.neosyn.cg.instantiation.CompilerLock;
 import com.neosyn.core.ICodeGenerator;
 import com.neosyn.core.util.SimTargetSelector;
 import com.neosyn.models.dpn.Entity;
@@ -37,6 +40,7 @@ public class HdlGenerationHandler {
     private final ICodeGenerator verilogGenerator;
     private final IrGenerationHandler irHandler;
     private final IrLoader irLoader;
+    private final CompilePipeline pipeline;
 
     @FunctionalInterface
     public interface IrLoader {
@@ -48,12 +52,19 @@ public class HdlGenerationHandler {
         this.verilogGenerator = verilogGenerator;
         this.irHandler = irHandler;
         this.irLoader = irLoader;
+        this.pipeline = new CompilePipeline(irHandler);
     }
 
     /**
      * Generate HDL for a project.
      */
     public GenerateResult generate(GenerateParams params) {
+        // TRAPS T78: the compile and the printers share the instantiator, the resource set and the generators'
+        // per-run fields with every other request; see CompilerLock. Taken here, not by the caller (REFACTOR 2.4).
+        return CompilerLock.call(() -> generateLocked(params));
+    }
+
+    private GenerateResult generateLocked(GenerateParams params) {
         GenerateResult result = new GenerateResult();
         List<String> generatedFiles = new ArrayList<>();
 
@@ -93,6 +104,15 @@ public class HdlGenerationHandler {
                 return result;
             }
 
+            // Clock periods for the constraints file (#252): the CLI checks its own spelling, the editor's
+            // setting arrives as a JSON object and is checked here.
+            String badPeriod = ClockConstraints.invalid(params.getClockPeriods());
+            if (badPeriod != null) {
+                result.setSuccess(false);
+                result.setMessage(badPeriod);
+                return result;
+            }
+
             // Get file path and project root
             String fileUri = params.getUri();
             if (fileUri == null || fileUri.isEmpty()) {
@@ -108,10 +128,21 @@ public class HdlGenerationHandler {
                 return result;
             }
 
-            String projectRoot = ServerUtils.findProjectRoot(filePath);
-            ServerUtils.debugLog("[HDL] Project root: " + projectRoot);
+            // A directory that is no project itself but holds several (a workspace folder): no marker at
+            // or above it, so the root fell back to its PARENT and every project was built into
+            // `<parent>/verilog-gen`, outside the folder named (TRAPS T192). Each project now generates
+            // on its own, into its own output, as generate-ir does (T191).
+            Path asked = Paths.get(filePath);
+            if (Files.isDirectory(asked) && !ServerUtils.inProject(asked)) {
+                List<String> roots = ServerUtils.projectRootsOf(ServerUtils.walkCgUris(asked));
+                if (roots.size() > 1) {
+                    return generateEachProject(params, roots);
+                }
+            }
 
-            String irDir = projectRoot + File.separator + ".ir";
+            CgSourceSet sources = CgSourceSet.forPath(filePath);
+            String projectRoot = sources.root();
+            ServerUtils.debugLog("[HDL] Project root: " + projectRoot);
 
             // Honor --output / outputDirectory if the caller supplied one;
             // otherwise default to <projectRoot>/{verilog,vhdl}-gen via the
@@ -135,109 +166,16 @@ public class HdlGenerationHandler {
 
             generator.setOutputFolder(hdlOutputDir);
 
-            // Generate IR for all .cg files — this project plus every project it
-            // cross-references via cg.deps (no source copying), so a SoC can pull
-            // in sibling core packages.
-            List<String> allIrFiles = new ArrayList<>();
-            List<String> cgUris = ServerUtils.collectCgUris(ServerUtils.resolveSourceRoots(projectRoot));
-            ServerUtils.debugLog("[HDL] Found " + cgUris.size() + " .cg files across source roots");
-
-            // Pre-load and resolve every .cg file so cross-file proxy references
-            // (e.g. a Counter task's `count_t` typedef defined in a sibling
-            // Definitions bundle) are linked before per-file IR generation runs —
-            // otherwise the typedef stays an unresolved proxy with no
-            // eContainer/eResource and IR Vars end up with null types.
-            irHandler.preloadAndResolve(cgUris);
-
-            // `generateIRForFile` below only ever ADDS to <project>/.ir — nothing removes
-            // an entry whose source has since been renamed or deleted, and
-            // `loadAllIrEntities` then loads EVERY .ir in the directory. So a deleted
-            // entity keeps being re-emitted as HDL, run after run, behind a "Success!"
-            // banner. Measured by renaming one task: the old module reappeared in the
-            // output tree with a FRESH mtime, and clearing verilog-gen did not help —
-            // only deleting .ir did. See TRAPS T67.
-            //
-            // Cleaning first is safe because the loop below regenerates IR for EVERY .cg
-            // in scope (this project plus its cg.deps roots), so nothing still reachable
-            // from a source file can be lost. What it does drop is precisely the IR of a
-            // file that no longer exists — the IR that must not be trusted. This mirrors
-            // what the project-wide generateIR() path has always done; the per-file path
-            // used here was the anomaly.
-            ServerUtils.cleanDirectory(irDir);
-            Files.createDirectories(Paths.get(irDir));
-
-            // IR first and the blocking check after it -- the order is load-bearing (checking first broke
-            // cross-file resolution in 8 projects, TRAPS T180) -- but a transform crash on code that check
-            // then refuses (a bool added into a u4: NullPointerException) must not be printed FIRST, ahead
-            // of the real errors. Its lines are held here and released below.
-            irHandler.holdTransformPrints();
-            for (String cgUri : cgUris) {
-                try {
-                    List<String> irFiles = irHandler.generateIRForFile(cgUri, irDir);
-                    allIrFiles.addAll(irFiles);
-                } catch (Exception e) {
-                    ServerUtils.debugLog("[HDL] Error generating IR: " + e.getMessage());
-                }
-            }
-
-            ServerUtils.debugLog("[HDL] Generated " + allIrFiles.size() + " IR files");
-
-            // Hard-fail on compile errors (syntax, linking, or a BLOCKING validation finding) in
-            // any file whose HDL this run emits. A swallowed parse error silently drops a design
-            // body, and a blocking finding marks code no back end builds correctly, so without this
-            // the backend emits a degenerate or wrong module and still reports "Success!".
-            //
-            // Directory form: every .cg beneath the directory the caller named (TRAPS T62 -- the
-            // check used to be skipped there). File form: every .cg of the file's PROJECT, because
-            // the loop above made IR for all of them and every IR entity is emitted below. It used
-            // to check the named file only, so a sibling with an impossible cast came out as
-            // Verilog behind "Success!" and one with an untyped port crashed the emitter (TRAPS
-            // T170) -- and `generate Top.cg` accepted what `generate .` refused. Validating the
-            // whole project measured as free: UDP 2.60 s vs 2.68 s, RiscvSoC 4.02 s vs 4.09 s.
-            // cg.deps roots outside the project/directory are NOT validated: a dependency is
-            // another project, checked by its own build.
-            Path targetPath = Paths.get(filePath).toAbsolutePath().normalize();
-            boolean targetIsDirectory = Files.isDirectory(targetPath);
-            Path scope = targetIsDirectory ? targetPath : Paths.get(projectRoot).toAbsolutePath().normalize();
-            String namedUri = targetIsDirectory ? null : targetPath.toUri().toString();
-            List<String> targetUris = new ArrayList<>();
-            if (namedUri != null) {
-                targetUris.add(namedUri);   // first, so its errors are listed first
-            }
-            for (String cgUri : cgUris) {
-                String cgPath = ServerUtils.convertUriToPath(cgUri);
-                if (cgPath == null) {
-                    continue;
-                }
-                Path p = Paths.get(cgPath).toAbsolutePath().normalize();
-                if (p.startsWith(scope) && !p.equals(targetPath)) {
-                    targetUris.add(cgUri);
-                }
-            }
-
-            List<String> targetErrors = new ArrayList<>();
-            Set<String> filesWithErrors = new LinkedHashSet<>();
-            for (String targetUri : targetUris) {
-                ValidationHelper.ValidationResult targetValidation =
-                        irHandler.validateFileResult(targetUri);
-                // Non-blocking advisories (e.g. stricter-than-backend type narrowing): print them
-                // but don't fail the build. File form prints the named file's only, as before --
-                // the other files are checked for what BLOCKS, not re-reviewed.
-                if (namedUri == null || targetUri.equals(namedUri)) {
-                    for (String warn : targetValidation.getWarnings()) {
-                        System.err.println("[neosyn] warning: " + warn);
-                    }
-                }
-                if (!targetValidation.getErrors().isEmpty()) {
-                    String errPath = ServerUtils.convertUriToPath(targetUri);
-                    filesWithErrors.add(errPath == null
-                            ? targetUri : Paths.get(errPath).getFileName().toString());
-                    targetErrors.addAll(targetValidation.getErrors());
-                }
-            }
-            if (!targetErrors.isEmpty()) {
-                String named = targetPath.getFileName().toString();
-                boolean onlyNamed = namedUri != null && filesWithErrors.size() == 1
+            // IR for the whole source set, then the blocking check over what this run emits
+            // (REFACTOR 2.3a: the steps, and why each is where it is, live in CompilePipeline).
+            CompileOutcome compiled = pipeline.compile(sources, filePath);
+            String irDir = compiled.irDir;
+            List<String> allIrFiles = compiled.irFiles;
+            if (compiled.refused()) {
+                List<String> targetErrors = compiled.errors;
+                Set<String> filesWithErrors = compiled.filesWithErrors;
+                String named = compiled.target.getFileName().toString();
+                boolean onlyNamed = compiled.namedUri != null && filesWithErrors.size() == 1
                         && filesWithErrors.contains(named);
                 result.setSuccess(false);
                 result.setErrors(new ArrayList<>(targetErrors));
@@ -247,25 +185,28 @@ public class HdlGenerationHandler {
                         : "Cannot generate HDL: " + targetErrors.size() + " compile error(s) in "
                           + filesWithErrors.size() + " file(s) (" + String.join(", ", filesWithErrors)
                           + ") — fix them first"
-                          + (namedUri != null ? "; generate builds every file of the project." : "."));
+                          + (compiled.namedUri != null ? "; generate builds every file of the project." : "."));
                 for (String err : targetErrors) {
-                    System.err.println("[neosyn] " + err);
+                    Diagnostics.print(err);
                 }
-                // Nothing is emitted, and a transform crash here is the refused code's consequence, not
-                // a second error: drop it (generate-ir skips such a file's IR altogether, T180).
-                irHandler.releaseTransformPrints(false);
                 ServerUtils.debugLog("[HDL] Aborting: " + targetErrors.size()
                         + " compile error(s) in " + filesWithErrors.size() + " file(s)");
                 return result;
             }
-            irHandler.releaseTransformPrints(true);
 
             // After the compile-error check, not before it: with no IR at all, the message used to be only
             // "No IR files generated - check for compilation errors" and the errors themselves were never
             // printed (TRAPS T61: `y cannot be resolved` went unsaid).
             if (allIrFiles.isEmpty()) {
+                // The compile errors were reported above, so this is a source set with nothing to emit: only
+                // constants or types, no task or network (S231, found while measuring T90). It said "check
+                // for compilation errors" -- there were none -- and the kit's hint for that wording says
+                // the design failed to compile.
                 result.setSuccess(false);
-                result.setMessage("No IR files generated - check for compilation errors");
+                result.setMessage("Nothing to generate: "
+                        + (compiled.namedUri != null ? compiled.target.getFileName() + " declares" : "these files declare")
+                        + " no task or network, only constants or types. They are written with a design that uses them:"
+                        + " generate that design's file.");
                 return result;
             }
 
@@ -327,7 +268,7 @@ public class HdlGenerationHandler {
                             + "names above has no source file any more, delete the project's .ir "
                             + "directory \u2014 it is being re-emitted from stale IR.)";
                     collisionErrors.add(msg);
-                    System.err.println("[neosyn] " + msg);
+                    Diagnostics.print(msg);
                 }
                 result.setSuccess(false);
                 result.setErrors(collisionErrors);
@@ -375,6 +316,27 @@ public class HdlGenerationHandler {
             for (Entity entity : allEntities) {
                 generator.prepare(entity);
             }
+            // TRAPS T206: a design's own stream outputs face a standard valid/ready consumer
+            generator.prepareRoots(allEntities);
+
+            // TRAPS T224: a ring of held stream links (a request/answer pair between two tasks) makes
+            // the generated `ready` signals a combinational loop -- an HDL simulator never advances
+            // time and synthesis rejects it, while the bytecode simulator passes. Refuse it before
+            // anything is written, with the fix, rather than emit HDL that cannot work. The founder
+            // chose an explicit FIFO over a hidden buffer or a slower handshake (2026-11-07).
+            List<String> readyLoops = generator.checkRoots(allEntities);
+            if (!readyLoops.isEmpty()) {
+                for (String msg : readyLoops) {
+                    Diagnostics.print(msg);
+                }
+                result.setSuccess(false);
+                result.setErrors(new ArrayList<>(readyLoops));
+                // The whole text, not a count: the `Error:` line is what the kit passes to a model,
+                // and without the port names and the fix it cannot act on it.
+                result.setMessage("Cannot generate HDL: " + String.join(" ", readyLoops));
+                ServerUtils.debugLog("[HDL] Aborting: " + readyLoops.size() + " ready loop(s)");
+                return result;
+            }
 
             // TRAPS T70. An entity whose TRANSFORM threw is half-built: the backend will
             // happily print it as a module with the right ports and a body that drives
@@ -416,8 +378,42 @@ public class HdlGenerationHandler {
                     designRoots.add(entity.getName());
                 }
             }
+            // T312 (founder 11-28): DpnPrinter.resetActual gives an instance spanning 2+ clock domains the RAW reset
+            // (no single domain is right for all of its flip-flops). Such a sub-network then synchronizes the
+            // release itself, once per clock it uses, exactly like a root -- before this, every flip-flop inside
+            // a multi-clock sub-network (MinerTi60's RgmiiMac) left reset asynchronously. Transitive: a multi-clock
+            // instance inside it gets the same rule. Only networks of this run (a DPN in allEntities); built-ins
+            // (AsynchronousFIFO, SynchronizerFF) keep their own reset handling. Generic: synchronizesResets is
+            // false for every entity whatever this set holds, so the generic output is unchanged.
+            Map<String, com.neosyn.models.dpn.DPN> networks = new HashMap<>();
+            for (Entity entity : allEntities) {
+                if (entity instanceof com.neosyn.models.dpn.DPN) {
+                    networks.put(entity.getName(), (com.neosyn.models.dpn.DPN) entity);
+                }
+            }
+            java.util.Deque<String> toVisit = new java.util.ArrayDeque<>(designRoots);
+            while (!toVisit.isEmpty()) {
+                com.neosyn.models.dpn.DPN parent = networks.get(toVisit.pop());
+                if (parent == null) {
+                    continue;
+                }
+                for (com.neosyn.models.dpn.Instance instance : parent.getInstances()) {
+                    String child = com.neosyn.models.util.BuiltinPortTypeResolver.getEntityTypeFromInstance(instance);
+                    com.google.gson.JsonObject clocks = instance.getProperties() == null ? null
+                            : instance.getProperties().getAsJsonObject(com.neosyn.core.IProperties.PROP_CLOCKS);
+                    if (child == null || clocks == null || !networks.containsKey(child)
+                            || com.neosyn.core.util.SimTargetSelector.isTest(networks.get(child))) {
+                        continue;
+                    }
+                    Set<String> domains = new HashSet<>();
+                    clocks.entrySet().forEach(e -> domains.add(e.getValue().getAsString()));
+                    if (domains.size() > 1 && designRoots.add(child)) {
+                        toVisit.push(child);
+                    }
+                }
+            }
             generator.setTarget(targetVendor, designRoots);
-            ServerUtils.debugLog("[HDL] target vendor " + targetVendor + ", design roots " + designRoots);
+            ServerUtils.debugLog("[HDL] target vendor " + targetVendor + ", synchronizing networks (roots + T312 multi-clock sub-networks) " + designRoots);
 
             java.util.Set<String> transformFailed = irHandler.getFailedTransformEntities();
             List<String> failedEntities = new ArrayList<>();
@@ -430,7 +426,7 @@ public class HdlGenerationHandler {
                 if (transformFailed.contains(entity.getName())) {
                     String summary = entity.getName() + ": skipped — its transform failed "
                         + "(emitting it would produce a module that drives nothing)";
-                    System.err.println("[neosyn] " + summary);
+                    Diagnostics.print(summary);
                     failedEntities.add(summary);
                     continue;
                 }
@@ -490,7 +486,7 @@ public class HdlGenerationHandler {
                     // network instantiating them ends up with phantom modules.
                     String summary = entity.getName() + ": " + e.getClass().getSimpleName()
                             + " — " + e.getMessage();
-                    System.err.println("[neosyn] HDL emit error in " + summary);
+                    Diagnostics.print("HDL emit error in " + summary);
                     if (System.getProperty("neosyn.debug.hdl") != null) {
                         e.printStackTrace();
                     }
@@ -501,9 +497,16 @@ public class HdlGenerationHandler {
 
             // Process units
             for (Unit unit : units) {
+                // TRAPS T90: a unit (a file's constants, a bundle) was written and never listed, so
+                // "Generated N files" did not match the tree; list it with the entities.
                 try {
                     generator.transform(unit);
                     generator.print(unit);
+                    String unitPath = targetGenDir + File.separator
+                        + unit.getName().replace('.', File.separatorChar) + "." + generator.getFileExtension();
+                    if (!generatedFiles.contains(unitPath)) {
+                        generatedFiles.add(unitPath);
+                    }
                 } catch (Exception e) {
                     ServerUtils.debugLog("[HDL] Error processing unit: " + e.getMessage());
                 }
@@ -522,6 +525,47 @@ public class HdlGenerationHandler {
             } else {
                 pruneUnusedStdFiles(targetGenDir, hdlOutputDir + File.separator + "testbench", generatedFiles);
             }
+
+            // Timing constraints beside each top's HDL (#252 step 1): a create_clock per clock port. A top is what
+            // the vendor rule calls a design root -- non-test, no non-test network instantiates it (its testbench
+            // may) -- for a task as well as a network, so a lone task file gets one too. The std library modules
+            // are emitted whole (pruned later), never as tops.
+            // An inline task of a test network (`m = new task {...}` -> <Net>_m) is part of that test, not a top.
+            Set<String> testInline = new LinkedHashSet<>();
+            for (Entity entity : allEntities) {
+                if (entity instanceof com.neosyn.models.dpn.DPN && SimTargetSelector.isTest(entity)) {
+                    for (com.neosyn.models.dpn.Instance instance : ((com.neosyn.models.dpn.DPN) entity).getInstances()) {
+                        String child = com.neosyn.models.util.BuiltinPortTypeResolver.getEntityTypeFromInstance(instance);
+                        if ((entity.getName() + "_" + instance.getName()).equals(child)) {
+                            testInline.add(child);
+                        }
+                    }
+                }
+            }
+            List<Entity> rootEntities = new ArrayList<>();
+            for (Entity entity : allEntities) {
+                if (!SimTargetSelector.isTest(entity) && !instantiated.contains(entity.getName())
+                        && !testInline.contains(entity.getName())
+                        && !entity.getName().startsWith("std.")      // the library (RAM, FIFO, ...) is never a top
+                        && !transformFailed.contains(entity.getName())
+                        && (topName == null || topName.equals(entity.getName()))) {   // --top: only that one
+                    rootEntities.add(entity);
+                }
+            }
+            // Step 2: the crossings are found by walking each top's instances down through its sub-networks.
+            Map<String, Entity> byName = new HashMap<>();
+            for (Entity entity : allEntities) {
+                byName.put(entity.getName(), entity);
+            }
+            try {
+                generatedFiles.addAll(ClockConstraints.write(targetGenDir, targetVendor, rootEntities,
+                        params.getClockPeriods(), result.getWarnings(), byName::get));
+            } catch (IOException e) {
+                result.getErrors().add("constraints file: " + e.getMessage());
+            }
+
+            // TRAPS T28: list the included / used package files too, and say what the reading tool needs
+            result.setNotes(HdlDependencies.complete(targetGenDir, "verilog".equals(target), generatedFiles));
 
             // Success now MIRRORS IrGenerationHandler:316 (`setSuccess(allErrors.isEmpty())`).
             // It used to be an unconditional `true`, so a run that skipped entities still
@@ -546,6 +590,57 @@ public class HdlGenerationHandler {
         }
 
         return result;
+    }
+
+    /**
+     * generate for each project in turn, each into its own {@code <target>-gen/}; one result for them
+     * all. A relative --output resolves against each project root, as for one project; an absolute
+     * one gets a sub-folder per project, or every project would clean and overwrite the same tree.
+     */
+    private GenerateResult generateEachProject(GenerateParams params, List<String> roots) {
+        GenerateResult all = new GenerateResult();
+        List<String> files = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+        List<String> notes = new ArrayList<>();
+        List<String> failed = new ArrayList<>();
+        String overrideDir = params.getOutputDirectory();
+        for (String root : roots) {
+            String name = Paths.get(root).getFileName().toString();
+            GenerateParams one = new GenerateParams(root, params.getTarget());
+            one.setTargetVendor(params.getTargetVendor());
+            one.setTop(params.getTop());
+            one.setClockPeriods(params.getClockPeriods());
+            if (overrideDir != null && !overrideDir.isEmpty()) {
+                one.setOutputDirectory(new File(overrideDir).isAbsolute()
+                        ? new File(overrideDir, name).getPath() : overrideDir);
+            }
+            GenerateResult r = generate(one);
+            if (r.getGeneratedFiles() != null) {
+                files.addAll(r.getGeneratedFiles());
+            }
+            if (r.getErrors() != null) {
+                errors.addAll(r.getErrors());
+            }
+            if (r.getWarnings() != null) {
+                warnings.addAll(r.getWarnings());
+            }
+            if (r.getNotes() != null) {
+                notes.addAll(r.getNotes());
+            }
+            if (!r.isSuccess()) {
+                failed.add(name + ": " + r.getMessage());
+            }
+        }
+        all.setGeneratedFiles(files);
+        all.setErrors(errors);
+        all.setWarnings(warnings);
+        all.setNotes(notes);
+        all.setSuccess(failed.isEmpty());
+        all.setMessage(failed.isEmpty()
+                ? "Generated " + files.size() + " HDL file(s) in " + roots.size() + " projects"
+                : failed.size() + " of " + roots.size() + " projects failed -- " + String.join("; ", failed));
+        return all;
     }
 
     /**

@@ -138,7 +138,125 @@ class VerilogExpressionPrinter extends ExpressionPrinter {
 		// operands — so sext(c ? a : b) becomes (c ? sext(a) : sext(b)):
 		// value-identical, valid on every arm. A simple (non-ternary) operand
 		// takes the byte-identical direct form, so gated designs are unaffected.
-		emitTruncOrSext(kind, typeConv.expr, targetSize)
+		// A part-select is ALWAYS UNSIGNED in Verilog, so a trunc of a signed value used as an OPERAND must be
+		// re-signed: `b[4 : 0] < 5'sh0` was never true and `v[7 : 0] >= 8'shf6` compared with 246 (TRAPS T209).
+		// Only where signedness changes the result: an ordering compare, `>>`, `*`, `/`, `%`, or an operand of
+		// another width (Verilog extends both to the wider one). An assignment's whole value, an operand of
+		// $signed/$unsigned, and a same-width `==` or `+` give the same bits either way, so stay unwrapped
+		// (readable HDL, T45; measured 11-03: 119 such sites in the census, none needing it).
+		val ct = typeConv.computedType
+		val resign = kind == "trunc" && targetSize > 1 && ct instanceof TypeInt && (ct as TypeInt).signed
+				&& signednessMatters(typeConv, targetSize)
+		val emitted = emitTruncOrSext(kind, typeConv.expr, targetSize)
+		if (resign) '''$signed(«emitted»)''' else emitted
+	}
+
+	/** True when the operand's signedness can change the value of the binary expression that contains it. */
+	def private boolean signednessMatters(ExprTypeConv operand, int width) {
+		val parent = operand.eContainer
+		if (!(parent instanceof ExprBinary)) return false
+		val bin = parent as ExprBinary
+		switch (bin.op) {
+		case OpBinary.LT, case OpBinary.LE, case OpBinary.GT, case OpBinary.GE,
+		case OpBinary.SHIFT_RIGHT, case OpBinary.TIMES, case OpBinary.DIV, case OpBinary.DIV_INT,
+		case OpBinary.MOD: return true
+		default: {
+			val other = if (bin.e1 === operand) bin.e2 else bin.e1
+			val t = other.computedType ?: other.type  // a literal prints at its computed width
+			if (t === null || t.size != width) return true
+			// T313: a same-width `+` gives the same bits either way, but Verilog makes the WHOLE context-determined
+			// expression unsigned when one operand is unsigned -- down into a `>>>` (or `*`, `/`, `%`) elsewhere in
+			// it, which then shifts logically: `x[23 : 0] + ($signed(d[23 : 0]) >>> 6)` gave 262302 for 158.
+			return contextHasSignSensitive(operand)
+		}
+		}
+	}
+
+	/** Ops whose result depends on the signedness of the expression they are evaluated in (IEEE 1364 5.5). */
+	def private boolean signSensitive(OpBinary op) {
+		op == OpBinary.SHIFT_RIGHT || op == OpBinary.TIMES || op == OpBinary.DIV || op == OpBinary.DIV_INT
+				|| op == OpBinary.MOD
+	}
+
+	/** Ops whose operands share the signedness context of the expression around them. */
+	def private boolean contextArith(OpBinary op) {
+		op == OpBinary.PLUS || op == OpBinary.MINUS || op == OpBinary.TIMES || op == OpBinary.DIV
+				|| op == OpBinary.DIV_INT || op == OpBinary.MOD || op == OpBinary.BITAND || op == OpBinary.BITOR
+				|| op == OpBinary.BITXOR
+	}
+
+	def private boolean isCompare(OpBinary op) {
+		op == OpBinary.EQ || op == OpBinary.NE || op == OpBinary.LT || op == OpBinary.LE || op == OpBinary.GT
+				|| op == OpBinary.GE
+	}
+
+	/**
+	 * T313: true when the context-determined expression that contains {@code e} (climbing through arithmetic and
+	 * bitwise operators, the left operand of a shift and ternary arms, up to and including a comparison, whose two
+	 * sides share one context) holds a sign-sensitive operator. An unsigned operand anywhere in it would make that
+	 * operator unsigned.
+	 */
+	def private boolean contextHasSignSensitive(Expression e) {
+		var Expression cur = e
+		var boolean done = false
+		while (!done) {
+			val p = cur.eContainer
+			if (p instanceof ExprBinary) {
+				val b = p as ExprBinary
+				if (contextArith(b.op) || ((b.op == OpBinary.SHIFT_LEFT || b.op == OpBinary.SHIFT_RIGHT) && b.e1 === cur)) {
+					cur = b
+				} else if (isCompare(b.op)) {
+					cur = b
+					done = true
+				} else {
+					done = true
+				}
+			} else if (p instanceof ExprTernary && ((p as ExprTernary).e1 === cur || (p as ExprTernary).e2 === cur)) {
+				cur = p as ExprTernary
+			} else if (p instanceof ExprUnary && (p as ExprUnary).op == OpUnary.MINUS) {
+				cur = p as ExprUnary
+			} else {
+				done = true
+			}
+		}
+		return holdsSignSensitive(cur, true)
+	}
+
+	/** Walks the context-determined operands of {@code x}; a comparison is entered only as the context's root. */
+	def private boolean holdsSignSensitive(Expression x, boolean root) {
+		if (x instanceof ExprBinary) {
+			val b = x as ExprBinary
+			if (signSensitive(b.op)) return true
+			if (contextArith(b.op) || (root && isCompare(b.op)))
+				return holdsSignSensitive(b.e1, false) || holdsSignSensitive(b.e2, false)
+			if (b.op == OpBinary.SHIFT_LEFT) return holdsSignSensitive(b.e1, false)
+			return false
+		}
+		if (x instanceof ExprTernary) {
+			val t = x as ExprTernary
+			return holdsSignSensitive(t.e1, false) || holdsSignSensitive(t.e2, false)
+		}
+		if (x instanceof ExprUnary && (x as ExprUnary).op == OpUnary.MINUS) {
+			return holdsSignSensitive((x as ExprUnary).expr, false)
+		}
+		return false
+	}
+
+	/** True when every non-ternary leaf of {@code x} (through nested ternaries) is {@code size} bits wide. */
+	def private boolean sameWidthLeaves(Expression x, int size) {
+		if (size <= 0 || x.type === null) return false
+		if (x instanceof ExprTernary) {
+			return sameWidthLeaves(x.e1, size) && sameWidthLeaves(x.e2, size)
+		}
+		return x.type.size == size
+	}
+
+	/** The sign bit of {@code x}: {@code v[msb]}, through a ternary as {@code (c ? a[msb] : b[msb])}. */
+	def private CharSequence signBit(Expression x) {
+		if (x instanceof ExprTernary) {
+			return '''(«doSwitch(x.cond)» ? «signBit(x.e1)» : «signBit(x.e2)»)'''
+		}
+		'''«doSwitch(x)»[«x.type.size - 1»]'''
 	}
 
 	/**
@@ -149,6 +267,15 @@ class VerilogExpressionPrinter extends ExpressionPrinter {
 	 */
 	def private CharSequence emitTruncOrSext(String kind, Expression operand, int targetSize) {
 		if (operand instanceof ExprTernary) {
+			// A sign extension of a ternary whose branches all have the ternary's width: ONE extension
+			// around the ternary, its sign bit chosen per branch (a bit-select never applies to a
+			// parenthesized expression). Extending each branch instead hid the extension behind a mux,
+			// and Yosys then kept a full-width multiplier: (int<32>)(x * y) on two int<16> took 4
+			// MULT18X18D on ECP5 instead of 1 (TRAPS T210). Other shapes keep the per-branch form.
+			if (kind == "sext" && sameWidthLeaves(operand, operand.type.size)) {
+				val srcSize = operand.type.size
+				return '''$signed({{«targetSize - srcSize»{«signBit(operand)»}}, «doSwitch(operand)»})'''
+			}
 			return '''(«doSwitch(operand.cond)» ? «emitTruncOrSext(kind, operand.e1, targetSize)» : «emitTruncOrSext(kind, operand.e2, targetSize)»)'''
 		}
 		val e = doSwitch(operand)

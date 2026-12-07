@@ -15,8 +15,6 @@ package com.neosyn.cg.validation;
  */
 public interface IssueCodes {
 
-	String ERR_ARRAY_MULTI_NON_POWER_OF_TWO = "errArrayMultiDimNonPowerOfTwo";
-
 	String ERR_CANNOT_ASSIGN_CONST = "errCannotAssignConstant";
 
 	/**
@@ -57,7 +55,31 @@ public interface IssueCodes {
 
 	String ERR_EXPECTED_CONST = "errExpectedConstant";
 
-	String ERR_ILLEGAL_FENCE = "errIllegalFence";
+	/**
+	 * TRAPS T307: {@code <<} / {@code >>} whose shift amount is not a compile-time constant. It shared
+	 * ERR_EXPECTED_CONST, which does not block (T259), so the build only WARNED at the line and then
+	 * failed in the transform with no file or line -- inside a ternary as a NullPointerException.
+	 * Its own code so it can block without making every ERR_EXPECTED_CONST block.
+	 */
+	String ERR_SHIFT_NOT_CONST = "errShiftNotConst";
+
+	/**
+	 * TRAPS T253: {@code idle(n)} whose count is not a compile-time constant (or is not positive).
+	 * A run-time count was accepted without a message and the simulator and HDL both waited ONE
+	 * cycle. Blocking: census 2026-11-09 found three sites, all tests, all rewritten.
+	 */
+	String ERR_IDLE_NOT_CONST = "errIdleNotConst";
+
+	/**
+	 * TRAPS T259 part 3 (S216): a {@code fence} in a position where it ends no cycle -- after another
+	 * fence or next to {@code idle}, just before a {@code while}, last in a {@code while} body (not the
+	 * sole statement: {@code while (c) { fence; }} is the wait idiom), first or last in {@code loop()}.
+	 * A WARNING: the code is legal and unchanged. Measured with tools/qa/repro/T259-fence on the bytecode
+	 * sim, iverilog and GHDL (all agree); every other position adds at least one cycle and gets no message.
+	 * Replaces ERR_ILLEGAL_FENCE, which called 54 of 57 census fences illegal, including a load-bearing one
+	 * (Intel-8088 ExecutionUnit.cg, first in an else) that a user "fixing" the message would have deleted.
+	 */
+	String WARN_FENCE_NO_EFFECT = "warnFenceNoEffect";
 
 	String ERR_LOCAL_NOT_INITIALIZED = "errLocalNotInitialized";
 
@@ -113,6 +135,13 @@ public interface IssueCodes {
 	String ERR_ENUM_LITERAL_DUPLICATE_VALUE = "errEnumLiteralDuplicateValue";
 
 	/**
+	 * A bare enum literal whose name two enums of the same task or bundle declare, e.g. {@code X}
+	 * with {@code enum A { X, Y } enum B { Z, X }} (TRAPS T230). The scope took the first enum's
+	 * literal silently, so {@code v == X} on a {@code B v} compared against A.X. Blocking.
+	 */
+	String ERR_ENUM_LITERAL_AMBIGUOUS = "errEnumLiteralAmbiguous";
+
+	/**
 	 * an instantiation argument `new Foo({K: v})` names `K` that is not a const
 	 * parameter of `Foo` (nor a reserved key like clock/clocks/reset). Today such
 	 * a key is silently ignored, so a typo uses the default. L3 Generics iter #1.
@@ -146,7 +175,55 @@ public interface IssueCodes {
 	 */
 	String ERR_PORT_WIDTH_MISMATCH = "errPortWidthMismatch";
 
+	/**
+	 * TRAPS T316: ERR_PORT_WIDTH_MISMATCH's case at a BUILT-IN end (a std.math.Multiply's int<64> p read
+	 * as int<48>), measured on the width the instance's arguments give the port. A WARNING until the
+	 * founder decides; NetworkChecker.BUILTIN_WIDTH_MISMATCH_BLOCKING = true makes it the blocking error.
+	 */
+	String WARN_BUILTIN_PORT_WIDTH_MISMATCH = "warnBuiltinPortWidthMismatch";
+
+	/**
+	 * A port connected more than once in a network (TRAPS T234): a network output written by two
+	 * instances, or an instance input fed from two sources. The generated HDL drives one net from
+	 * two places (an output) or names the same port twice in one instantiation (an input). Blocking.
+	 */
+	String ERR_PORT_CONNECTED_TWICE = "errPortConnectedTwice";
+
+	/**
+	 * {@code .write()} on an input port, or {@code .read()} on an output port (TRAPS T237). Was a
+	 * warning; writing an input emitted an assignment to a Verilog {@code input}. Blocking.
+	 */
+	String ERR_PORT_DIRECTION = "errPortDirection";
+
+	/**
+	 * A value DECLARED wider than its target -- a variable, port read, literal or cast -- stored
+	 * without a cast (TRAPS T197/T250, founder 11-10: "a wider value needs a cast"). The growth
+	 * an operator adds ({@code u8 + 1} is u9) does not count: {@code c = c + 1} wraps, as in
+	 * hardware. Blocking.
+	 */
+	String ERR_NARROWING = "errNarrowing";
+
+	/**
+	 * A validation phase threw, so the rest of the entity was not checked (TRAPS T256/T257).
+	 * Blocking: nothing built from an unchecked entity can be trusted.
+	 */
+	String ERR_CHECK_DID_NOT_FINISH = "errCheckDidNotFinish";
+
 	String ERR_TYPE_MISMATCH = "errTypeMismatch";
+
+	/**
+	 * A compile-time constant array index outside the array (TRAPS T238): {@code arr[4]} on
+	 * {@code u8 arr[4]} read {@code arr[0]} on every back end (the address is masked), silently.
+	 * Blocking.
+	 */
+	String ERR_ARRAY_INDEX_RANGE = "errArrayIndexRange";
+
+	/**
+	 * A clock association the compiler cannot decide (TRAPS T243): an instance with M&gt;1 clocks in a
+	 * network with more than M clocks and no {@code clocks} property (it took the first M, silently),
+	 * too few clocks (a clock input was left unconnected), or a wrong clock name. Blocking.
+	 */
+	String ERR_CLOCK_ASSOCIATION = "errClockAssociation";
 
 	String ERR_TYPE_ONE_BIT = "errTypeOneBit";
 
@@ -158,6 +235,19 @@ public interface IssueCodes {
 	 * When deprecated interface keywords (sync, ready, ack) are used instead of new keywords (push, stream, confirm).
 	 */
 	String SHOULD_REPLACE_INTERFACE_KEYWORD = "shouldReplaceInterfaceKeyword";
+
+	/**
+	 * A port named with a Verilog or VHDL keyword: that backend renames it (TRAPS T27), so the
+	 * generated port list no longer shows the C⏚ name, and the two HDLs may disagree.
+	 */
+	String WARN_PORT_HDL_KEYWORD = "portHdlKeyword";
+
+	/**
+	 * A file under {@code src/} declares a package other than its folder path (TRAPS T22): the
+	 * generated HDL goes to the package's folder, not the file's, and tools that look for it next
+	 * to the source do not find it.
+	 */
+	String WARN_PACKAGE_PATH = "packagePathMismatch";
 
 	String SYNTAX_ERROR_ARRAY_BRACE = "syntaxErrorArrayBrace";
 
@@ -174,6 +264,15 @@ public interface IssueCodes {
 
 	/** M2: `do { ... } while (c);` -- C⏚ has no do-while. */
 	String SYNTAX_ERROR_DO_WHILE = "syntaxErrorDoWhile";
+
+	/** `if (v = 2)`: an assignment where a comparison was meant (TRAPS T204 repair F8). */
+	String SYNTAX_ERROR_ASSIGN_IN_CONDITION = "syntaxErrorAssignInCondition";
+
+	/** `module X {` / `class X {`: another language's block keyword (TRAPS T204 repair F7). */
+	String SYNTAX_ERROR_FOREIGN_BLOCK = "syntaxErrorForeignBlock";
+
+	/** `sizeof(u8)` -- C's size of a type; C⏚ sizeof takes a constant (TRAPS T235). */
+	String SYNTAX_ERROR_SIZEOF_TYPE = "syntaxErrorSizeofType";
 
 	/** `switch (s) { case A: ... }` -- C⏚ has no switch; write an if / else-if chain (TRAPS T171). */
 	String SYNTAX_ERROR_SWITCH = "syntaxErrorSwitch";
@@ -221,11 +320,35 @@ public interface IssueCodes {
 	/** A reserved word used where a name was expected (`out push bool ack;`). */
 	String SYNTAX_ERROR_RESERVED_WORD = "syntaxErrorReservedWord";
 
+	/**
+	 * {@code task Name {} (or {@code network}, {@code bundle}) where a member was expected: the body
+	 * before it has no closing brace (TRAPS T199). Was reported as "a reserved word ... rename it".
+	 */
+	String SYNTAX_ERROR_UNCLOSED_BODY = "syntaxErrorUnclosedBody";
+
 	/** An `import` after other declarations: imports go first (T101). */
 	String SYNTAX_ERROR_IMPORT_ORDER = "syntaxErrorImportOrder";
 
 	/** A C/Java integer suffix on a literal (`123L`): C⏚ literals take none. */
 	String SYNTAX_ERROR_LITERAL_SUFFIX = "syntaxErrorLiteralSuffix";
+
+	/** `...` written in place of code (S216): a placeholder, not C⏚. */
+	String SYNTAX_ERROR_ELLIPSIS = "syntaxErrorEllipsis";
+
+	/** A syntax error on a later line than a `...` placeholder: most likely its cascade (T264). */
+	String SYNTAX_ERROR_AFTER_ELLIPSIS = "syntaxErrorAfterEllipsis";
+
+	/** A statement written directly in a task or network body, outside any function (T263). */
+	String SYNTAX_ERROR_STATEMENT_OUTSIDE_FUNCTION = "syntaxErrorStatementOutsideFunction";
+
+	/**
+	 * A `,` missing between two elements of an array initialiser (T141). The issue data holds the
+	 * initialiser's first and last line, so a listing can drop the cascade inside it.
+	 */
+	String SYNTAX_ERROR_MISSING_COMMA = "syntaxErrorMissingComma";
+
+	/** A later syntax error inside an initialiser that already lacks a `,`: its cascade (T141). */
+	String SYNTAX_ERROR_AFTER_MISSING_COMMA = "syntaxErrorAfterMissingComma";
 
 	/**
 	 * When an inline task accesses a state variable from a sibling instance.
@@ -249,6 +372,15 @@ public interface IssueCodes {
 	String WARN_SUM_WRAPS = "warnSumWraps";
 
 	/**
+	 * TRAPS T218 (founder 2026-11-06: "there should be a warning"): an UNSIGNED subtraction that can go
+	 * below 0, cast to a signed type or stored into a signed variable. `(int<9>) (10 * r - 20)` with
+	 * `u3 r` is 236, not -20, in every back end: the subtraction wraps at its own width and the cast
+	 * only extends the wrapped bits. A warning: the semantics are kept (they match the HDL); the
+	 * message says to cast an operand first.
+	 */
+	String WARN_UNSIGNED_SUB_WRAPS = "warnUnsignedSubWraps";
+
+	/**
 	 * More than one {@code properties} block in a single entity. The grammar allows the block
 	 * anywhere among the members, so nothing stops a second one being written; but the feature
 	 * is single-valued, so the LAST block silently overwrites every earlier one. Verified
@@ -256,6 +388,20 @@ public interface IssueCodes {
 	 * any diagnostic — a test that appears present and is not run.
 	 */
 	String ERR_DUPLICATE_PROPERTIES = "errDuplicateProperties";
+
+	/**
+	 * A {@code reset:} that is neither {@code null} nor an object {@code { type, active, name }},
+	 * e.g. {@code new Child({ reset: "ready" })} or {@code properties { reset: "ready" }} (TRAPS
+	 * T244): the properties checkers cast the string to an object and the HDL emitter crashed, so
+	 * the entity was skipped.
+	 */
+	String ERR_RESET_FORM = "errResetForm";
+
+	/**
+	 * A declared clock name that is not an identifier, e.g. {@code clocks: ["9clk"]} (TRAPS T244):
+	 * generate said Success and the Verilog read {@code posedge 9clk}, which does not parse.
+	 */
+	String ERR_CLOCK_NAME = "errClockName";
 
 	/**
 	 * An operator that is undefined for its operand types, e.g. {@code bool == 1}. This is not
@@ -326,10 +472,164 @@ public interface IssueCodes {
 	String ERR_BOOL_ARITHMETIC = "errBoolArithmetic";
 
 	/**
+	 * A bit select or slice of a {@code bool}, e.g. {@code v[3]} or {@code v[7:0]} (TRAPS T199). Only a
+	 * warning about the narrowing before it: the single bit crashed the HDL emitter, the slice was
+	 * emitted as {@code (w != 0) & 8'hff}.
+	 */
+	String ERR_BOOL_BIT_SELECT = "errBoolBitSelect";
+
+	/**
+	 * A bit select whose index is not a compile-time constant, e.g. {@code v[i]} with a {@code for}
+	 * index (TRAPS T212). A type-mismatch warning only, then the simulator, the Verilog and the VHDL
+	 * all read (or wrote) a fixed bit: a popcount loop gave 0 for every input.
+	 */
+	String ERR_NON_CONSTANT_BIT_SELECT = "errNonConstantBitSelect";
+
+	/**
+	 * A {@code push} or {@code stream} input used as a value without {@code .read()}, e.g.
+	 * {@code acc + x} (TRAPS T214). No diagnostic before: the simulator treated it as a read and
+	 * waited for the input, while the generated Verilog used the data wires on every clock, valid or
+	 * not -- the two disagreed on any gap in the input.
+	 */
+	String ERR_PORT_WITHOUT_READ = "errPortWithoutRead";
+
+	/**
 	 * A {@code combinational} task assigns one of its state variables (TRAPS T184): the generated
 	 * process assigns it on some paths only, so it holds its value in a latch. Was an error without a
 	 * code, hence only a warning. A state variable the task only reads (a constant table) is allowed.
 	 */
 	String ERR_COMBINATIONAL_STATE = "errCombinationalState";
+
+	/**
+	 * Redesign #4 (11-10): a `switch` whose selector is not a plain variable, that holds no `case`,
+	 * or a `break` that would leave a case from inside a nested block. Blocking.
+	 */
+	String ERR_SWITCH = "errSwitch";
+
+	/**
+	 * Redesign #6 (11-10): a named connection (`dut.x.reads(src.y)`) whose port the instance does not
+	 * have, that is already connected, or that lists more than one source. Blocking.
+	 */
+	String ERR_CONNECT_PORT = "errConnectPort";
+
+	/**
+	 * A {@code combinational} task with a {@code setup} function (TRAPS T259). An error without a
+	 * code, hence only a warning: generate said Success! and the setup was dropped from the HDL.
+	 */
+	String ERR_COMBINATIONAL_SETUP = "errCombinationalSetup";
+
+	/**
+	 * A {@code combinational} task whose {@code loop} has cycle breaks, e.g. a {@code fence}
+	 * (TRAPS T259). An error without a code, hence only a warning: generate
+	 * said Success! for a task that cannot be one cycle.
+	 */
+	String ERR_COMBINATIONAL_CYCLE_BREAK = "errCombinationalCycleBreak";
+
+	/**
+	 * A port indexed wrongly (TRAPS T259): a scalar port used with an index ({@code a[0]}), an array
+	 * port with no index or more than one, or a literal index past its last element. Errors without
+	 * a code, hence only warnings: the lowering then crashed (entity skipped) or, for {@code W[0][1]},
+	 * generate said Success!.
+	 */
+	String ERR_PORT_INDEX = "errPortIndex";
+
+	/**
+	 * A port function the port does not have (TRAPS T259): {@code .available()} on an output or a
+	 * bare input, {@code .ready()} on an input or a non-{@code stream} output, or any port function
+	 * given arguments ({@code a.read(3)}). Errors without a code, hence only warnings, then an
+	 * IndexOutOfBoundsException in the transform and the entity skipped.
+	 */
+	String ERR_PORT_PROPERTY = "errPortProperty";
+
+	/**
+	 * {@code .write()} on something that is not a port, e.g. a state variable (TRAPS T259). An error
+	 * without a code, hence only a warning, then a ClassCastException in the transform.
+	 */
+	String ERR_WRITE_NOT_PORT = "errWriteNotPort";
+
+	/**
+	 * A network connection between two instances in different clock domains with no synchronizer
+	 * (TRAPS T259). An error without a code, hence only a warning: generate said Success! and the
+	 * HDL wired the two domains together directly.
+	 */
+	String ERR_CLOCK_DOMAIN_CROSSING = "errClockDomainCrossing";
+
+	/**
+	 * A network INPUT read by instances in two different clocks, directly or through combinational
+	 * logic (TRAPS T318). NOT in {@link BlockingIssueCodes} on purpose (founder call pending), so it
+	 * prints as a warning; add it there to make it blocking.
+	 */
+	String ERR_CLOCK_DOMAIN_INPUT_SPLIT = "errClockDomainInputSplit";
+
+	/**
+	 * A network OUTPUT port that nothing drives (TRAPS T259). An error without a code, hence only a
+	 * warning: generate said Success! with the output floating. An unconnected INPUT of an instance
+	 * is ERR_INPUT_UNCONNECTED / WARN_INPUT_UNCONNECTED_IN_TEST.
+	 */
+	String ERR_OUTPUT_UNCONNECTED = "errOutputUnconnected";
+
+	/**
+	 * An instance INPUT port nothing connects, in a DESIGN network (no `test:` property). Blocking
+	 * (founder 11-11, T259 part 3): every backend ties it to 0, which in a design is almost always a
+	 * forgotten wire. Census s215t: 30 sites, all in test networks, so 0 refused.
+	 */
+	String ERR_INPUT_UNCONNECTED = "errInputUnconnected";
+
+	/**
+	 * TRAPS T311 (founder 11-28: a blocking error). An instance of a test network whose module would
+	 * be named {@code <Test>_tb} -- an inline task or network called {@code tb} -- collides with the
+	 * generated testbench top of the same name: generate said Success!, then iverilog refused the
+	 * module instantiating itself and GHDL saw the entity declared twice.
+	 */
+	String ERR_INSTANCE_NAME_RESERVED = "errInstanceNameReserved";
+
+	/** The same in a TEST network: a deliberate stub, reported as a warning that says it is tied to 0. */
+	String WARN_INPUT_UNCONNECTED_IN_TEST = "warnInputUnconnectedInTest";
+
+	/**
+	 * A positional {@code reads()} whose argument port names are the reader's input names in another
+	 * order (TRAPS T284, founder 11-19): `q.reads(s.b, s.a)` wires s.b to a and s.a to b. Legal --
+	 * positional wiring stays the rule -- but almost surely a mistake, so a warning.
+	 */
+	String WARN_READS_NAMES_SWAPPED = "warnReadsNamesSwapped";
+
+	/**
+	 * A value-returning function not declared {@code const} (TRAPS T259): it has no compiled body,
+	 * so a call to it crashed the transform and the entity was skipped. Was an error without a code.
+	 */
+	String ERR_FUNCTION_NOT_CONST = "errFunctionNotConst";
+
+	/**
+	 * {@code .length} on something that is not an array (TRAPS T259). An error without a code, hence
+	 * only a warning, then a NullPointerException in the HDL emitter and the entity skipped.
+	 */
+	String ERR_LENGTH_NOT_ARRAY = "errLengthNotArray";
+
+	/**
+	 * A port assigned with {@code =} ({@code exec_ready = true;}) or an output port used as a value
+	 * (TRAPS T259 part 2). Both were errors without a code, hence warnings; the only census sites
+	 * (Intel-8088 eu/Execute.cg, 4 lines) became {@code .write()} in cores 079c1c4 with byte-identical
+	 * HDL, so it blocks now.
+	 */
+	String ERR_PORT_ASSIGNED = "errPortAssigned";
+
+	/**
+	 * More ports given to {@code inst.writes(...)} than the instance has outputs (TRAPS T259). A marker
+	 * without a code, hence only a warning: the extra ports were dropped, generate said Success!.
+	 */
+	String ERR_CONNECT_TOO_MANY_PORTS = "errConnectTooManyPorts";
+
+	/**
+	 * More ports given to {@code inst.reads(...)} than the instance has free inputs (TRAPS T259 part 3).
+	 * Only a warning before: the extra ports were dropped. The 11 census sites were redundant lines on an
+	 * input-less checker task, deleted in the cores with byte-identical HDL (11-11).
+	 */
+	String ERR_CONNECT_NO_MORE_PORTS = "errConnectNoMorePorts";
+
+	/**
+	 * {@code sizeof(v)} of a variable (TRAPS T235). sizeof gives the bits to represent a CONSTANT: the
+	 * transform crashed on a variable ("value is not an int", no line, the task skipped). Blocking.
+	 */
+	String ERR_SIZEOF_NOT_CONST = "errSizeofNotConst";
 
 }

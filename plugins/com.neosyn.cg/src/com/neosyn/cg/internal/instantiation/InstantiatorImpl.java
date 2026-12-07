@@ -191,7 +191,19 @@ public class InstantiatorImpl implements IInstantiator {
 			Bundle bundle = EcoreUtil2.getContainerOfType((EObject) cxObj, Bundle.class);
 			if (bundle != null && bundle != cxObj
 					&& !data.getEntities().containsKey(bundle)) {
-				updateEntity(bundle);
+				// TRAPS T265: this runs during the IR transform, after update()/updateDirect() reset
+				// `resourceSet` to null, and instantiate() hands it to loadBundles -> an NPE
+				// ("ResourceSet.getLoadOptions() ... resourceSet is null") that failed the transform of
+				// every task using a struct of a bundle in another file, depending on load order.
+				ResourceSet saved = resourceSet;
+				if (resourceSet == null && bundle.eResource() != null) {
+					resourceSet = bundle.eResource().getResourceSet();
+				}
+				try {
+					updateEntity(bundle);
+				} finally {
+					resourceSet = saved;
+				}
 				result = data.getMapping(entity, cxObj);
 			}
 		}
@@ -248,6 +260,11 @@ public class InstantiatorImpl implements IInstantiator {
 	public java.util.List<Port> getArrayPortElements(Entity entity, VarRef refOrCopyOfRef) {
 		final VarRef ref = CopyOf.getOriginal(refOrCopyOfRef);
 		return data.getArrayPortElements(entity, ref.getVariable());
+	}
+
+	@Override
+	public java.util.Map<String, java.util.List<Port>> getAggregatePorts(Entity entity) {
+		return data.getAggregatePorts(entity);
 	}
 
 	@Override
@@ -530,6 +547,15 @@ public class InstantiatorImpl implements IInstantiator {
 				data.putMapping(dpn, inst, instance);
 				dpn.add(instance);
 				debugLog("[Instantiator]   Created Instance, added to DPN. DPN now has " + dpn.getInstances().size() + " instances");
+
+				// Neither an inline task nor an entity: only a broken parse gives this (`u5 reads = 0;`
+				// inside `new task { ... }` -- `reads` is reserved), and the syntax error is already
+				// reported. Left as the unresolved-reference path below leaves it, with no entity;
+				// it reached getName(null) and printed a 68-line NullPointerException (TRAPS T215).
+				if (inst.getTask() == null && inst.getEntity() == null) {
+					debugLog("[Instantiator]   Inst " + inst.getName() + " has no task and no entity -- skipped");
+					continue;
+				}
 
 				InstantiationContext subCtx = new InstantiationContext(this, ctx, inst, instance);
 				debugLog("[Instantiator]   Created subCtx with name: " + subCtx.getName());

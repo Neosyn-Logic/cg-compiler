@@ -30,6 +30,7 @@ import org.eclipse.xtext.validation.Issue;
 
 import com.google.inject.Inject;
 import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.IssueCodes;
 
 /**
  * Helper class to run Xtext validation and collect errors/warnings.
@@ -64,10 +65,6 @@ public class ValidationHelper {
         this.resourceValidator = resourceValidator;
     }
 
-    public void setResourceValidator(IResourceValidator resourceValidator) {
-        this.resourceValidator = resourceValidator;
-    }
-
     public void setDiagnostician(Diagnostician diagnostician) {
         this.diagnostician = diagnostician;
     }
@@ -95,14 +92,6 @@ public class ValidationHelper {
 
         public List<String> getWarnings() {
             return warnings;
-        }
-
-        public boolean hasErrors() {
-            return !errors.isEmpty();
-        }
-
-        public boolean hasWarnings() {
-            return !warnings.isEmpty();
         }
 
         public void addError(String error) {
@@ -166,6 +155,57 @@ public class ValidationHelper {
     }
 
     /**
+     * T141: the line ranges {first, last} of the array initialisers that lack a `,` -- carried as
+     * the issue data of their {@link IssueCodes#SYNTAX_ERROR_MISSING_COMMA} error, which already
+     * names every place. Inside such a range every other finding is the parser's cascade or a check
+     * running on the declarations its recovery invented ("The variable null must have an initial
+     * value"); a 52-line table gave 2445 diagnostic lines in 3.4.0, 207 before this.
+     */
+    static List<int[]> missingCommaRanges(List<Resource.Diagnostic> errors) {
+        List<int[]> ranges = new ArrayList<>();
+        for (Resource.Diagnostic d : errors) {
+            if (d instanceof XtextSyntaxDiagnostic
+                    && IssueCodes.SYNTAX_ERROR_MISSING_COMMA.equals(((XtextSyntaxDiagnostic) d).getCode())) {
+                String[] data = ((XtextSyntaxDiagnostic) d).getData();
+                try {
+                    if (data != null && data.length == 2) {
+                        ranges.add(new int[] { Integer.parseInt(data[0]), Integer.parseInt(data[1]) });
+                    }
+                } catch (NumberFormatException e) {
+                    // not ours: keep everything
+                }
+            }
+        }
+        return ranges;
+    }
+
+    private static boolean inRange(List<int[]> ranges, int line) {
+        for (int[] r : ranges) {
+            if (line >= r[0] && line <= r[1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The resource's errors as listed: {@link #firstErrorPerLine}, then (T141) only the
+     * missing-comma error itself inside an initialiser that lacks a `,`.
+     */
+    public static List<Resource.Diagnostic> listedErrors(List<Resource.Diagnostic> errors) {
+        List<int[]> ranges = missingCommaRanges(errors);
+        List<Resource.Diagnostic> kept = new ArrayList<>();
+        for (Resource.Diagnostic d : firstErrorPerLine(errors)) {
+            boolean main = d instanceof XtextSyntaxDiagnostic
+                    && IssueCodes.SYNTAX_ERROR_MISSING_COMMA.equals(((XtextSyntaxDiagnostic) d).getCode());
+            if (main || !inRange(ranges, d.getLine())) {
+                kept.add(d);
+            }
+        }
+        return kept;
+    }
+
+    /**
      * Cheap, syntax-only validation: collect just the resource's parse/link
      * diagnostics ({@code getErrors()}/{@code getWarnings()}), WITHOUT running
      * the declarative {@code @Check} validators. The full {@link #validate}
@@ -180,7 +220,7 @@ public class ValidationHelper {
         if (resource == null) {
             return result;
         }
-        for (Resource.Diagnostic diagnostic : firstErrorPerLine(resource.getErrors())) {
+        for (Resource.Diagnostic diagnostic : listedErrors(resource.getErrors())) {
             result.addError(formatLocation(resource, diagnostic) + diagnostic.getMessage());
         }
         for (Resource.Diagnostic diagnostic : resource.getWarnings()) {
@@ -204,7 +244,7 @@ public class ValidationHelper {
         }
 
         // Check for syntax errors first
-        for (Resource.Diagnostic diagnostic : firstErrorPerLine(resource.getErrors())) {
+        for (Resource.Diagnostic diagnostic : listedErrors(resource.getErrors())) {
             String location = formatLocation(resource, diagnostic);
             result.addError(location + diagnostic.getMessage());
         }
@@ -230,7 +270,7 @@ public class ValidationHelper {
                             new org.eclipse.emf.common.util.BasicDiagnostic();
                     diagnostician.validate(resource.getContents().get(0), chain,
                             diagnostician.createDefaultContext());
-                    collectCheckDiagnostics(chain, result);
+                    collectCheckDiagnostics(chain, result, resource, missingCommaRanges(resource.getErrors()));
                 } catch (Exception e) {
                     ServerUtils.debugLog("[Validation] Error running diagnostician: " + e.getMessage());
                 }
@@ -338,9 +378,12 @@ public class ValidationHelper {
      * recorded as a non-blocking advisory ({@code warnings}) so the customer
      * still sees it without their build breaking on idiomatic code.
      */
-    private void collectCheckDiagnostics(Diagnostic diagnostic, ValidationResult result) {
+    private void collectCheckDiagnostics(Diagnostic diagnostic, ValidationResult result, Resource owner,
+            List<int[]> skipped) {
         int severity = diagnostic.getSeverity();
-        if (severity == Diagnostic.ERROR) {
+        if (!skipped.isEmpty() && inRange(skipped, lineOf(diagnostic, owner))) {
+            // T141: a check on a declaration that a missing `,` derailed -- its error says it all
+        } else if (severity == Diagnostic.ERROR) {
             String issueCode = (diagnostic instanceof AbstractValidationDiagnostic)
                     ? ((AbstractValidationDiagnostic) diagnostic).getIssueCode()
                     : null;
@@ -354,7 +397,22 @@ public class ValidationHelper {
         }
 
         for (Diagnostic child : diagnostic.getChildren()) {
-            collectCheckDiagnostics(child, result);
+            collectCheckDiagnostics(child, result, owner, skipped);
+        }
+    }
+
+    /** The line of a validator finding's source object in {@code owner}, or -1 (elsewhere, or unknown). */
+    private static int lineOf(Diagnostic diagnostic, Resource owner) {
+        try {
+            List<?> data = diagnostic.getData();
+            if (data == null || data.isEmpty() || !(data.get(0) instanceof EObject)
+                    || ((EObject) data.get(0)).eResource() != owner) {
+                return -1;
+            }
+            INode node = NodeModelUtils.findActualNodeFor((EObject) data.get(0));
+            return node == null ? -1 : node.getStartLine();
+        } catch (Exception e) {
+            return -1;
         }
     }
 

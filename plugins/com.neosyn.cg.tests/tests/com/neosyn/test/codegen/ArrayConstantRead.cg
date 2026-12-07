@@ -1,9 +1,8 @@
 package com.neosyn.test.codegen;
 
 // Regression fixture, TRAPS T45 (see ArrayWritePortTest): an array read at a CONSTANT index --
-// AES's `win[Nk - 1]` shape. Verilog gives it a write port (Yosys maps it to RAM all the same);
-// VHDL must not, because GHDL's synthesis keeps no memory with a constant-address read and the
-// port would only add registers (measured on AES: 1791 -> 1883 LUT).
+// AES's `win[Nk - 1]` shape. Both HDLs give it a write port; VHDL also reads it through a
+// constant address signal (TRAPS T325: at the literal index Vivado infers no memory).
 network ArrayConstantRead {
 	out push u8 t;
 

@@ -15,8 +15,13 @@ public class SimulateParams {
 
     private String uri;
     private String entityName;  // Optional: specific entity to simulate
-    private int maxCycles = 10000;  // Maximum simulation cycles
+    // TRAPS T252: the cycle limit of the run; null = the simulator's default (10 000 000). It was an
+    // int defaulting to 10000 that nothing read, so a client's value was silently ignored.
+    private Integer maxCycles;
     private boolean generateVcd = true;  // Generate VCD waveform
+    // TRAPS T298: wall-clock limit for the simulation process, seconds; null = the default (300), 0 = no limit.
+    // The command line sets it from --timeout; VS Code leaves it unset.
+    private Integer timeoutSeconds;
 
     public SimulateParams() {
     }
@@ -41,11 +46,11 @@ public class SimulateParams {
         this.entityName = entityName;
     }
 
-    public int getMaxCycles() {
+    public Integer getMaxCycles() {
         return maxCycles;
     }
 
-    public void setMaxCycles(int maxCycles) {
+    public void setMaxCycles(Integer maxCycles) {
         this.maxCycles = maxCycles;
     }
 
@@ -55,5 +60,13 @@ public class SimulateParams {
 
     public void setGenerateVcd(boolean generateVcd) {
         this.generateVcd = generateVcd;
+    }
+
+    public Integer getTimeoutSeconds() {
+        return timeoutSeconds;
+    }
+
+    public void setTimeoutSeconds(Integer timeoutSeconds) {
+        this.timeoutSeconds = timeoutSeconds;
     }
 }

@@ -8,9 +8,11 @@ package com.neosyn.test.codegen;
 // regs[k >> 1]. Steps 2m and 2m+1 share k >> 1, so every write is read back on the VERY NEXT
 // cycle (the case a write port must forward), and every fourth step writes nothing.
 //
-// The checker keeps its own model and reads it back AFTER writing it, so the model is never the
-// array shape the compiler turns into a RAM: a fault in that transformation cannot hide by
-// breaking the model and the design the same way.
+// The checker keeps its own model and reads it back AFTER writing it in the same action. Until S216
+// that shape was never ported; now it is, with a same-cycle forward (the read must see the value
+// just written), and the read-back assert below checks that forward 3 steps in 4. What keeps a
+// fault from hiding by breaking the model and the design the same way is the fixed last pair
+// (459 845), produced by the bytecode simulator, which does not run this transformation.
 network ArrayWritePort {
 
 	src = new task {

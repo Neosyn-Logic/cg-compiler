@@ -1092,6 +1092,7 @@ public class FunctionTransformer extends CgSwitch<EObject>implements Transformer
 			// creates local variable and adds it to this procedure
 			Var var = builder.transformLocal(variable);
 			builder.getProcedure().getLocals().add(var);
+			builder.noteDeclaration(variable, var);
 
 			// assign a value (if any) to the variable
 			CgExpression value = (CgExpression) variable.getValue();

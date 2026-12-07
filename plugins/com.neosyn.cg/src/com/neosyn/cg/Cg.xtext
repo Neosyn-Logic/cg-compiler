@@ -17,21 +17,28 @@ import "http://www.neosyn.io/cg/Cg"
 ///////////////////////////////////////////////////////////////////////////////
 
 Module:
-	'package' package = QualifiedName ';'
+	// Optional (Redesign #3, 11-10): a file without it takes its package from its path --
+	// CgUtil.packageOf, which every reader of the package goes through.
+	('package' package = QualifiedName ';')?
 	(imports += Import)*
-	// File-scope declarations: a run of const/typedef/struct/enum after the imports
-	// parses into ONE implicit Bundle, so nothing downstream needs to know about them
-	// -- CgEntity already covers Bundle, and a bundle already holds exactly these
-	// members. They must precede the entities so a file has at most one such bundle.
-	// The name and the wildcard import that puts them in scope are filled in after
-	// parsing (see CgImplicitBundle).
-	(entities += ImplicitBundle)?
-	(entities += CgEntity)*
+	// File-scope declarations: each run of const/typedef/struct/enum parses into an
+	// implicit Bundle, so nothing downstream needs to know about them -- CgEntity already
+	// covers Bundle, and a bundle already holds exactly these members. Runs may sit
+	// anywhere between the entities (Redesign #5, 11-10: 13 of 149 model drafts put one
+	// after a task), so a file can hold several; CgImportedNamespaceScopeProvider puts
+	// every one in scope for the whole file, and TopEntitiesLoader.nameImplicitBundle
+	// names the n-th `<file>_pkg`, `<file>_pkg2`, ...
+	(entities += ImplicitBundle | entities += CgEntity)*
 ;
 
 // No `bundle X { }` wrapper: `{Bundle}` constructs one from the declarations alone.
 // Unambiguous against CgEntity because those start with `bundle`/`task`/`network`,
 // none of which can begin a declaration.
+// Since Redesign #5 a declaration after a run may either continue that run's bundle or start a
+// new one in Module's loop: ANTLR reports it (22 x warning 200 at this rule) and takes the first
+// alternative, continuing the run -- the intended parse. Do NOT silence it with `=>` predicates:
+// tried 11-10 (s215k), a malformed declaration then failed the predicate and lost its specific
+// message ("a `const` needs a type", T50's array rule) to "loop did not match anything".
 ImplicitBundle returns Bundle:
 	{Bundle} (structs += Struct | enums += Enum | types += Typedef | decls += VarDecl)+
 ;
@@ -47,6 +54,31 @@ QualifiedName:
 
 ValidID:
 	ID;
+
+// CONTEXTUAL keywords (Redesign #7, 11-10): keywords a model reaches for as an ordinary name, that the
+// grammar can still tell from the keyword by position. Measured on the 149 model drafts of
+// bench/drafts-1109 (and the 219 of the full harvest): `out` as a port (2 drafts) and as an instance
+// (2 more), `ready` as a state variable, `sync` as a local and as a struct field. `in` and `ack` had
+// earlier model/doc cases (`int<32> in = x.read();`, T49; `in stream u8 in;`, M3; `out push bool ack;`
+// in the public docs). Every other keyword hit in the drafts was the word misused as SYNTAX, not a
+// name, so the rest stay reserved.
+//
+// Types, entities, packages and imports keep the plain `ValidID`, so a type is never one of these
+// words: that is what keeps `out x;` in a task body a PORT and not a variable of type `out`.
+//
+// Two rules, because of the `.`: `x.ready` is the handshake test of port `x` (ExpressionVariable),
+// so a name that is ever reached AFTER a dot -- a port (`inst.port` in a network), a struct field,
+// an enum literal, and every segment of a VarRef or member chain after the first -- uses
+// `MemberName`, which leaves out `ready`. A name only ever reached bare -- a state variable, a
+// local, a parameter, a function, an instance -- uses `VarName`, which allows it.
+//
+// NEVER add `reads`/`writes` (they end `inst.reads(...)` / `inst.port.reads(...)` in Connect), or
+// `write` (`x.write(...)`), or `this`: each is the token that ends a dotted chain.
+VarName:
+	ID | 'in' | 'out' | 'sync' | 'ready' | 'ack';
+
+MemberName:
+	ID | 'in' | 'out' | 'sync' | 'ack';
 
 CgEntity: Bundle | Task | Network;
 
@@ -80,7 +112,7 @@ Task:
 // ExpressionAdditive (not CgExpression) so the closing `>` of the parameter list
 // is never swallowed by a relational/shift operator (the C++ `>` template trap).
 GenericParam returns Variable:
-	type=CgType name=ValidID ('=' value=ExpressionAdditive)?
+	type=CgType name=VarName ('=' value=ExpressionAdditive)?
 ;
 
 Bundle:
@@ -139,12 +171,18 @@ Network:
 	'}'
 ;
 
+// `dut.reads(a, b)` wires dut's free inputs IN ORDER; `dut.x.reads(a)` names the one it wires
+// (Redesign #6, 11-10: models wrote the named form and got "Couldn't resolve reference to Inst
+// 'dut.x'" -- 315 times in 10 agent runs -- because the instance was a QualifiedName that
+// swallowed the port). An instance is one name in its network; VarName/MemberName also admit the
+// contextual keywords (Redesign #7), and `reads`/`writes` are in neither, so `.port` stays decidable.
 Connect:
-	(instance = [Inst|QualifiedName] | this ?= 'this') '.' type=('reads' | 'writes') '(' ports += VarRef (',' ports += VarRef)* ')' ';'
+	(instance = [Inst|VarName] | this ?= 'this') ('.' port = MemberName)? '.' type=('reads' | 'writes')
+		'(' ports += VarRef (',' ports += VarRef)* ')' ';'
 ;
 
 Inst:
-	name=ValidID '=' 'new'
+	name=VarName '=' 'new'
 		// L3 Generics iter #2: positional type arguments, e.g. `new FIFO<8, 16>()`.
 		// Zipped against the target's formal `params` (by order) into the property
 		// map the monomorphization engine already consumes. ExpressionAdditive
@@ -184,15 +222,15 @@ Typedef: 'typedef' type=CgType name=ValidID ';';
 // struct declaration (L1; see .claude/L1_STRUCT_DESIGN.md)
 Struct: 'struct' name=ValidID '{'
 	(fields += StructField)*
-'}';
-StructField returns Variable: type=CgType name=ValidID ';';
+'}' ';'?; // the C `};` habit (Redesign #4b) is accepted
+StructField returns Variable: type=CgType name=MemberName ';';
 
 // enum declaration (L2 iter #1+#2; see .claude/L2_ENUM_DESIGN.md)
 // iter #2: optional `: u<N>` underlying type and optional `LIT = N` explicit value.
 Enum: 'enum' name=ValidID (':' underlying=TypeDecl)? '{'
-	literals += EnumLiteral (',' literals += EnumLiteral)*
-'}';
-EnumLiteral returns Variable: name=ValidID ('=' value=CgExpression)?;
+	literals += EnumLiteral (',' literals += EnumLiteral)* ','?
+'}' ';'?; // a trailing `,` and the C `};` habit (Redesign #4b) are accepted
+EnumLiteral returns Variable: name=MemberName ('=' value=CgExpression)?;
 
 PortDecl: SinglePortDecl | MultiPortDecl;
 SinglePortDecl: direction=('in' | 'out') ports += PortDef (',' ports += PortDef)* ';';
@@ -232,7 +270,7 @@ SyncPortDef returns PortDef: (ready?='ready' | ack?='ack' | stream?='stream' | c
 // element, named `W_0`..`W_3`, each keeping the declared interface and its own handshake.
 // That is exactly the shape the old "declare one port per element" diagnostic told people to
 // write by hand (TRAPS T50). `dimensions` is the feature StateVar and LocalVar already use.
-PortVariable returns Variable: (type = CgType)? name = ValidID ('[' dimensions += CgExpression ']')*;
+PortVariable returns Variable: (type = CgType)? name = MemberName ('[' dimensions += CgExpression ']')*;
 
 // variable/function declaration
 VarDecl:
@@ -244,15 +282,15 @@ VarDecl:
 ;
 
 Function returns Variable:
-	name = ValidID
+	name = VarName
 	'(' (parameters += Parameter (',' parameters += Parameter)*)? ')'
 	body = Block
 ;
 
 StateVar returns Variable:
-	name = ValidID ('[' dimensions += CgExpression ']')* ('=' value=Value)?;
+	name = VarName ('[' dimensions += CgExpression ']')* ('=' value=Value)?;
 
-Parameter returns Variable: type = CgType name = ValidID;
+Parameter returns Variable: type = CgType name = VarName;
 
 // initial value
 Value returns CgExpression: ExpressionList | CgExpression;
@@ -263,7 +301,7 @@ ExpressionList:
 // statements
 ///////////////////////////////////////////////////////////////////////////////
 
-VarRef: objects += [Named|ValidID] ('.' objects += [Named|ValidID])*;
+VarRef: objects += [Named|VarName] ('.' objects += [Named|MemberName])*;
 
 StatementAssign:
 	(	(op='++' | op='--') target=ExpressionVariable )
@@ -296,21 +334,78 @@ StatementContinue: {StatementContinue} 'continue' ';';
 
 StatementFor returns StatementLoop:
 	'for' '(' init = (StatementAssign | StatementVariable)? ';' condition=CgExpression ';' after=StatementAssign? ')'
-		body = Block;
+		body = Body;
 
 StatementIdle: {StatementIdle} 'idle' '(' numCycles=CgExpression ')' ';';
 
+// Brace-less one-statement bodies (Redesign #4b, 11-10: C's `if (x) y = 1;`, 8 of 149 model
+// drafts). `else if` and a dangling `else` are settled by predicates, as in C: `else if` continues
+// the chain, and an `else` belongs to the NEAREST `if` (`if (a) if (b) x; else y;` -> the inner).
 StatementIf:
 	branches += Branch
-	('else' branches += Branch)*
-	('else' branches += BranchElse)?;
+	(=>('else' 'if') branches += BranchElseIf)*
+	(=>'else' branches += BranchElse)?;
 
 Branch:
 	'if' '(' condition = CgExpression ')'
-		body = Block;
+		body = Body;
+
+BranchElseIf returns Branch:
+	'(' condition = CgExpression ')'
+		body = Body;
 
 BranchElse returns Branch:
-	body = Block;
+	body = Body;
+
+// A body: a braced Block, or ONE statement, held in a Block of its own so nothing downstream
+// sees a difference. A function body keeps its braces.
+Body returns Block:
+	Block | OneStatement;
+
+OneStatement returns Block: {Block}
+	stmts += Statement;
+
+// `switch (st) { case A: ...; break; case B, C: ... default: ... }` (Redesign #4, 11-10: 24 of 149
+// model drafts wrote one). It parses straight into the if/else-if tree every later stage already
+// knows: a case is a Branch whose condition, `selector == label || ...`, CgLinker builds after
+// linking from `selector` and `labels`. No case falls through -- as in a Verilog `case`, a case ends
+// at the next label -- and a `break` that ends a case is consumed here, so it never reaches the
+// statement list (where it would break the enclosing LOOP). Stacked labels with nothing between
+// them (`case A: case B: body`) share the body. `default` comes last.
+StatementSwitch returns StatementIf:
+	'switch' '(' selector = CgExpression ')' '{'
+		branches += SwitchCase*
+		(branches += SwitchDefault)?
+	'}';
+
+SwitchCase returns Branch:
+	('case' labels += ExpressionOr (',' labels += ExpressionOr)* ':')+
+	body = CaseBody;
+
+SwitchDefault returns Branch:
+	'default' ':' body = CaseBody;
+
+CaseBody returns Block: {Block}
+	(	'{' stmts += CaseStatement* ('break' ';')? '}' ('break' ';')?
+	|	stmts += CaseStatement* ('break' ';')?
+	);
+
+// Statement without StatementBreak: a case's own `break` is the CaseBody's keyword above.
+CaseStatement returns Statement:
+	(StatementAssign ';')
+	| StatementAssert
+	| StatementContinue
+	| StatementFence
+	| StatementFor
+	| StatementIdle
+	| StatementIf
+	| StatementLabeled
+	| StatementPrint
+	| StatementReturn
+	| StatementSwitch
+	| (StatementVariable ';')
+	| StatementWhile
+	| StatementWrite;
 
 StatementLabeled: label=ID ':' stmt=Statement;
 
@@ -327,11 +422,11 @@ StatementVariable:
 	variables += LocalVar (',' variables += LocalVar)*;
 
 LocalVar returns Variable:
-	name = ValidID ('[' dimensions += CgExpression ']')* ('=' value=Value)?;
+	name = VarName ('[' dimensions += CgExpression ']')* ('=' value=Value)?;
 
 StatementWhile returns StatementLoop:
 	'while' '(' condition=CgExpression ')'
-		body = Block;
+		body = Body;
 
 StatementWrite:
 	// The index list is what lets `y[0].write(v);` reach an array port element. It shares a
@@ -361,6 +456,7 @@ Statement:
 	| StatementLabeled
 	| StatementPrint
 	| StatementReturn
+	| StatementSwitch
 	| (StatementVariable ';')
 	| StatementWhile
 	| StatementWrite;
@@ -412,7 +508,7 @@ ExpressionCast:
 
 ExpressionVariable:
 	source=VarRef ('[' (=> sliceHigh=SliceBound ':' sliceLow=SliceBound | indexes += CgExpression) ']')*
-		('.' members += [Named|ValidID])*
+		('.' members += [Named|MemberName])*
 		('.' ready = 'ready')?
 		('(' (parameters += CgExpression (',' parameters += CgExpression)*)? ')')?;
 
@@ -450,7 +546,9 @@ ExpressionString: value=STRING;
 
 terminal BOOL returns ecore::EBoolean: 'true' | 'false';
 
-terminal INTEGER returns ecore::EBigInteger: DECIMAL | OCTAL | HEXADECIMAL | BINARY;
+// An optional C `u`/`U` suffix (`0xA5u`, Redesign #4b) is accepted and ignored: a literal's width
+// comes from its value and its context in C⏚, never from a suffix.
+terminal INTEGER returns ecore::EBigInteger: (DECIMAL | OCTAL | HEXADECIMAL | BINARY) ('u' | 'U')?;
 
 terminal CHAR returns ecore::EBigInteger: "'" (ESCAPED_CHAR | (!('\\'|"'"))) "'";
 

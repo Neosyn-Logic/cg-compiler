@@ -17,7 +17,9 @@ import static com.neosyn.models.util.SwitchUtil.DONE;
 import static com.neosyn.models.util.SwitchUtil.visit;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EObject;
@@ -48,6 +50,7 @@ import com.neosyn.cg.services.VoidCxSwitch;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.State;
 import com.neosyn.models.dpn.Transition;
+import com.neosyn.models.graph.Edge;
 import com.neosyn.models.util.SwitchUtil;
 import com.neosyn.models.util.Void;
 
@@ -58,6 +61,12 @@ import com.neosyn.models.util.Void;
 public abstract class AbstractCycleScheduler extends VoidCxSwitch {
 
 	private Deque<String> callChain = new ArrayDeque<>();
+
+	/**
+	 * The transitions that entered a loop header when it was created, in visiting order (TRAPS
+	 * T77). Only {@link CycleScheduler} uses them, after the whole FSM is built.
+	 */
+	protected final List<Transition> loopEntries = new ArrayList<>();
 
 	protected final ScheduleFsm schedule;
 
@@ -212,6 +221,12 @@ public abstract class AbstractCycleScheduler extends VoidCxSwitch {
 
 		// save 'fork' state
 		State fork = transition.getSource();
+
+		// TRAPS T77: remember how this loop is entered, so CycleScheduler can fold an init-only
+		// entry cycle onto the edges that reach it (see CycleScheduler.foldLoopEntries)
+		for (Edge edge : fork.getIncoming()) {
+			loopEntries.add((Transition) edge);
+		}
 
 		// pre-create the loop-exit state when the body breaks, so a `break`
 		// visited mid-body has a concrete state to jump to (the exit edge is

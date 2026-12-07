@@ -42,8 +42,8 @@ import com.neosyn.models.dpn.Entity;
  * multiplexers (the RISC-V core's 32 x 32 register file and two 8-Kbit memories among them).
  * ArrayWritePort gives such an array one registered write port; the checks below are that it is
  * done (text), that nothing a design observes changes (simulation), and that it is now a RAM
- * (Yosys). The checker's own model reads an element back after writing it, so it must keep the
- * old form -- the fixture's control that the transformation is not applied where it is not exact.
+ * (Yosys). The checker's own model reads an element back after writing it in the same action: since
+ * S216 it is ported too, with a same-cycle forward, which its read-back assert exercises.
  */
 @InjectWith(CustomCgInjectorProvider.class)
 @RunWith(XtextRunner.class)
@@ -57,9 +57,12 @@ public class ArrayWritePortTest extends AbstractVerilogCodegenTest {
 		String dut = read(DIR + "ArrayWritePort_dut.v");
 		assertTrue("one clock-only write of the array:\n" + dut, dut.contains("regs[regs_waddr] <= regs_wdata;"));
 		assertFalse("no whole-array local copy:\n" + dut, dut.contains("local_regs"));
+		// S216: an array read AFTER its write in the same action is ported too, with a forward
 		String chk = read(DIR + "ArrayWritePort_chk.v");
-		assertTrue("an array read after its write keeps the local copy:\n" + chk, chk.contains("local_model"));
-		assertFalse("...and gets no write port:\n" + chk, chk.contains("model_we"));
+		assertTrue("an array read after its write gets a write port:\n" + chk, chk.contains("model[model_waddr] <= model_wdata;"));
+		assertFalse("...no whole-array local copy:\n" + chk, chk.contains("local_model"));
+		// the forward's locals are folded away by the later passes (no name to look for); that the read
+		// after the write sees the new value is the read-back assert in writePortChangesNothingTheDesignObserves
 	}
 
 	@Test
@@ -85,7 +88,7 @@ public class ArrayWritePortTest extends AbstractVerilogCodegenTest {
 		String sim = run(Arrays.asList("vvp", "-n", vvp.getPath()));
 		assertFalse("every check passes:\n" + sim, sim.contains("Assertion failed"));
 		assertTrue("the checker reaches its last step, with the values of every back end:\n" + sim,
-				sim.contains("RESULT finished") && sim.contains("last pair 1cb 34d"));
+				sim.contains("RESULT finished") && sim.contains("last pair 459 845"));
 	}
 
 	@Test
@@ -100,9 +103,8 @@ public class ArrayWritePortTest extends AbstractVerilogCodegenTest {
 	}
 
 	/**
-	 * An array read at a constant index (AES's {@code win[Nk - 1]}): Verilog ports it (Yosys still
-	 * maps it to RAM), VHDL leaves it -- GHDL's synthesis keeps no memory with a constant-address
-	 * read, so a port would only add registers.
+	 * An array read at a constant index (AES's {@code win[Nk - 1]}) is ported: Yosys and Vivado map
+	 * it to RAM.
 	 */
 	@Test
 	public void arrayReadAtAConstantIndexIsPortedInVerilog() throws Exception {

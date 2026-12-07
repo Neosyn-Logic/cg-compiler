@@ -25,6 +25,7 @@ import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.cg.cg.CgFactory;
 import com.neosyn.cg.cg.ExpressionBinary;
 import com.neosyn.cg.cg.ExpressionBoolean;
+import com.neosyn.cg.cg.ExpressionCast;
 import com.neosyn.cg.cg.ExpressionFloat;
 import com.neosyn.cg.cg.ExpressionIf;
 import com.neosyn.cg.cg.ExpressionInteger;
@@ -39,6 +40,7 @@ import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.ir.OpBinary;
 import com.neosyn.models.ir.OpUnary;
 import com.neosyn.models.ir.Type;
+import com.neosyn.models.ir.TypeInt;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.util.ValueUtil;
 
@@ -104,6 +106,42 @@ public class Evaluator extends CgSwitch<Object> {
 	@Override
 	public Object caseExpressionBoolean(ExpressionBoolean expression) {
 		return expression.isValue();
+	}
+
+	/**
+	 * TRAPS T208. There was no case for a cast, so {@code (u32) START} evaluated to null and a
+	 * state variable initialised with it silently started at 0 -- in the simulator and in the
+	 * generated reset -- while {@code u32 c = START;} was right. A cast of an integer to an
+	 * integer type wraps it to that type's width and signedness, as the cast does at run time; a
+	 * cast to bool is a test against 0; any other value is returned unchanged.
+	 */
+	@Override
+	public Object caseExpressionCast(ExpressionCast expression) {
+		Object value = doSwitch(expression.getExpression());
+		if (!ValueUtil.isInt(value)) {
+			return value;
+		}
+		Type type = instantiator.computeType(entity, expression);
+		if (type == null) {
+			return value;
+		}
+		BigInteger v = (BigInteger) value;
+		if (type.isBool()) {
+			return v.signum() != 0;
+		}
+		if (!type.isInt()) {
+			return value;
+		}
+		int size = getSize(type);
+		if (size <= 0) {
+			return value;
+		}
+		BigInteger modulus = BigInteger.ONE.shiftLeft(size);
+		BigInteger wrapped = v.mod(modulus);
+		if (((TypeInt) type).isSigned() && wrapped.testBit(size - 1)) {
+			wrapped = wrapped.subtract(modulus);
+		}
+		return wrapped;
 	}
 
 	@Override

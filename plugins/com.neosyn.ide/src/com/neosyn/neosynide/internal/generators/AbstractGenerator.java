@@ -52,7 +52,7 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 	/** The target vendor of this run -- see {@link ICodeGenerator#setTarget}. */
 	private String targetVendor = TARGET_GENERIC;
 
-	/** The design roots of this run: the only networks a vendor rule may change. */
+	/** The networks a vendor rule may change: the design roots, plus multi-clock sub-networks fed the raw reset (T312). */
 	private Set<String> designRoots = new LinkedHashSet<>();
 
 	@Override
@@ -69,7 +69,8 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 	/**
 	 * A reset release synchronizer goes into a DESIGN ROOT whenever a vendor is targeted -- amd, intel and
 	 * lattice alike (decision S181): asynchronous assertion, synchronous release per clock domain.
-	 * {@code generic} keeps today's HDL, and sub-networks and testbenches never get one.
+	 * {@code generic} keeps today's HDL, and testbenches never get one. Sub-networks do not either, except one the
+	 * caller adds to the set because it spans 2+ clock domains in its parent and so receives the RAW reset (T312).
 	 */
 	@Override
 	public boolean synchronizesResets(Entity entity) {
@@ -227,6 +228,8 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 	public void fullBuild(Entity entity) {
 		copyLibraries();
 		prepare(entity);
+		// TRAPS T206: the root's own stream outputs face a standard valid/ready consumer
+		prepareRoots(DpnFactory.eINSTANCE.collectEntities(entity));
 		for (Entity ent : DpnFactory.eINSTANCE.collectEntities(entity)) {
 			transform(ent);
 			print(ent);

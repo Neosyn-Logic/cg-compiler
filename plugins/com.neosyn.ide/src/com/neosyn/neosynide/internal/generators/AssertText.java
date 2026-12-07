@@ -96,8 +96,75 @@ public final class AssertText {
 					}
 				}
 			}
+			String state = stateCopied(var, expr, 0);
+			if (state != null) {
+				return state;
+			}
 		}
 		return new ExpressionPrinter().toString(expr);
+	}
+
+	/**
+	 * T45 option C: the name of the state variable {@code var} is the compiler's copy of, or null. When
+	 * one action does several arms (`if (a.available()) { nh = nh + 1; }`), a state variable is loaded
+	 * once and merged across the arms, so the assert names a temporary with SEVERAL defs -- `nh_0_3`, or
+	 * StoreOnce's `local_got_x_3` -- that the single-def rule above does not resolve. Printed as the
+	 * state variable when (1) its name is that variable's with an optional `local_` prefix and `_<n>`
+	 * suffixes, and (2) one of its defs loads that variable or copies it, directly or through another
+	 * such copy -- so a local the user named, which no def ties to the variable, keeps its name.
+	 */
+	private static String stateCopied(Var var, EObject context, int depth) {
+		if (var == null || !var.isLocal() || var.getName() == null || depth > 4) {
+			return null;
+		}
+		Entity entity = EcoreHelper.getContainerOfType(context, Entity.class);
+		if (entity == null) {
+			return null;
+		}
+		String name = var.getName().startsWith("local_") ? var.getName().substring(6) : var.getName();
+		for (String candidate = name; ; candidate = candidate.replaceFirst("_[0-9]+$", "")) {
+			Var state = stateVar(entity, candidate);
+			if (state != null && state != var && definedFrom(var, state, context, depth)) {
+				return state.getName();
+			}
+			if (!candidate.matches(".*_[0-9]+")) {
+				return null;
+			}
+		}
+	}
+
+	private static Var stateVar(Entity entity, String name) {
+		for (Var v : entity.getVariables()) {
+			if (name.equals(v.getName())) {
+				return v;
+			}
+		}
+		return null;
+	}
+
+	/** Whether a def of {@code var} loads {@code state}, or copies it or a copy of it. */
+	private static boolean definedFrom(Var var, Var state, EObject context, int depth) {
+		for (com.neosyn.models.ir.Def d : var.getDefs()) {
+			EObject def = d.eContainer();
+			if (def instanceof InstLoad && ((InstLoad) def).getSource() != null
+					&& ((InstLoad) def).getIndexes().isEmpty()
+					&& ((InstLoad) def).getSource().getVariable() == state) {
+				return true;
+			}
+			if (def instanceof InstAssign) {
+				Expression bare = ((InstAssign) def).getValue();
+				while (bare instanceof ExprResize || bare instanceof ExprTypeConv) {
+					bare = bare instanceof ExprResize ? ((ExprResize) bare).getExpr() : ((ExprTypeConv) bare).getExpr();
+				}
+				if (bare instanceof ExprVar && ((ExprVar) bare).getUse() != null) {
+					Var src = ((ExprVar) bare).getUse().getVariable();
+					if (src == state || state.getName().equals(stateCopied(src, context, depth + 1))) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	/**

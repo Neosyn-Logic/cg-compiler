@@ -20,6 +20,8 @@ public class GenerateParams {
     private String targetVendor;
     // simple or qualified entity name: emit only it and what it uses (null = everything)
     private String top;
+    // clock port name -> period in ns, for the constraints file (#252; a clock not listed gets 10 ns + EDIT)
+    private java.util.Map<String, Double> clockPeriods;
 
     public GenerateParams() {
     }
@@ -67,5 +69,13 @@ public class GenerateParams {
 
     public void setTop(String top) {
         this.top = top;
+    }
+
+    public java.util.Map<String, Double> getClockPeriods() {
+        return clockPeriods;
+    }
+
+    public void setClockPeriods(java.util.Map<String, Double> clockPeriods) {
+        this.clockPeriods = clockPeriods;
     }
 }

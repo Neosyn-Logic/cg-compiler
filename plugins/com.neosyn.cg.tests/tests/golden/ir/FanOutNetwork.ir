@@ -12,6 +12,6 @@
     <vertices xsi:type="com.neosyn.models.dpn:Instance" outgoing="#//@graph/@edges.0 #//@graph/@edges.1"
         entity="Producer.ir#/" name="source" properties="{&quot;entityType&quot;:&quot;com.neosyn.test.golden.Producer&quot;,&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
     <vertices xsi:type="com.neosyn.models.dpn:Instance" incoming="#//@graph/@edges.0 #//@graph/@edges.1"
-        entity="FanOutNetwork_adder.ir#/" name="adder" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
+        entity="FanOutNetwork_adder.ir#/" name="adder" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;},&quot;entityType&quot;:&quot;com.neosyn.test.golden.FanOutNetwork_adder&quot;}"/>
   </graph>
 </com.neosyn.models.dpn:DPN>

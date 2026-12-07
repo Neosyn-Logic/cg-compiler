@@ -1,0 +1,546 @@
+/*
+ * TRAPS T77: a loop whose header follows a cycle boundary was entered through a cycle that only
+ * ran its init (`i = 0`), on every entry. CycleScheduler.foldLoopEntries moves such an init onto
+ * the edges that enter it. Each network asserts BOTH the values (a hash of everything the dut
+ * wrote, in order) and the exact clock count at which the last value arrives, so a change in
+ * either is caught on every backend (bytecode, iverilog, ghdl, Verilator).
+ *
+ * The values are the ones main produced before the change; `cyc` was one clock higher per folded
+ * loop entry (before -> after given on each network).
+ */
+package com.neosyn.test.pass.loopentry;
+
+// for at the top of loop(): re-entered every pass, the init rides the exit edge (cyc 18 -> 16)
+network LoopEntryForTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		void loop() {
+			for (i = 0; i < 4; i++) {
+				o.write(i);
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 12) {
+					assert(h == 6406);
+					assert(cyc == 16);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// while with `i = 0` written before it: same as F1 (cyc 18 -> 16)
+network LoopEntryWhileTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		void loop() {
+			i = 0;
+			while (i < 4) {
+				o.write(i);
+				i++;
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 12) {
+					assert(h == 6406);
+					assert(cyc == 16);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// for with a local `u8 i`: same as F1 (cyc 18 -> 16)
+network LoopEntryForLocalTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		void loop() {
+			for (u8 i = 0; i < 4; i++) {
+				o.write(i);
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 12) {
+					assert(h == 6406);
+					assert(cyc == 16);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// nested for: the inner init already shares the outer test cycle; the outer one folds (cyc 41 -> 39)
+network LoopEntryNestedTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		u8 j;
+		void loop() {
+			for (i = 0; i < 3; i++) {
+				for (j = 0; j < 2; j++) {
+					o.write((u8) (i * 4 + j));
+				}
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 18) {
+					assert(h == 2953);
+					assert(cyc == 39);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// init from an expression of a state variable changed after the loop (cyc 25 -> 21)
+network LoopEntryNonConstInitTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		u8 k = 1;
+		void loop() {
+			for (i = (u8) (k * 2); i < (u8) (k * 2 + 3); i++) {
+				o.write(i);
+			}
+			k = (u8) (k + 1);
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 15) {
+					assert(h == 65191);
+					assert(cyc == 21);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// a loop that runs zero times (cyc 10 -> 8)
+network LoopEntryZeroIterTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		u8 lim = 0;
+		void loop() {
+			for (i = 0; i < lim; i++) {
+				o.write(99);
+			}
+			o.write(7);
+			fence;
+			o.write(8);
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 6) {
+					assert(h == 62947);
+					assert(cyc == 8);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// NOT folded: the entry cycle also writes a port (cyc 18 -> 18)
+network LoopEntryAfterWriteSamePortTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		u8 x;
+		void loop() {
+			x++;
+			o.write(x);
+			for (i = 0; i < 4; i++) {
+				o.write(i);
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 15) {
+					assert(h == 11716);
+					assert(cyc == 18);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// loop after a fence: the init moves before the fence, the fence still separates the writes (cyc 21 -> 18)
+network LoopEntryAfterFenceTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		void loop() {
+			o.write(77);
+			fence;
+			for (i = 0; i < 4; i++) {
+				o.write(i);
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 15) {
+					assert(h == 43119);
+					assert(cyc == 18);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// a loop after a loop left by break: the init rides the break and the exit edges (cyc 39 -> 34)
+network LoopEntryBreakTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		u8 j;
+		void loop() {
+			for (i = 0; i < 10; i++) {
+				if (i == 3) {
+					break;
+				}
+				o.write(i);
+			}
+			for (j = 0; j < 2; j++) {
+				o.write((u8) (j + 40));
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 15) {
+					assert(h == 35746);
+					assert(cyc == 34);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// continue: its increment state is left alone, the loop() re-entry folds (cyc 74 -> 72)
+network LoopEntryContinueTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		void loop() {
+			for (i = 0; i < 6; i++) {
+				if (i == 2) {
+					continue;
+				}
+				if (i == 4) {
+					continue;
+				}
+				o.write(i);
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 12) {
+					assert(h == 28649);
+					assert(cyc == 72);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// the edge the init moves onto writes the variable the init reads (`x += 2; fence; for (i = x ...)`) (cyc 18 -> 15)
+network LoopEntryPredWritesInitVarTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		u8 x;
+		void loop() {
+			o.write(77);
+			x = (u8) (x + 2);
+			fence;
+			for (i = x; i < (u8) (x + 3); i++) {
+				o.write(i);
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 12) {
+					assert(h == 32424);
+					assert(cyc == 15);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// loop in a called function without parameters (cyc 18 -> 16)
+network LoopEntryLoopInFunctionTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		void emit() {
+			for (i = 0; i < 4; i++) {
+				o.write(i);
+			}
+		}
+		void loop() {
+			emit();
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 12) {
+					assert(h == 6406);
+					assert(cyc == 16);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// loop in setup()'s while (true) after a fence (cyc 24 -> 20)
+network LoopEntryWhileTrueInnerForTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		u8 k;
+		void setup() {
+			while (true) {
+				k = (u8) (k + 1);
+				fence;
+				for (i = 0; i < 3; i++) {
+					o.write((u8) (i + k));
+				}
+			}
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 12) {
+					assert(h == 60738);
+					assert(cyc == 20);
+					finished = true;
+				}
+			}
+		}
+	};
+}
+
+// NOT folded: loop in a function whose PARAMETER feeds the init (cyc 20 -> 20)
+network LoopEntryFunctionArgInitTest {
+	properties { test: { terminate: "mon.finished" } }
+
+	dut = new task {
+		out push u8 o;
+		u8 i;
+		u8 k = 5;
+		void emit(u8 base) {
+			for (i = base; i < (u8) (base + 3); i++) {
+				o.write(i);
+			}
+		}
+		void loop() {
+			emit(k);
+			k = (u8) (k + 7);
+		}
+	};
+
+	mon = new task {
+		bool finished;
+		u8 n;
+		u16 h;
+		u16 cyc;
+		void loop() {
+			cyc++;
+			if (dut.o.available()) {
+				u8 v = dut.o.read();
+				h = (u16) (h * 31 + v);
+				n++;
+				if (n == 12) {
+					assert(h == 5838);
+					assert(cyc == 20);
+					finished = true;
+				}
+			}
+		}
+	};
+}

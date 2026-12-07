@@ -11,6 +11,7 @@
 package com.neosyn.neosynide.internal.generators.verilog
 
 import com.neosyn.models.ir.ExprBinary
+import com.neosyn.models.ir.ExprInt
 import com.neosyn.neosynide.internal.generators.AssertText
 import com.neosyn.core.IPathResolver
 import com.neosyn.core.IProperties
@@ -36,6 +37,7 @@ import com.neosyn.models.ir.TypeInt
 import com.neosyn.models.ir.TypeString
 import com.neosyn.models.ir.Var
 import com.neosyn.models.ir.util.TypeUtil
+import com.neosyn.neosynide.internal.generators.PrintFormat
 import com.neosyn.models.ir.util.ValueUtil
 import com.neosyn.models.util.EcoreHelper
 import com.neosyn.neosynide.internal.generators.Namer
@@ -106,14 +108,31 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 	 */
 	def private CharSequence printIf(BlockIf block) {
 		val nested = elseIfOf(block)
+		// Write-forwarding is scoped to the arms (TRAPS T269). A store on the then arm never runs in
+		// the same cycle as a load on the else arm, but it was still pending when the else arm
+		// printed: `if (c) { m[i] = x; } else { v = m[i]; }` read `x` instead of `m[i]`. Hidden until
+		// StoreOnceTransformation(true) stopped copying such an array whole (0802a9f); with option C
+		// it hung the 8088 SoC tests. Each arm starts from the state before the `if`, and nothing
+		// an arm stored is pending after it -- a load after the `if` that can follow such a store is
+		// StoreOnceTransformation(true)'s case: it gives the array its local copy.
+		val array = pendingStoreArray
+		val index = pendingStoreIndexExpr
+		val value = pendingStoreValueExpr
+		val condition = doSwitch(block.condition)
+		val thenText = doSwitch(block.thenBlocks)
+		pendingStoreArray = array
+		pendingStoreIndexExpr = index
+		pendingStoreValueExpr = value
+		val elseText = if (nested !== null) printIf(nested) else if (block.elseRequired) doSwitch(block.elseBlocks) else null
+		resetWriteForwarding()
 		'''
-		if («doSwitch(block.condition)») begin
-		  «doSwitch(block.thenBlocks)»
+		if («condition») begin
+		  «thenText»
 		«IF nested !== null»
-		end else «printIf(nested)»
+		end else «elseText»
 		«ELSEIF block.elseRequired»
 		end else begin
-		  «doSwitch(block.elseBlocks)»
+		  «elseText»
 		end
 		«ELSE»
 		end
@@ -185,12 +204,24 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 			// executed read exactly like one where they all held, and runners called it a pass
 			// (TRAPS T112). `seen` is local to its named block and starts as X, which `!== 1'b1`
 			// reads as "not yet"; the block's name is fresh in the module.
+			//
+			// Under `ifdef FORMAL the same condition is ALSO an immediate SystemVerilog-style assert
+			// (Plane #253, founder 11-26: small step). A formal tool (SymbiYosys, `read -formal`) does
+			// not see the $display/$stop above -- it is translate_off and not a property -- so it had
+			// nothing to prove. FORMAL is defined only by the formal flow: simulation, synthesis and
+			// every other reader of this file are unchanged. It sits where the $display does, so it is
+			// checked exactly when the action that holds the assert fires.
+			//
+			// `$fatal(1)`, not `$stop` (TRAPS T247, founder 11-30): `$stop` ends `vvp -n` with exit
+			// status 0, so a CI job that checks the status passed a failing test. `$fatal(1)` exits
+			// 1 under iverilog (default, -g2005 and -g2012 alike) and Verilator lints it; GHDL's
+			// `severity failure` already exits 1. Our own runners read the text, not the status.
 			val block = namer.freshName("check")
 			'''
 			// synthesis translate_off
 			if ((«expr») !== 1'b1) begin
 			  $display("Assertion failed: «msg»«values»"«valueArgs»);
-			  $stop;
+			  $fatal(1);
 			end else begin : «block»
 			  reg seen;
 			  if (seen !== 1'b1) begin
@@ -199,6 +230,9 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 			  end
 			end
 			// synthesis translate_on
+			`ifdef FORMAL
+			assert («expr»);
+			`endif
 			'''
 		} else if (call.print) {
 			'''
@@ -209,9 +243,9 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		} else {
 			'''
 			«IF call.target === null»
-			«call.procedure.name»(«printCallParams(call.arguments)»);
+			«namer.getSafeName(call.procedure.name)»(«printCallParams(call.arguments)»);
 			«ELSE»
-			«namer.getName(call.target.variable)» = «call.procedure.name»(«printCallParams(call.arguments)»);
+			«namer.getName(call.target.variable)» = «namer.getSafeName(call.procedure.name)»(«printCallParams(call.arguments)»);
 			«ENDIF»
 			'''
 		}
@@ -221,7 +255,7 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		if (instReturn.value !== null) {
 			val procedure = EcoreHelper.getContainerOfType(instReturn, Procedure)
 			'''
-			«procedure.name» = «doSwitch(instReturn.value)»;
+			«namer.getSafeName(procedure.name)» = «doSwitch(instReturn.value)»;
 			'''
 		}
 	}
@@ -362,7 +396,9 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 	 * untested.
 	 */
 	def static boolean isArrayInlined(TypeArray type, EObject value) {
-		value !== null && !(type.elementType instanceof TypeFloat)
+		// TRAPS T14 (S231): float elements are inlined too, as real literals; they were the last
+		// array still read from a side .hex at an ABSOLUTE path (and $readmemh cannot load a real).
+		value !== null
 	}
 
 	/**
@@ -377,8 +413,8 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 	 *
 	 * An array with NO initial value is zeroed in place by an initial loop (S181 finding F8) — no
 	 * side file, no path, and a {@code u8 ram[65536]} stays one loop rather than 65536 assignments.
-	 * Only an INITIALISED array of {@code float} elements (see {@link #isArrayInlined}) still goes
-	 * through a side {@code .hex} and {@code $readmemh} at an absolute path — TRAPS T14, still open.
+	 * An initialised {@code float} array is inlined too, as real literals (TRAPS T14, S231): no
+	 * generated design reads a side file any more.
 	 */
 	def private printArrayInit(Entity entity, Var variable, CharSequence name) {
 		val type = variable.type as TypeArray
@@ -392,7 +428,7 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 			// zeros). Zero it in place instead: the same values at time 0, no file, no path.
 			val n = type.dimensions.fold(1)[acc, d|acc * d]
 			return '''
-			initial begin : «namer.getSafeName(variable.name + "_zero_init")»
+			initial begin : «namer.getSafeName(namer.baseName(variable) + "_zero_init")»
 			  integer init_i;
 			  for (init_i = 0; init_i < «n»; init_i = init_i + 1) begin
 			    «name»[init_i] = 0;
@@ -417,10 +453,12 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		// initialiser in that same order. So index i below addresses exactly the element that
 		// line i of the .hex used to.
 		val values = text.split("\\s+")
+		// a float element prints as its decimal value (VerilogHexPrinter.caseExprFloat): a real literal
+		val real = type.elementType instanceof TypeFloat
 		'''
 		initial begin
 			«FOR i : 0 ..< values.length»
-				«name»[«i»] = «size»'h«values.get(i)»;
+				«name»[«i»] = «IF real»«values.get(i)»«ELSE»«size»'h«values.get(i)»«ENDIF»;
 			«ENDFOR»
 		end
 		'''
@@ -505,12 +543,19 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		val args = new ArrayList<CharSequence>
 		format.append("\"")
 		args.add(format)
+		// An integer prints in signed decimal at its declared width, as in Fast Sim and VHDL (TRAPS
+		// T43, founder 2026-12-01; it was %0h, hex with no prefix). A constant -- often folded from a
+		// variable -- is written into the format as text: as a sized literal it printed its
+		// unsigned bits. A signed value goes through $signed, or %0d reads it unsigned.
 		for (expr : arguments) {
 			if (expr.exprString) {
 				format.append(doSwitch(expr))
+			} else if (expr instanceof ExprInt) {
+				format.append(PrintFormat.decimal(expr.value, TypeUtil.getType(expr)))
 			} else {
-				format.append("%0h")
-				args.add(doSwitch(expr))
+				format.append("%0d")
+				val CharSequence arg = doSwitch(expr)
+				args.add(if (PrintFormat.signed(TypeUtil.getType(expr))) "$signed(" + arg + ")" else arg)
 			}
 		}
 
@@ -520,7 +565,7 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 	
 	def printFunction(Procedure procedure) {
 		'''	
-		function «doSwitch(procedure.returnType)» «procedure.name»(«IF procedure.parameters.empty»input _dummy«ELSE»«FOR param : procedure.parameters SEPARATOR ', '»input «doSwitch(param)»«ENDFOR»«ENDIF»);
+		function «doSwitch(procedure.returnType)» «namer.getSafeName(procedure.name)»(«IF procedure.parameters.empty»input _dummy«ELSE»«FOR param : procedure.parameters SEPARATOR ', '»input «doSwitch(param)»«ENDFOR»«ENDIF»);
 		  «FOR local : procedure.locals»
 		  reg «doSwitch(local)»;
 		  «ENDFOR»

@@ -17,6 +17,11 @@ import static com.neosyn.cg.validation.IssueCodes.ERR_FRAMED_MISUSE;
 import static com.neosyn.cg.validation.IssueCodes.ERR_LOCAL_NOT_INITIALIZED;
 import static com.neosyn.cg.validation.IssueCodes.ERR_MULTIPLE_READS;
 import static com.neosyn.cg.validation.IssueCodes.ERR_NO_SIDE_EFFECTS;
+import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_DIRECTION;
+import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_INDEX;
+import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_PROPERTY;
+import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_WITHOUT_READ;
+import static com.neosyn.cg.validation.IssueCodes.ERR_WRITE_NOT_PORT;
 import static com.neosyn.cg.validation.IssueCodes.WARN_CROSS_INSTANCE_STATE_ACCESS;
 import static com.neosyn.models.util.SwitchUtil.check;
 import static org.eclipse.xtext.validation.CheckType.NORMAL;
@@ -83,9 +88,55 @@ public class ExpressionValidator extends AbstractDeclarativeValidator {
 
 	@Check
 	public void checkBreak(com.neosyn.cg.cg.StatementBreak stmt) {
-		if (!isInsideLoop(stmt)) {
-			error("'break' can only appear inside a loop", stmt, null,
-					com.neosyn.cg.validation.IssueCodes.ERR_LOOP_CTRL_OUTSIDE_LOOP);
+		// A case's own closing `break` never gets here: the grammar consumes it (CaseBody). One
+		// that does sits inside a block of a case, and after the switch is lowered to if/else it
+		// would break the enclosing LOOP, or nothing -- so it is refused, nearest construct first.
+		for (org.eclipse.emf.ecore.EObject c = stmt.eContainer(); c != null; c = c.eContainer()) {
+			if (c instanceof StatementLoop) {
+				return;
+			}
+			if (isSwitchCase(c)) {
+				error("A `break` leaves a `switch` only as the LAST statement of its case; this one is"
+						+ " inside a nested block of the case. C\u23DA cases never fall through, so the"
+						+ " case needs no early exit: put the rest of the case in an `else`.", stmt, null,
+						com.neosyn.cg.validation.IssueCodes.ERR_SWITCH);
+				return;
+			}
+		}
+		error("'break' can only appear inside a loop", stmt, null,
+				com.neosyn.cg.validation.IssueCodes.ERR_LOOP_CTRL_OUTSIDE_LOOP);
+	}
+
+	private static boolean isSwitchCase(org.eclipse.emf.ecore.EObject c) {
+		return c instanceof Branch && c.eContainer() instanceof com.neosyn.cg.cg.StatementIf
+				&& ((com.neosyn.cg.cg.StatementIf) c.eContainer()).getSelector() != null;
+	}
+
+	/** Redesign #4: `switch` takes a plain variable and holds at least one `case`. */
+	@Check
+	public void checkSwitch(com.neosyn.cg.cg.StatementIf stmt) {
+		CgExpression selector = stmt.getSelector();
+		if (selector == null) {
+			return;
+		}
+		// The selector is copied into every case's condition (CgLinker), so it must read the same
+		// value each time and have no effect: a port read or a call would happen once per case.
+		if (selector instanceof ExpressionVariable) {
+			ExpressionVariable var = (ExpressionVariable) selector;
+			com.neosyn.cg.cg.Variable v = var.getSource() == null ? null : var.getSource().getVariable();
+			if (v != null && (CgUtil.isPort(v) || CgUtil.isFunction(v) || !var.getParameters().isEmpty())) {
+				error("`switch` takes a variable, as in `switch (state)`: read the port or call the"
+						+ " function into a local first -- `u8 b = din.read(); switch (b) { ... }`.", stmt,
+						Literals.STATEMENT_IF__SELECTOR, com.neosyn.cg.validation.IssueCodes.ERR_SWITCH);
+			}
+		} else {
+			error("`switch` takes a variable, as in `switch (state)`: put the expression in a local"
+					+ " first -- `u8 k = a + b; switch (k) { ... }`.", stmt, Literals.STATEMENT_IF__SELECTOR,
+					com.neosyn.cg.validation.IssueCodes.ERR_SWITCH);
+		}
+		if (stmt.getBranches().stream().allMatch(b -> b.getLabels().isEmpty())) {
+			error("A `switch` needs at least one `case`.", stmt, Literals.STATEMENT_IF__SELECTOR,
+					com.neosyn.cg.validation.IssueCodes.ERR_SWITCH);
 		}
 	}
 
@@ -240,7 +291,7 @@ public class ExpressionValidator extends AbstractDeclarativeValidator {
 		// single IR port); checkArrayPortIndex handles that case and then calls
 		// checkPortProperty itself, so the direction rules apply to both.
 		if (!expr.getIndexes().isEmpty()) {
-			error("Port error: an input port cannot be used with indexes", expr, null);
+			error("Port error: an input port cannot be used with indexes", expr, null, ERR_PORT_INDEX);
 		}
 	}
 
@@ -250,18 +301,91 @@ public class ExpressionValidator extends AbstractDeclarativeValidator {
 	 * {@link #checkPortExpression}: without this they silently escaped every rule here, and
 	 * `y[1].write(y[0].read())` -- reading an OUTPUT port -- compiled clean.
 	 */
+	/**
+	 * True when the port that {@code expr} names (through the same instance path) is used with
+	 * {@code .read()} or {@code .available()} somewhere in the task that contains {@code expr}.
+	 */
+	private static boolean isReadOrTestedInTask(ExpressionVariable expr) {
+		Task task = EcoreUtil2.getContainerOfType(expr, Task.class);
+		VarRef ref = expr.getSource();
+		if (task == null || ref == null || ref.getVariable() == null) {
+			return true; // cannot tell: do not refuse
+		}
+		for (ExpressionVariable other : EcoreUtil2.getAllContentsOfType(task, ExpressionVariable.class)) {
+			String p = other.getPropertyName();
+			if (!PROP_READ.equals(p) && !PROP_AVAILABLE.equals(p)) {
+				continue;
+			}
+			// `x.read()` is ONE VarRef whose objects are [x, <fabricated `read`>] (CgLinkingService
+			// .linkObjects), so the bare reference's path [x] -- or [demux, falling] -- is a PREFIX
+			// of it, never equal to it (r79b: whole-list equality matched nothing).
+			VarRef o = other.getSource();
+			int n = ref.getObjects().size();
+			if (o != null && o.getObjects().size() >= n && o.getObjects().subList(0, n).equals(ref.getObjects())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The port method {@code name} is a typo of (at most 2 edits away), or null. */
+	private static String nearestPortMethod(String name) {
+		String best = null;
+		int bestDistance = 3;
+		for (String m : new String[] { PROP_READ, PROP_AVAILABLE, PROP_LAST, PROP_READY, "write" }) {
+			int d = editDistance(name.toLowerCase(), m);
+			if (d < bestDistance) {
+				best = m;
+				bestDistance = d;
+			}
+		}
+		return best;
+	}
+
+	private static int editDistance(String a, String b) {
+		int[] prev = new int[b.length() + 1];
+		int[] cur = new int[b.length() + 1];
+		for (int j = 0; j <= b.length(); j++) {
+			prev[j] = j;
+		}
+		for (int i = 1; i <= a.length(); i++) {
+			cur[0] = i;
+			for (int j = 1; j <= b.length(); j++) {
+				int sub = prev[j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1);
+				cur[j] = Math.min(sub, Math.min(prev[j] + 1, cur[j - 1] + 1));
+			}
+			int[] t = prev;
+			prev = cur;
+			cur = t;
+		}
+		return prev[b.length()];
+	}
+
 	private void checkPortProperty(ExpressionVariable expr, Port port) {
 		String prop = expr.getPropertyName();
 		InterfaceType iface = port.getInterface();
+		if (prop != null && !PROP_AVAILABLE.equals(prop) && !PROP_READ.equals(prop) && !PROP_LAST.equals(prop)
+				&& !PROP_READY.equals(prop)) {
+			// TRAPS T204 (repair F4): CgLinkingService fabricates a property for ANY unresolved name after a
+			// port, and nothing here knew `get`, so `y.write(x.get())` compiled clean -- as a read of x.
+			String near = nearestPortMethod(prop);
+			error("Port error: '" + port.getName() + "' has no '" + prop + "'"
+					+ (near == null ? "" : " -- did you mean '" + near + "()'?")
+					+ ": a port offers read() and, on a push or stream input, available(); last() on a framed "
+					+ "input; ready() on a ready output; an output is written with write(value)",
+					expr, null, ERR_PORT_PROPERTY);
+			return;
+		}
 		if (PROP_AVAILABLE.equals(prop)) {
 			if (port.getDirection() == Direction.OUTPUT || !iface.isSync()) {
 				error("Port error: '" + PROP_AVAILABLE
-						+ "' can only be used on 'sync' and 'ready' input ports", expr, null);
+						+ "' can only be used on 'sync' and 'ready' input ports", expr, null, ERR_PORT_PROPERTY);
 			}
 		} else if (PROP_READ.equals(prop)) {
 			if (port.getDirection() == Direction.OUTPUT) {
-				error("Port error: '" + PROP_READ + "' can only be used on input ports", expr,
-						null);
+				error("Port error: '" + PROP_READ + "' can only be used on input ports: '"
+						+ port.getName() + "' is an output, so this task writes it and never reads it",
+						expr, null, ERR_PORT_DIRECTION);
 			}
 		} else if (PROP_LAST.equals(prop)) {
 			Variable variable = expr.getSource() == null ? null : expr.getSource().getVariable();
@@ -272,14 +396,36 @@ public class ExpressionValidator extends AbstractDeclarativeValidator {
 		} else if (PROP_READY.equals(prop)) {
 			if (port.getDirection() == Direction.INPUT || !iface.isSyncReady()) {
 				error("Port error: '" + PROP_READY + "' can only be used on 'ready' output ports",
-						expr, null);
+						expr, null, ERR_PORT_PROPERTY);
 			}
 		} else if (port.getDirection() == Direction.OUTPUT) {
-			error("Port error: an output port can only be accessed with write", expr, null);
+			if (prop == null && expr.eContainer() instanceof StatementAssign
+					&& ((StatementAssign) expr.eContainer()).getTarget() == expr
+					&& ((StatementAssign) expr.eContainer()).getOp() != null) {
+				// the TARGET of an assignment: StructuralValidator.checkAssign decides -- legal for `=` on a
+				// bare output (its write, founder 11-10), else one message saying what to write instead
+				return;
+			}
+			error("Port error: an output port can only be accessed with write", expr, null,
+					com.neosyn.cg.validation.IssueCodes.ERR_PORT_ASSIGNED);
+		} else if (prop == null && iface.isSync() && !isReadOrTestedInTask(expr)) {
+			// TRAPS T214: `acc + x` on a push input that the task never reads. The simulator treated
+			// it as a read and waited for the input; the generated Verilog dropped the `x_valid` guard
+			// and used the data wires on every clock. Bare (wire) inputs are read by name, and stay
+			// allowed. So does a bare use of a port the task ALSO reads or tests (`din.read(); ...
+			// din ^ k` in AES AddRoundKey, `demux.falling` next to `demux.falling.available()` in
+			// RGMII): there the bare name is the value just read, and the shipped cores rely on it
+			// (r79 measured all four sites).
+			String name = expr.getSource().getVariable() == null ? "x"
+					: expr.getSource().getVariable().getName();
+			error("Port error: '" + name + "' is a " + (iface.isSyncReady() ? "stream" : "push") + " input: read it with '"
+					+ name + ".read()' -- a bare '" + name + "' is not a read, and the generated"
+					+ " hardware would not wait for a value", expr, null, ERR_PORT_WITHOUT_READ);
 		}
 
 		if (!expr.getParameters().isEmpty()) {
-			error("Port error: the '" + prop + "' function does not accept arguments", expr, null);
+			error("Port error: the '" + prop + "' function does not accept arguments", expr, null,
+					ERR_PORT_PROPERTY);
 		}
 	}
 
@@ -294,11 +440,11 @@ public class ExpressionValidator extends AbstractDeclarativeValidator {
 		String name = portVar == null ? "?" : portVar.getName();
 		if (expr.getIndexes().isEmpty()) {
 			error("Port error: '" + name + "' is an array port and must be indexed to select "
-					+ "one element, for example '" + name + "[0].read()'", expr, null);
+					+ "one element, for example '" + name + "[0].read()'", expr, null, ERR_PORT_INDEX);
 			return;
 		}
 		if (expr.getIndexes().size() > 1) {
-			error("Port error: an array port takes exactly one index", expr, null);
+			error("Port error: an array port takes exactly one index", expr, null, ERR_PORT_INDEX);
 			return;
 		}
 		// The index is read straight off the AST rather than folded through the
@@ -325,7 +471,7 @@ public class ExpressionValidator extends AbstractDeclarativeValidator {
 			error("Port error: index " + i + " is out of range for array port '" + name
 					+ "' (declared with " + elements.size() + " element"
 					+ (elements.size() == 1 ? "" : "s") + ", so the last valid index is "
-					+ (elements.size() - 1) + ")", expr, null);
+					+ (elements.size() - 1) + ")", expr, null, ERR_PORT_INDEX);
 			return;
 		}
 		// The element is an ordinary port, so it obeys the ordinary direction rules.
@@ -357,13 +503,14 @@ public class ExpressionValidator extends AbstractDeclarativeValidator {
 				public void exec(Entity entity) {
 					Port port = instantiator.getPort(entity, stmt.getPort());
 					if (port != null && port.getDirection() != Direction.OUTPUT) {
-						error("Port error: only output ports can only be accessed with write", stmt,
-								null);
+						error("Port error: '" + port.getName() + "' is an input port and cannot be"
+								+ " written: only an output port has write() (the generated HDL would"
+								+ " assign to an input)", stmt, null, ERR_PORT_DIRECTION);
 					}
 				}
 			});
 		} else {
-			error("Port error: only ports can be written.", stmt, null);
+			error("Port error: only ports can be written.", stmt, null, ERR_WRITE_NOT_PORT);
 		}
 	}
 

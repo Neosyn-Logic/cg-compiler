@@ -41,9 +41,17 @@ class ActorPrinter {
 		this.namer = namer
 		irPrinter = new VerilogIrPrinter(namer, pathResolver)
 		this.pathResolver = pathResolver
+		combinationalPrinter = new CombinationalPrinter(namer, pathResolver)
 	}
 
 	var int schedulerCounter
+
+	val CombinationalPrinter combinationalPrinter
+
+	/** Output port signals printed as `assign` wires; read after printActor (TRAPS T295). */
+	def getConstantOutputs() {
+		combinationalPrinter.constantOutputs
+	}
 
 	def private printSchedulerFunctions(Actor actor) {
 		schedulerCounter = 0
@@ -117,7 +125,7 @@ class ActorPrinter {
 		/**
 		 * Combinational process
 		 */
-		«new CombinationalPrinter(namer, pathResolver).printProcess(actor, combinational, skipFsm)»
+		«combinationalPrinter.printProcess(actor, combinational, skipFsm)»
 		«ENDIF»
 
 		«IF !combinational»
@@ -152,7 +160,7 @@ class ActorPrinter {
 			action.scheduler.setName(schedulerName)
 		}
 		'''
-		// Scheduler of «actionName» (line «action.scheduler.lineNumber»)
+		// Scheduler of «actionName»«IF action.scheduler.lineNumber != 0» (line «action.scheduler.lineNumber»)«ENDIF»
 		function «schedulerName»(input _dummy«FOR variable : SchedulerInputs.of(action)», input «irPrinter.doSwitch(variable)»«ENDFOR»);
 		  «FOR variable : action.scheduler.locals»
 		  	reg «irPrinter.doSwitch(variable)»;

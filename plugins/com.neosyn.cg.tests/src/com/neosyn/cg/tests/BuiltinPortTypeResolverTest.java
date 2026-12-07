@@ -112,4 +112,96 @@ public class BuiltinPortTypeResolverTest {
 		assertEquals(3, size(BuiltinPortTypeResolver.resolvePortType(inst, dout)));
 		assertEquals(3, BuiltinPortTypeResolver.getArgumentValue(inst, "width", -1));
 	}
+
+	// ---------------------------------------------------------------- TRAPS T316
+	// The network checker now measures a built-in end of a connection with knownPortWidth, so the
+	// resolver must give every built-in's port the width the HDL and Fast Sim give it -- a gap here
+	// reports a CORRECT design. Math.cg: Multiply a, b = width, p = pwidth = width * 2; Divide a, b, q = width.
+
+	private static Instance builtin(String type, Object... kv) {
+		Instance inst = DpnFactory.eINSTANCE.createInstance();
+		inst.setName("u");
+		JsonObject props = new JsonObject();
+		props.addProperty("entityType", type);
+		for (int i = 0; i < kv.length; i += 2) {
+			props.addProperty((String) kv[i], (Number) kv[i + 1]);
+		}
+		inst.setProperties(props);
+		return inst;
+	}
+
+	private static Port port(String name, Type type) {
+		Port p = DpnFactory.eINSTANCE.createPort();
+		p.setName(name);
+		p.setType(type);
+		return p;
+	}
+
+	@Test
+	public void multiplyProductIsTwiceTheWidth() {
+		Instance m = builtin("std.math.Multiply", "width", 16);
+		assertEquals(32, size(BuiltinPortTypeResolver.resolvePortType(m, port("p", typeInt(64)))));
+		assertEquals(16, size(BuiltinPortTypeResolver.resolvePortType(m, port("a", typeInt(32)))));
+		assertEquals(16, size(BuiltinPortTypeResolver.resolvePortType(m, port("b", typeInt(32)))));
+		assertEquals(32, BuiltinPortTypeResolver.knownPortWidth(m, port("p", typeInt(64))));
+	}
+
+	@Test
+	public void multiplyExplicitPwidthWins() {
+		Instance m = builtin("std.math.Multiply", "width", 16, "pwidth", 20);
+		assertEquals(20, BuiltinPortTypeResolver.knownPortWidth(m, port("p", typeInt(64))));
+	}
+
+	@Test
+	public void multiplyDefaultIsTheBakedDeclaration() {
+		Instance m = builtin("std.math.Multiply");
+		assertEquals(64, BuiltinPortTypeResolver.knownPortWidth(m, port("p", typeInt(64))));
+		assertEquals(32, BuiltinPortTypeResolver.knownPortWidth(m, port("a", typeInt(32))));
+	}
+
+	@Test
+	public void divideAllPortsAreTheWidth() {
+		Instance d = builtin("std.math.Divide", "width", 12);
+		for (String name : new String[] { "a", "b", "q" }) {
+			assertEquals(name, 12, BuiltinPortTypeResolver.knownPortWidth(d, port(name, typeInt(32))));
+		}
+		assertEquals(32, BuiltinPortTypeResolver.knownPortWidth(builtin("std.math.Divide"), port("q", typeInt(32))));
+	}
+
+	@Test
+	public void fifoAndRamWidthsAndUnknowns() {
+		Instance f = builtin("std.fifo.SynchronousFIFO", "size", 8, "width", 8);
+		assertEquals(8, BuiltinPortTypeResolver.knownPortWidth(f, port("din", typeInt(32))));
+		assertEquals(8, BuiltinPortTypeResolver.knownPortWidth(f, port("dout", typeInt(32))));
+		Instance r = builtin("std.mem.DualPortRAM", "size", 32, "width", 40);
+		assertEquals(5, BuiltinPortTypeResolver.knownPortWidth(r, port("address_b", typeInt(16))));
+		assertEquals(40, BuiltinPortTypeResolver.knownPortWidth(r, port("q_a", typeInt(32))));
+		// an explicit depth is the address width
+		Instance rd = builtin("std.mem.SinglePortRAM", "size", 32, "width", 8, "depth", 7);
+		assertEquals(7, BuiltinPortTypeResolver.knownPortWidth(rd, port("address", typeInt(16))));
+		// no width/size on a built-in that has no default: not judged
+		assertEquals(-1, BuiltinPortTypeResolver.knownPortWidth(builtin("std.fifo.SynchronousFIFO"),
+				port("din", typeInt(32))));
+		// MuxDDR/DemuxDDR without width: the HDL module's own default (1), as the resolver always gave
+		assertEquals(1, BuiltinPortTypeResolver.knownPortWidth(builtin("std.lib.MuxDDR"),
+				port("dout", typeInt(32))));
+	}
+
+	@Test
+	public void synchronizersAndBool() {
+		assertEquals(16, BuiltinPortTypeResolver.knownPortWidth(builtin("std.lib.SynchronizerMux"),
+				port("dout", typeInt(16))));
+		assertEquals(3, BuiltinPortTypeResolver.knownPortWidth(builtin("std.lib.SynchronizerMux", "width", 3),
+				port("din", typeInt(16))));
+		assertEquals(1, BuiltinPortTypeResolver.knownPortWidth(builtin("std.lib.SynchronizerFF"),
+				port("din", IrFactory.eINSTANCE.createTypeBool())));
+	}
+
+	@Test
+	public void notABuiltinOrNamelessPortIsNotJudged() {
+		Instance plain = DpnFactory.eINSTANCE.createInstance();
+		plain.setProperties(new JsonObject());
+		assertEquals(-1, BuiltinPortTypeResolver.knownPortWidth(plain, port("x", typeInt(8))));
+		assertEquals(-1, BuiltinPortTypeResolver.knownPortWidth(builtin("std.math.Multiply"), port(null, typeInt(64))));
+	}
 }

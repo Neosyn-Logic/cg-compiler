@@ -63,6 +63,7 @@ import com.neosyn.cg.internal.ErrorMarker;
 import com.neosyn.cg.internal.scheduler.CycleDetector;
 import com.neosyn.cg.internal.validation.NetworkChecker;
 import com.neosyn.cg.internal.validation.TypeChecker;
+import com.neosyn.cg.resource.CgResourceStrategy;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.DPN;
 import com.neosyn.models.dpn.Entity;
@@ -393,6 +394,109 @@ public class CgValidator extends AbstractCgValidator {
 	 * inline folder (ExpressionInteger + unary minus only — anything more
 	 * complex bails out, no false positives). See .claude/L2_ENUM_DESIGN.md §7.
 	 */
+	/**
+	 * A bare enum literal that two enums of its task or bundle declare (TRAPS T230): the scope
+	 * resolves it to the first enum's literal without a word, so {@code v == X} on a value of the
+	 * second enum compares against the wrong number. The qualified {@code B.X} is unambiguous and
+	 * not checked; a literal of the task's own enum shadowing an imported bundle's is ordinary
+	 * inner-scope shadowing and not flagged either.
+	 */
+	@Check
+	public void checkEnumLiteralAmbiguous(VarRef ref) {
+		if (ref.getObjects().size() != 1) {
+			return;
+		}
+		Named target = ref.getObjects().get(0);
+		if (target == null || target.eIsProxy() || !(target.eContainer() instanceof com.neosyn.cg.cg.Enum)) {
+			return;
+		}
+		com.neosyn.cg.cg.Enum own = (com.neosyn.cg.cg.Enum) target.eContainer();
+		if (!(own.eContainer() instanceof CgEntity)) {
+			return;
+		}
+		if (own.eContainer() instanceof Bundle
+				&& CgResourceStrategy.isImplicitBundle((Bundle) own.eContainer())) {
+			// a file can hold several implicit bundles: checkFileScopeNameAmbiguous looks at all
+			return;
+		}
+		String name = target.getName();
+		List<String> enums = new java.util.ArrayList<>();
+		enums.add(own.getName());
+		for (com.neosyn.cg.cg.Enum enm : ((CgEntity) own.eContainer()).getEnums()) {
+			if (enm != own && name != null
+					&& enm.getLiterals().stream().anyMatch(lit -> name.equals(lit.getName()))) {
+				enums.add(enm.getName());
+			}
+		}
+		if (enums.size() > 1) {
+			error("'" + name + "' is ambiguous: enums " + String.join(", ", enums)
+					+ " all declare it (the bare name would pick " + own.getName() + "." + name
+					+ "). Write " + String.join(" or ", enums.stream().map(e -> e + "." + name).toList()) + ".",
+					ref, Literals.VAR_REF__OBJECTS, 0, IssueCodes.ERR_ENUM_LITERAL_AMBIGUOUS);
+		}
+	}
+
+	/**
+	 * Plane #206: a file-scope enum's literals resolve bare in the whole file, beside the
+	 * file-scope consts, and the declarations of a file may be split over several implicit
+	 * bundles (Redesign #5). A bare name that two of those declare -- {@code HIGH} in two
+	 * file-scope enums, or a literal {@code HIGH} and a {@code const u8 HIGH} -- would resolve to
+	 * whichever the scope chain holds first, without a word (the T230 failure, one level up).
+	 * Refuse it at the bare use and name every declaration. A qualified {@code Mode.HIGH} is not
+	 * checked, and a name the task itself declares shadows these without a target here.
+	 */
+	@Check
+	public void checkFileScopeNameAmbiguous(VarRef ref) {
+		if (ref.getObjects().size() != 1) {
+			return;
+		}
+		Named target = ref.getObjects().get(0);
+		if (!(target instanceof Variable) || target.eIsProxy() || target.getName() == null) {
+			return;
+		}
+		Bundle home = getContainerOfType(target, Bundle.class);
+		Module module = getContainerOfType(target, Module.class);
+		if (home == null || module == null || !CgResourceStrategy.isImplicitBundle(home)) {
+			return;
+		}
+		String name = target.getName();
+		List<String> enums = new java.util.ArrayList<>();
+		List<String> declarations = new java.util.ArrayList<>();
+		for (CgEntity entity : module.getEntities()) {
+			if (!(entity instanceof Bundle) || !CgResourceStrategy.isImplicitBundle((Bundle) entity)) {
+				continue;
+			}
+			Bundle bundle = (Bundle) entity;
+			for (com.neosyn.cg.cg.Enum enm : bundle.getEnums()) {
+				if (enm.getLiterals().stream().anyMatch(lit -> name.equals(lit.getName()))) {
+					enums.add(enm.getName());
+					declarations.add(enm.getName() + "." + name);
+				}
+			}
+			for (com.neosyn.cg.cg.VarDecl decl : bundle.getDecls()) {
+				for (Variable v : decl.getVariables()) {
+					if (name.equals(v.getName())) {
+						declarations.add("const " + name);
+					}
+				}
+			}
+		}
+		// two consts of one name are T216's duplicate declaration, reported at the declaration
+		if (enums.isEmpty() || declarations.size() < 2) {
+			return;
+		}
+		String picked = target.eContainer() instanceof com.neosyn.cg.cg.Enum
+				? ((com.neosyn.cg.cg.Enum) target.eContainer()).getName() + "." + name
+				: "const " + name;
+		String fix = declarations.size() == enums.size()
+				? "Write " + String.join(" or ", declarations) + "."
+				: "Rename the const, or write " + String.join(" or ", enums.stream().map(e -> e + "." + name).toList())
+						+ " for the literal.";
+		error("'" + name + "' is ambiguous at file scope: " + String.join(", ", declarations)
+				+ " all declare it (the bare name would pick " + picked + "). " + fix,
+				ref, Literals.VAR_REF__OBJECTS, 0, IssueCodes.ERR_ENUM_LITERAL_AMBIGUOUS);
+	}
+
 	@Check
 	public void checkEnum(com.neosyn.cg.cg.Enum enm) {
 		Integer width = getDeclaredUnsignedWidth(enm);
@@ -605,25 +709,68 @@ public class CgValidator extends AbstractCgValidator {
 			instantiator.forEachMapping(cxEntity, new Executable<Entity>() {
 				@Override
 				public void exec(Entity entity) {
+					// Each phase is guarded: an exception here is swallowed by the validator's
+					// dispatcher, and it used to end the WHOLE check of the module silently -- a
+					// NullPointerException in the connectivity check of any network holding a
+					// std-library instance skipped its type check, its instantiation errors and
+					// every entity after it in the file (TRAPS T256). Now the phase that failed says
+					// so, and the others still run.
 					if (entity instanceof DPN) {
 						// check connectivity
 						Network network = (Network) cxEntity;
 						DPN dpn = (DPN) entity;
-						networkChecker.checkDPN(network, dpn);
+						guarded("the connection check", cxEntity, () -> networkChecker.checkDPN(network, dpn));
 					} else if (entity instanceof Actor) {
-						checkTask((Task) cxEntity, (Actor) entity);
+						guarded("the combinational check", cxEntity, () -> checkTask((Task) cxEntity, (Actor) entity));
 					}
 
 					// check types
-					TypeChecker typeChecker = new TypeChecker(CgValidator.this, instantiator, entity);
-					typeChecker.doSwitch(cxEntity);
-					typeChecker.checkStateVariableValues(cxEntity);
+					guarded("the type check", cxEntity, () -> {
+						TypeChecker typeChecker = new TypeChecker(CgValidator.this, instantiator, entity);
+						typeChecker.doSwitch(cxEntity);
+						typeChecker.checkStateVariableValues(cxEntity);
+					});
 
 					if (cxEntity instanceof Instantiable) {
 						printErrors((Instantiable) cxEntity);
 					}
+					// An anonymous inner task (`c = new task { ... };`) keeps its own error list:
+					// PropertiesService records a bad `reset:` / `clocks:` on the Task that holds
+					// them. Only top-level entities were printed, so those errors were never seen --
+					// a string reset crashed the HDL emitter, a clock named 9clk built (TRAPS T314).
+					if (cxEntity instanceof Network) {
+						for (Inst inst : ((Network) cxEntity).getInstances()) {
+							if (inst.getTask() != null) {
+								printErrors(inst.getTask());
+							}
+						}
+					}
 				}
 			});
+		}
+	}
+
+	/**
+	 * Runs one validation phase; if it throws, reports that it did not finish instead of letting the
+	 * exception end the module's validation unseen (TRAPS T256).
+	 */
+	private void guarded(String phase, CgEntity cxEntity, Runnable check) {
+		try {
+			check.run();
+		} catch (RuntimeException e) {
+			// Never printStackTrace: outside Eclipse NeosynCore.log prints the trace on the CLI.
+			com.neosyn.core.util.DebugLogger.log(com.neosyn.core.util.DebugLogger.Category.GENERAL,
+					"validation phase '" + phase + "' threw on " + cxEntity.getName(), e);
+			if (cxEntity.eResource() != null && !cxEntity.eResource().getErrors().isEmpty()) {
+				// A syntax error is already reported: a check that trips on the broken tree is
+				// expected, and an extra message only buries the real one (the pre-T256 behaviour).
+				return;
+			}
+			// An ERROR, blocking (TRAPS T257): as a warning the CLI went on to "Success!" although
+			// every later check of the entity was skipped -- `n.write(x == 1 ? 1 : 0)` built that way.
+			acceptError("Internal compiler error: " + phase + " of '" + cxEntity.getName()
+					+ "' did not finish (" + e + "), so part of it was not checked. Please report this.",
+					cxEntity, Literals.NAMED__NAME, INSIGNIFICANT_INDEX, IssueCodes.ERR_CHECK_DID_NOT_FINISH);
 		}
 	}
 
@@ -684,7 +831,7 @@ public class CgValidator extends AbstractCgValidator {
 
 		if (setup != null) {
 			String message = "A combinational task cannot have a 'setup' function";
-			error(message, setup, Literals.NAMED__NAME, -1);
+			error(message, setup, Literals.NAMED__NAME, -1, IssueCodes.ERR_COMBINATIONAL_SETUP);
 		}
 
 		if (loop != null) {
@@ -693,7 +840,7 @@ public class CgValidator extends AbstractCgValidator {
 				public void exec(Entity entity) {
 					if (new CycleDetector(instantiator, (Actor) entity).hasCycleBreaks(loop)) {
 						String message = "A combinational task must not have cycle breaks";
-						error(message, loop, null, -1);
+						error(message, loop, null, -1, IssueCodes.ERR_COMBINATIONAL_CYCLE_BREAK);
 					}
 				}
 			});

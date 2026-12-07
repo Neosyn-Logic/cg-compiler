@@ -232,8 +232,31 @@ public class CgScopeProvider extends AbstractDeclarativeScopeProvider {
 	 * resolution self-contained and anchor-independent.
 	 */
 	public IScope scope_VarRef_objects(Network network, EReference reference) {
-		IScope outer = delegateGetScope(network, reference);
-		return Scopes.scopeFor(network.getInstances(), outer);
+		IScope outer = withEnclosingEnumLiterals(network, delegateGetScope(network, reference));
+		// TRAPS T241: the network's own enum literals, bare, as a task's are
+		IScope withEnums = Scopes.scopeFor(getEnumLiterals(network), outer);
+		return Scopes.scopeFor(network.getInstances(), withEnums);
+	}
+
+	/**
+	 * TRAPS T241: the bare literals of the enums of every entity ENCLOSING {@code entity} (an inline
+	 * {@code new task {}} inside a network), the nearest one winning. The local scope names them only
+	 * relative to their enum ({@code state_t.IDLE}), so a bare {@code IDLE} in an inner task said
+	 * "IDLE cannot be resolved" while the same enum declared in the task itself, or at file scope,
+	 * worked -- and the docs say the two forms are identical.
+	 */
+	private IScope withEnclosingEnumLiterals(CgEntity entity, IScope outer) {
+		java.util.List<CgEntity> enclosing = new java.util.ArrayList<>();
+		for (org.eclipse.emf.ecore.EObject c = entity.eContainer(); c != null; c = c.eContainer()) {
+			if (c instanceof CgEntity) {
+				enclosing.add((CgEntity) c);
+			}
+		}
+		IScope scope = outer;
+		for (int i = enclosing.size() - 1; i >= 0; i--) { // outermost first, so the nearest shadows
+			scope = Scopes.scopeFor(getEnumLiterals(enclosing.get(i)), scope);
+		}
+		return scope;
 	}
 
 	/**
@@ -303,7 +326,7 @@ public class CgScopeProvider extends AbstractDeclarativeScopeProvider {
 	public IScope scope_VarRef_objects(Task task, EReference reference) {
 		Iterable<Variable> variables = CgUtil.getVariables(task);
 		Iterable<Variable> ports = CgUtil.getPorts(task.getPortDecls());
-		IScope outer = delegateGetScope(task, reference);
+		IScope outer = withEnclosingEnumLiterals(task, delegateGetScope(task, reference));
 		// Bare enum literals + enum types (so `IDLE` and `state_t.IDLE` both resolve).
 		// Layered outermost so local variables / ports / params shadow on collision.
 		IScope withEnums = Scopes.scopeFor(getEnumLiterals(task),

@@ -169,11 +169,89 @@ abstract class ProcessPrinter {
 		states > 0 && states < (1 << TypeUtil.getSize(states - 1))
 	}
 
+	/**
+	 * The guard every action of the state carries, when it is one and the same non-null term; else
+	 * null. TRAPS T293: such states are printed together under that one guard.
+	 */
+	def private String sharedGuard(com.neosyn.models.dpn.State state) {
+		val all = state.outgoing.map[edge|(edge as Transition).action]
+		// the actions the clocked chain prints: trailing empty ones are dropped (trimTrailingEmpty),
+		// and their guard (none: they write nothing) must not count
+		var n = all.size
+		while (n > 0 && all.get(n - 1).body.isEmptyBody) {
+			n--
+		}
+		val actions = all.subList(0, n)
+		if (extraActionGuard === null || actions.empty) return null
+		val guards = actions.map[a | extraActionGuard.apply(a)].toSet
+		if (guards.size == 1 && !guards.head.nullOrEmpty) guards.head else null
+	}
+
 	def protected final printFsm(FSM fsm, boolean combinational) {
-		var stateIndex = 0
+		// TRAPS T293: when every action of some states waits on the same output slot (T281's
+		// per-action guard), print those states inside ONE `if (<slot free>)` instead of repeating
+		// the guard in each action. Same circuit (yosys equiv_induct on AppendCRC), but with the
+		// guard on every action Yosys called the state register "self-resetting" and extracted no
+		// FSM (AppendCRC 251 -> 257 LUT after T281; 208 LUT in this form).
+		val shared = if (combinational) newArrayList else fsm.states.filter[s | sharedGuard(s) !== null].toList
+		val guard = if (shared.empty) null else sharedGuard(shared.head)
+		if (guard !== null && shared.forall[s | sharedGuard(s) == guard]) {
+			return printFsmSharedGuard(fsm, shared, guard)
+		}
+		printFsmItems(fsm, fsm.states, combinational, true)
+	}
+
+	def private printFsmSharedGuard(FSM fsm, List<com.neosyn.models.dpn.State> shared, String guard) {
+		val others = fsm.states.filter[s | !shared.contains(s)].toList
+		val outer = printFsmItems(fsm, others, false, false)
+		val saved = extraActionGuard
+		extraActionGuard = null
+		val inner = try printFsmItems(fsm, shared, false, true) finally extraActionGuard = saved
+		'''
+		case (FSM)
+		  «outer»
+		  // TRAPS T293: these states write the held output in every action, so they wait for its
+		  // slot together.
+		  default: begin
+		    if («guard») begin
+		      «inner»
+		    end
+		  end
+		endcase
+		'''
+	}
+
+	/**
+	 * Prints `case (FSM)` over the given states. Without {@code withDefault} the items are printed
+	 * bare (no case/endcase): the caller wraps them.
+	 */
+	/** An unnamed state is s_<n>, n counting the unnamed states only, in FSM order (as always). */
+	def private String stateLabel(FSM fsm, com.neosyn.models.dpn.State state) {
+		if (!state.name.nullOrEmpty) return state.name
+		"s_" + fsm.states.takeWhile[s | s !== state].filter[s | s.name.nullOrEmpty].size
+	}
+
+	/**
+	 * A state the task ends in: no transition leads anywhere from it, so the FSM stays there and
+	 * does nothing. Its empty item gets a `// done` so a reader sees the end, not a missing body
+	 * (TRAPS T116 c3, 171 files: test monitors' finished state, setup-only tasks that ran out).
+	 * A transition with no target does not count: AddReadyAssignments gives every state of a task
+	 * with stream inputs one, for the ready its `defaultAction_` drives while the state waits (57
+	 * of those 171). Not in the test bench's own stimulus/expected modules, which TestGenerator
+	 * marks synthetic (T116 c2, left as they are).
+	 */
+	def private boolean isDoneState(FSM fsm, com.neosyn.models.dpn.State state) {
+		val actor = fsm.eContainer
+		val synthetic = actor instanceof com.neosyn.models.dpn.Actor
+			&& (actor as com.neosyn.models.dpn.Actor).properties !== null
+			&& (actor as com.neosyn.models.dpn.Actor).properties.has(com.neosyn.core.IProperties.PROP_SYNTHETIC)
+		state.outgoing.forall[e | (e as Transition).target === null] && !synthetic
+	}
+
+	def private printFsmItems(FSM fsm, List<com.neosyn.models.dpn.State> states, boolean combinational, boolean withDefault) {
 		val items = new java.util.ArrayList<CharSequence>
-		for (state : fsm.states) {
-			val label = if (state.name.nullOrEmpty) "s_" + stateIndex++ else state.name
+		for (state : states) {
+			val label = stateLabel(fsm, state)
 			val chain = printActions(state.outgoing.map[edge|(edge as Transition).action], combinational)
 			// In the combinational process a state with nothing to do needs no item: the defaults at
 			// the top of the process already hold. The clocked process keeps it -- there a missing
@@ -181,13 +259,25 @@ abstract class ProcessPrinter {
 			if (chain !== null || !combinational) {
 				items += '''
 				«label»: begin
+				  «IF chain === null && isDoneState(fsm, state)»
+				  // done
+				  «ELSE»
 				  «chain»
+				  «ENDIF»
 				end
 				'''
 			}
 		}
 		if (items.empty && combinational) {
 			return ''''''
+		}
+		if (!withDefault) {
+			return '''
+			«FOR item : items»
+			«item»
+
+			«ENDFOR»
+			'''
 		}
 		'''
 		case (FSM)
@@ -200,13 +290,13 @@ abstract class ProcessPrinter {
 		  // synthesis treats them as don't-care -- an upset bit could park the FSM there for good.
 		  default: begin
 		    // synthesis translate_off
-		    $stop;
+		    $fatal(1);
 		    // synthesis translate_on
 		    FSM <= «IF fsm.initialState.name.nullOrEmpty»s_0«ELSE»«fsm.initialState.name»«ENDIF»;
 		  end
 		  «ELSEIF !combinational»
 		  // synthesis translate_off
-		  default: $stop;
+		  default: $fatal(1);
 		  // synthesis translate_on
 		  «ENDIF»
 		endcase

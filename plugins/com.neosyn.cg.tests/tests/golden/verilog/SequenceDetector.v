@@ -115,7 +115,7 @@ module SequenceDetector(
         // synthesis treats them as don't-care -- an upset bit could park the FSM there for good.
         default: begin
           // synthesis translate_off
-          $stop;
+          $fatal(1);
           // synthesis translate_on
           FSM <= FSM_SequenceDetector;
         end

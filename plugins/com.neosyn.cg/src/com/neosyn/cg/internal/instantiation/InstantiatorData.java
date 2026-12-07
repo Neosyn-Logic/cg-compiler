@@ -357,6 +357,34 @@ public class InstantiatorData {
 	}
 
 	/**
+	 * The struct- and array-typed ports of {@code entity} by their DECLARED name, each with its leaf IR
+	 * ports in order (struct fields in declaration order, array elements by index). Empty when the
+	 * entity has none. T265: named wiring and the connectivity messages speak of `d`, never `d$len`.
+	 */
+	public Map<String, java.util.List<com.neosyn.models.dpn.Port>> getAggregatePorts(Entity entity) {
+		Map<String, java.util.List<com.neosyn.models.dpn.Port>> result = new java.util.TreeMap<>();
+		Map<Variable, Map<String, com.neosyn.models.dpn.Port>> structs = structPortMap.get(entity);
+		if (structs != null) {
+			for (Map.Entry<Variable, Map<String, com.neosyn.models.dpn.Port>> e : structs.entrySet()) {
+				result.put(e.getKey().getName(), new java.util.ArrayList<>(e.getValue().values()));
+			}
+		}
+		Map<Variable, java.util.List<com.neosyn.models.dpn.Port>> arrays = arrayPortMap.get(entity);
+		if (arrays != null) {
+			for (Map.Entry<Variable, java.util.List<com.neosyn.models.dpn.Port>> e : arrays.entrySet()) {
+				java.util.List<com.neosyn.models.dpn.Port> leaves = new java.util.ArrayList<>();
+				for (com.neosyn.models.dpn.Port port : e.getValue()) {
+					if (port != null) {
+						leaves.add(port);
+					}
+				}
+				result.put(e.getKey().getName(), leaves);
+			}
+		}
+		return result;
+	}
+
+	/**
 	 * Registers one flattened leaf field Var of a struct-typed STATE variable
 	 * (bug #11). Fields are registered in struct declaration order so the inner
 	 * map's iteration stays deterministic (for IrPathDriftTests).

@@ -26,6 +26,7 @@ import com.neosyn.models.ir.Type
 import com.neosyn.models.ir.TypeInt
 import com.neosyn.models.util.BuiltinPortTypeResolver
 import com.neosyn.neosynide.internal.generators.common.ArgumentPrinter
+import com.neosyn.neosynide.internal.generators.common.NeverWrittenOutput
 import com.neosyn.neosynide.internal.generators.common.ArgumentPrinter.BoolFormat
 
 import static com.neosyn.core.IProperties.ACTIVE_LOW
@@ -35,6 +36,7 @@ import static com.neosyn.core.IProperties.PROP_NAME
 import static com.neosyn.core.IProperties.PROP_RESETS
 import static com.neosyn.core.IProperties.PROP_TYPE
 import static com.neosyn.core.IProperties.RESET_ASYNCHRONOUS
+import static com.neosyn.neosynide.internal.generators.GeneratorExtensions.getPortName
 import static com.neosyn.neosynide.internal.generators.GeneratorExtensions.getSignal
 import static com.neosyn.neosynide.internal.generators.GeneratorExtensions.isSignalNeeded
 
@@ -116,7 +118,7 @@ class DpnPrinter {
 				// For built-in entities, port object identity may not match.
 				// Fall back to finding connections by port name.
 				if (outgoing.empty && BuiltinEntityHelper.isBuiltinType(BuiltinEntityHelper.getEntityType(instance))) {
-					outgoing = findOutgoingByPortName(instance, port.name)
+					outgoing = BuiltinEntityHelper.findOutgoingByPortName(instance, port.name)
 				}
 
 				if (isSignalNeeded(outgoing)) {
@@ -266,7 +268,8 @@ class DpnPrinter {
 	/**
 	 * The actual that a reset input of `instance` is mapped to: the network's reset or, when this network synchronizes
 	 * it, the copy released on the instance's clock. An instance with several clocks (a synchronizer, an asynchronous
-	 * FIFO) keeps the raw reset: no single domain is right for all of its flip-flops.
+	 * FIFO) keeps the raw reset: no single domain is right for all of its flip-flops. A multi-clock SUB-NETWORK fed
+	 * the raw reset synchronizes it itself, per clock it uses (T312: HdlGenerationHandler adds it to the set).
 	 */
 	def private String resetActual(Instance instance, String networkReset) {
 		val clocks = instance.properties.getAsJsonObject(PROP_CLOCKS)
@@ -327,6 +330,14 @@ class DpnPrinter {
 						params.add('''.depth(«depth»)''')
 					}
 				}
+				// TRAPS T316: Multiply's p is `pwidth = width * 2` (Math.cg); the module's own default
+				// is 64 whatever `width`, so pass the derived value like `depth` above.
+				if ("Multiply" == simpleName && props.has("width") && !props.has("pwidth")) {
+					val w = props.get("width")
+					if (w.jsonPrimitive && w.asJsonPrimitive.isNumber) {
+						params.add('''.pwidth(«2 * w.asInt»)''')
+					}
+				}
 			}
 		} else {
 			// Regular entities: use IR Arguments directly
@@ -360,12 +371,17 @@ class DpnPrinter {
 			var targetPort = connection.targetPort
 			if ((targetPort === null || targetPort.name === null)
 					&& BuiltinEntityHelper.isBuiltinType(BuiltinEntityHelper.getEntityType(instance))) {
-				val resolved = resolveBuiltinPortObject(targetPort)
+				val resolved = BuiltinEntityHelper.resolveBuiltinPort(targetPort)
 				if (resolved !== null) {
 					targetPort = resolved
 				}
 			}
-			addPortMapping(mappings, targetPort, wire, rawWireName)
+			val sourcePort = sourceEndpoint?.port
+			if (NeverWrittenOutput.isNeverWritten(sourceEndpoint, sourcePort)) {
+				addNeverWrittenMapping(mappings, targetPort, sourcePort, rawWireName) // TRAPS T280
+			} else {
+				addPortMapping(mappings, targetPort, wire, rawWireName)
+			}
 			// Record what was ACTUALLY mapped, after the builtin proxy was resolved. Collecting
 			// `connection.targetPort.name` instead misses a builtin's ports -- the proxy's name
 			// is null until it is resolved -- so the FIFO's `din` looked unconnected, got a
@@ -401,7 +417,7 @@ class DpnPrinter {
 				// For built-in entities, port object identity may not match.
 				// Fall back to finding connections by port name.
 				if (outgoing.empty && BuiltinEntityHelper.isBuiltinType(BuiltinEntityHelper.getEntityType(instance))) {
-					outgoing = findOutgoingByPortName(instance, port.name)
+					outgoing = BuiltinEntityHelper.findOutgoingByPortName(instance, port.name)
 				}
 
 				val wire = if (isSignalNeeded(outgoing)) {
@@ -442,6 +458,28 @@ class DpnPrinter {
 	}
 
 	/**
+	 * Maps an input fed by a task output that no action writes (TRAPS T280): the data and the
+	 * IN companions (valid) as literal zeros -- what the task's register holds forever -- and the
+	 * OUT companions (ready) to the wire as usual, so the task's own ready input stays driven.
+	 * Efinity infers no RAM from a write enable that is a register held at 0 (EFX-0114); it does
+	 * from a literal. The width is the source's: a built-in's port width can be a parameter.
+	 */
+	def private addNeverWrittenMapping(List<CharSequence> mappings, Port port, Port source, String rawWireName) {
+		if (port === null || port.name === null) {
+			return
+		}
+		mappings.add('''.«namer.getName(port)»(«TypeUtil.getSize(source.type)»'b0)''')
+
+		for (signal : port.signals) {
+			val name = port.name + "_" + signal
+			val portSignalName = namer.getSafeName(name)
+			val driven = port.additionalInputs.exists[v | name == v.name]
+			val wireSignalName = if (rawWireName !== null) namer.getSafeName(rawWireName + "_" + signal) else null
+			mappings.add('''.«portSignalName»(«IF driven»1'b0«ELSEIF wireSignalName !== null»«wireSignalName»«ENDIF»)''')
+		}
+	}
+
+	/**
 	 * Adds a single port mapping to the list.
 	 * @param rawWireName the raw (unescaped) wire name for constructing signal suffixes, or null
 	 */
@@ -467,26 +505,12 @@ class DpnPrinter {
 		// make the valid/ready signal wires "<inst>_null_valid" instead of
 		// "<inst>_<port>_valid" — mismatching the driver and leaving the
 		// handshake dangling. Fall back to the URI-resolved name.
-		val portName = resolvePortName(endpoint.port)
+		val portName = getPortName(endpoint.port)
 		if (endpoint.hasInstance()) {
 			endpoint.getInstance().name + "_" + portName
 		} else {
 			portName
 		}
-	}
-
-	/**
-	 * Returns the port's name, resolving a built-in proxy port's name from its
-	 * classpath URI when the direct name is null.
-	 */
-	def private String resolvePortName(Port port) {
-		if (port === null) {
-			return null
-		}
-		if (port.name !== null) {
-			return port.name
-		}
-		return extractPortNameFromUri(port)
 	}
 
 	/**
@@ -498,7 +522,7 @@ class DpnPrinter {
 		val outgoing = network.getOutgoing(endpoint)
 		if (endpoint !== null && endpoint.hasInstance
 				&& BuiltinEntityHelper.isBuiltinType(BuiltinEntityHelper.getEntityType(endpoint.instance))) {
-			val byName = BuiltinEntityHelper.findOutgoingByPortName(endpoint.instance, resolvePortName(endpoint.port))
+			val byName = BuiltinEntityHelper.findOutgoingByPortName(endpoint.instance, getPortName(endpoint.port))
 			if (byName.size > outgoing.size) {
 				return byName
 			}
@@ -532,10 +556,6 @@ class DpnPrinter {
 	}
 
 	/**
-	 * Finds outgoing connections from an instance by port name.
-	 * Used as fallback when port object identity doesn't match (built-in entities).
-	 */
-	/**
 	 * The companion wires (`_valid`, `_ready`, ...) that must be DECLARED for an output port.
 	 *
 	 * Not simply the port's own interface: a consumer's port map spells companions from the
@@ -560,113 +580,6 @@ class DpnPrinter {
 			}
 		}
 		flags
-	}
-
-	def private findOutgoingByPortName(Instance instance, String portName) {
-		val endpoints = new ArrayList<Endpoint>
-		for (edge : instance.outgoing) {
-			val connection = edge as com.neosyn.models.dpn.Connection
-			val sourcePort = connection.sourcePort
-			// Match by port name (handle both resolved and unresolved URIs)
-			val sourcePortName = if (sourcePort !== null) {
-				if (sourcePort.name !== null) {
-					sourcePort.name
-				} else {
-					// Extract port name from URI like "classpath:/builtin-ir/.../SinglePortRAM.ir#//@outputs.0"
-					extractPortNameFromUri(sourcePort)
-				}
-			}
-			if (portName == sourcePortName) {
-				endpoints.add(connection.targetEndpoint)
-			}
-		}
-		return endpoints
-	}
-
-	/**
-	 * Resolves the real {@link Port} object (with name + interface) for a port
-	 * that may be an EMF proxy from a built-in entity classpath URI
-	 * (e.g. ".../SynchronousFIFO.ir#//@inputs.0"). Returns null if it cannot be
-	 * resolved. Used to wire built-in instance input ports, whose proxy
-	 * targetPort has a null name.
-	 */
-	def private Port resolveBuiltinPortObject(Port port) {
-		if (port !== null && port.eIsProxy) {
-			val proxyUri = (port as org.eclipse.emf.ecore.InternalEObject).eProxyURI
-			val fragment = proxyUri?.fragment
-			if (fragment !== null) {
-				val matcher = java.util.regex.Pattern.compile("@(inputs|outputs)\\.(\\d+)").matcher(fragment)
-				if (matcher.find) {
-					val portKind = matcher.group(1)
-					val portIndex = Integer.parseInt(matcher.group(2))
-					val entityType = resolveEntityTypeFromUri(proxyUri.toString)
-					if (entityType !== null) {
-						val entity = BuiltinPortTypeResolver.loadBuiltinEntity(entityType)
-						if (entity !== null) {
-							val ports = if (portKind == "inputs") entity.inputs else entity.outputs
-							if (portIndex < ports.size) {
-								return ports.get(portIndex)
-							}
-						}
-					}
-				}
-			}
-		}
-		return null
-	}
-
-	/**
-	 * Extracts port name from a port that may be an EMF proxy.
-	 * For ports from classpath URIs, resolves and gets the name.
-	 */
-	def private String extractPortNameFromUri(Port port) {
-		if (port.eIsProxy) {
-			val proxyUri = (port as org.eclipse.emf.ecore.InternalEObject).eProxyURI
-			val fragment = proxyUri?.fragment
-			if (fragment !== null) {
-				// Fragment format: //@outputs.0 or //@inputs.1
-				// Extract the index and look up the real port name from the entity type
-				val matcher = java.util.regex.Pattern.compile("@(inputs|outputs)\\.(\\d+)").matcher(fragment)
-				if (matcher.find) {
-					val portKind = matcher.group(1)
-					val portIndex = Integer.parseInt(matcher.group(2))
-					// Try to find the entity type from the URI path
-					val uriStr = proxyUri.toString
-					for (prefix : #["std.mem.", "std.fifo.", "std.lib."]) {
-						// URI contains the entity type path
-						val entityType = resolveEntityTypeFromUri(uriStr)
-						if (entityType !== null) {
-							val entity = BuiltinPortTypeResolver.loadBuiltinEntity(entityType)
-							if (entity !== null) {
-								val ports = if (portKind == "inputs") entity.inputs else entity.outputs
-								if (portIndex < ports.size) {
-									return ports.get(portIndex).name
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-		return null
-	}
-
-	/**
-	 * Resolves entity type name from a classpath proxy URI.
-	 * E.g., "classpath:/builtin-ir/std/mem/SinglePortRAM.ir#//@outputs.0" -> "std.mem.SinglePortRAM"
-	 */
-	def private String resolveEntityTypeFromUri(String uri) {
-		if (uri === null) return null
-		val prefix = "builtin-ir/"
-		val idx = uri.indexOf(prefix)
-		if (idx >= 0) {
-			val suffix = uri.substring(idx + prefix.length)
-			val irIdx = suffix.indexOf(".ir")
-			if (irIdx >= 0) {
-				return suffix.substring(0, irIdx).replace('/', '.')
-			}
-		}
-		return null
 	}
 
 	/**

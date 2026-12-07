@@ -13,11 +13,11 @@
         targetPort="ProcessingChain_accumulator.ir#//@inputs.0"/>
     <vertices/>
     <vertices xsi:type="com.neosyn.models.dpn:Instance" outgoing="#//@graph/@edges.0"
-        entity="ProcessingChain_generator.ir#/" name="generator" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
+        entity="ProcessingChain_generator.ir#/" name="generator" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;},&quot;entityType&quot;:&quot;com.neosyn.test.golden.ProcessingChain_generator&quot;}"/>
     <vertices xsi:type="com.neosyn.models.dpn:Instance" incoming="#//@graph/@edges.0"
         outgoing="#//@graph/@edges.1" entity="ProcessingChain_squarer.ir#/" name="squarer"
-        properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
+        properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;},&quot;entityType&quot;:&quot;com.neosyn.test.golden.ProcessingChain_squarer&quot;}"/>
     <vertices xsi:type="com.neosyn.models.dpn:Instance" incoming="#//@graph/@edges.1"
-        entity="ProcessingChain_accumulator.ir#/" name="accumulator" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;}}"/>
+        entity="ProcessingChain_accumulator.ir#/" name="accumulator" properties="{&quot;clocks&quot;:{&quot;clock&quot;:&quot;clock&quot;},&quot;resets&quot;:{&quot;reset_n&quot;:&quot;reset_n&quot;},&quot;entityType&quot;:&quot;com.neosyn.test.golden.ProcessingChain_accumulator&quot;}"/>
   </graph>
 </com.neosyn.models.dpn:DPN>

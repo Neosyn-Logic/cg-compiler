@@ -312,6 +312,8 @@ vscode-cg/examples/**/testbench/
 /testbench/
 # Generated Verilog testbench output from the cg.tests golden-update run
 plugins/com.neosyn.cg.tests/testbench/
+# Generated Verilog testbench output beside the trap repros (tools/qa/repro/<T>/.../*.cg)
+tools/qa/repro/**/testbench/
 # Stray Maven-mirror index leftover (releng/index.html etc.)
 releng/index.html
 # Codex CLI session marker
@@ -351,3 +353,4 @@ xsim.dir/
 webtalk*.jou
 webtalk*.log
 *.vvp
+__pycache__/

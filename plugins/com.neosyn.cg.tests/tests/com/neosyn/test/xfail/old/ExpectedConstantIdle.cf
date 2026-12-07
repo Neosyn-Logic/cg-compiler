@@ -1,5 +1,0 @@
-port in u32 x;
-
-void main() {
-	idle(x.read());
-}

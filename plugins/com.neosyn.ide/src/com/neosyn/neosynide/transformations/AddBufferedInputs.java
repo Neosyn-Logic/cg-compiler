@@ -118,10 +118,15 @@ public class AddBufferedInputs extends Transformation {
 		//       off-by-one). This is a subset of inputPattern, so it will NOT clear
 		//       ports the action merely lists but does not consume (the BusController
 		//       eu_addr_valid regression that ruled out plain inputPattern clearing).
+		// TRAPS T45 step 3.2: a stream read kept inside its if (out of the pattern) is cleared inside
+		// its arm by GuardedStreamReady -- the action also runs on cycles the arm does not, and an
+		// end-of-body clear there threw away the value the buffer held.
+		Set<Port> guarded = GuardedStreamReady.guardedPorts(actor);
 		for (Action action : actor.getActions()) {
 			List<Port> usedPorts = getBufferedPortsUsedIn(action.getBody(), ports);
 			List<Port> pattern = action.getInputPattern() == null ? new ArrayList<>()
 					: action.getInputPattern().getPorts();
+			usedPorts.removeIf(port -> guarded.contains(port) && !pattern.contains(port));
 			for (Port port : getReadyAssertedPorts(action.getCombinational(), ports)) {
 				// Only a port in THIS action's pattern is consumed. The default action also
 				// stores `ready = !stall && !valid` -- back-pressure, ready only while the buffer
@@ -174,11 +179,20 @@ public class AddBufferedInputs extends Transformation {
 	private Expression getInternal(Var var) {
 		Var internal = internalSignals.get(var);
 		if (internal == null) {
-			internal = ir.createVar(var.getType(), "internal_" + var.getName(), true);
-			actor.getVariables().add(internal);
+			// GuardedStreamReady may have created a valid's already, for the clear in an arm
+			internal = actor.getVariable(internalName(var));
+			if (internal == null) {
+				internal = ir.createVar(var.getType(), internalName(var), true);
+				actor.getVariables().add(internal);
+			}
 			internalSignals.put(var, internal);
 		}
 		return ir.createExprVar(internal);
+	}
+
+	/** The name of the skid-buffer register of a port or of one of its additional inputs. */
+	static String internalName(Var var) {
+		return "internal_" + var.getName();
 	}
 
 	/**

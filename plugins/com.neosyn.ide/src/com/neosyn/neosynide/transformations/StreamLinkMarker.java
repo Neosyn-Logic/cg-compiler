@@ -10,6 +10,7 @@
 package com.neosyn.neosynide.transformations;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,6 +20,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.neosyn.core.util.CoreUtil;
+import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.Connection;
 import com.neosyn.models.dpn.DPN;
@@ -99,6 +101,95 @@ public final class StreamLinkMarker {
 	 */
 	public static void mark(Entity top) {
 		markRecursive(top, new LinkedHashSet<>());
+	}
+
+	/**
+	 * TRAPS T206. A design's own stream OUTPUT -- one that leaves the design, so nothing in the
+	 * project consumes it -- faces whatever the customer wires to it: a standard valid/ready
+	 * consumer, which may hold {@code ready} low while {@code valid} is high. Only a HELD producer
+	 * is safe against that, and since T103 the held form is the one every in-design consumer
+	 * expects too. But no connection reaches such a port ({@link #markConnection} skips a
+	 * network's own ports, and a task generated alone is not a network at all), so it kept the
+	 * registered stall path and dropped every value presented while the consumer was not ready:
+	 * a one-line relay lost 77 of 79 values under back-pressure.
+	 *
+	 * <p>Here a <em>root</em> is an entity of {@code entities} that no network among them
+	 * instantiates. Each stream output of a root task, and the task driving each stream output
+	 * of a root network, is marked held. A non-held context recorded for the same port still wins
+	 * ({@link #isMarked}). Called after {@link #mark} has run on every entity, by HDL generation
+	 * AND the simulator, over the same project-wide set, so the three back ends agree (T168).
+	 */
+	public static void markDesignRoots(Iterable<? extends Entity> entities) {
+		Set<String> instantiated = new HashSet<>();
+		for (Entity entity : entities) {
+			if (entity instanceof DPN) {
+				for (Instance instance : ((DPN) entity).getInstances()) {
+					Entity child = instance.getEntity();
+					if (child != null && child.getName() != null) {
+						instantiated.add(child.getName());
+					}
+				}
+			}
+		}
+		for (Entity entity : entities) {
+			if (entity != null && entity.getName() != null && !instantiated.contains(entity.getName())) {
+				markRootOutputs(entity);
+			}
+		}
+	}
+
+	private static void markRootOutputs(Entity root) {
+		if (isTask(root)) {
+			for (Port output : root.getOutputs()) {
+				if (output.getInterface() == InterfaceType.SYNC_READY) {
+					addPortName(root, PROP_DIRECT_HELD_OUTPUTS, output.getName());
+				}
+			}
+			// The producer outside is a standard valid/ready source too: it holds its value until
+			// taken. Marked held, a relay's input ready follows its own output slot (`dout_ready ||
+			// !dout_valid`, the ready-chain rule); left registered it was `!stall`, a cycle late.
+			for (Port input : root.getInputs()) {
+				if (input.getInterface() == InterfaceType.SYNC_READY) {
+					addPortName(root, PROP_DIRECT_HELD_INPUTS, input.getName());
+				}
+			}
+		} else if (root instanceof DPN && !root.eIsProxy()) {
+			DPN dpn = (DPN) root;
+			for (Port input : dpn.getInputs()) {
+				if (input.getInterface() != InterfaceType.SYNC_READY) {
+					continue;
+				}
+				List<Endpoint> consumers = new ArrayList<>();
+				for (Connection connection : dpn.getOutgoing(input)) {
+					List<Endpoint> found = resolveConsumers(connection.getTargetEndpoint(), 0);
+					if (found == null) {
+						consumers = null;
+						break;
+					}
+					consumers.addAll(found);
+				}
+				// one consumer only, as in markConnection: a fan-out is not a single direct link
+				if (consumers != null && consumers.size() == 1 && kindOf(consumers.get(0)) == Kind.TASK) {
+					addPortName(consumers.get(0).getInstance().getEntity(), PROP_DIRECT_HELD_INPUTS,
+							consumers.get(0).getPort().getName());
+				}
+			}
+			for (Port output : dpn.getOutputs()) {
+				if (output.getInterface() != InterfaceType.SYNC_READY) {
+					continue;
+				}
+				Endpoint producer = resolveProducer(dpn.getIncoming(output));
+				if (producer != null && kindOf(producer) == Kind.TASK) {
+					addPortName(producer.getInstance().getEntity(), PROP_DIRECT_HELD_OUTPUTS,
+							producer.getPort().getName());
+				}
+			}
+		}
+	}
+
+	/** A plain generated task: a resolved Actor with no implementation property (see kindOf). */
+	private static boolean isTask(Entity entity) {
+		return entity instanceof Actor && !entity.eIsProxy() && CoreUtil.getImplementation(entity) == null;
 	}
 
 	/**
@@ -334,6 +425,34 @@ public final class StreamLinkMarker {
 		return readyOutputs.size() == 1 && isMarked(actor, PROP_DIRECT_HELD_OUTPUTS, readyOutputs.get(0).getName());
 	}
 
+	/**
+	 * TRAPS T281 (founder 11-20: a stream output is a one-value slot). The actions of a held producer
+	 * that must wait for its slot: every action that writes a SYNCHRONOUS output (an event) -- the held
+	 * stream, or a push: a request whose answer could arrive while a later write waits, and be lost
+	 * (T222's AndFalse), or T168's pulse. An action that reads inputs into state, or sets a BARE
+	 * output (a level, e.g. the 8088 queue's can_accept), never waits, so a push word drained into a
+	 * queue is taken while the held value is unread (accelone PushStream; the 8088 instr_in bytes).
+	 */
+	public static boolean writesSyncOutput(com.neosyn.models.dpn.Action action) {
+		if (action.getOutputPattern() != null) {
+			for (Port p : action.getOutputPattern().getPorts()) {
+				if (p.getInterface() != null && p.getInterface().isSync()) {
+					return true;
+				}
+			}
+		}
+		for (com.neosyn.models.ir.Def def : com.neosyn.models.util.EcoreHelper.getObjects(action.getBody(),
+				com.neosyn.models.ir.Def.class)) {
+			com.neosyn.models.ir.Var v = def.getVariable();
+			if (v instanceof Port && v.eContainer() instanceof Actor
+					&& ((Actor) v.eContainer()).getOutputs().contains(v)
+					&& ((Port) v).getInterface() != null && ((Port) v).getInterface().isSync()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Returns {@code true} if the actor has any port recorded under {@code key}. */
 	public static boolean hasAnyMark(Entity actor, String key) {
 		if (actor == null) {
@@ -384,5 +503,271 @@ public final class StreamLinkMarker {
 			}
 		}
 		return false;
+	}
+	// ---------------------------------------------------------------------------------------
+	// TRAPS T224: a ring of held links is a combinational loop between `ready` signals.
+	// ---------------------------------------------------------------------------------------
+
+	/** One leaf end of a link: the instance path from the root network, and the endpoint. */
+	private static final class LeafEnd {
+		final String path;
+		final Endpoint endpoint;
+
+		LeafEnd(String path, Endpoint endpoint) {
+			this.path = path;
+			this.endpoint = endpoint;
+		}
+	}
+
+	/** A direct held task-to-task stream link, with the leaf instance paths of both ends. */
+	private static final class HeldLink {
+		final LeafEnd producer;
+		final LeafEnd consumer;
+
+		HeldLink(LeafEnd producer, LeafEnd consumer) {
+			this.producer = producer;
+			this.consumer = consumer;
+		}
+
+		@Override
+		public String toString() {
+			return producer.path + "." + producer.endpoint.getPort().getName() + " -> " + consumer.path + "."
+					+ consumer.endpoint.getPort().getName();
+		}
+	}
+
+	/**
+	 * TRAPS T224. On a direct held link the consumer's input {@code ready} is computed from the
+	 * {@code ready} of its own stream output when the consumer is a held producer (its whole
+	 * scheduler waits on that output) or when an action that reads the input also writes the
+	 * output ({@code AddReadyAssignments.directHeldInputReady}). Chained one way that is a ready
+	 * chain; when the links form a ring -- a request/answer pair between two tasks is the
+	 * smallest -- each {@code ready} depends on itself through the others with no register in
+	 * between: a combinational loop. iverilog never advances time, and synthesis rejects it. A
+	 * held built-in (a FIFO) ends a chain: its input ready is its own register.
+	 *
+	 * <p>Called after {@link #mark} and {@link #markDesignRoots}, over the same entities. Each
+	 * root network is flattened with instance PATHS, so a sub-network instantiated twice cannot
+	 * look like a ring. Returns one message per distinct ring; empty when there is none.
+	 */
+	public static List<String> findReadyLoops(Iterable<? extends Entity> entities) {
+		Set<String> instantiated = new HashSet<>();
+		for (Entity entity : entities) {
+			if (entity instanceof DPN) {
+				for (Instance instance : ((DPN) entity).getInstances()) {
+					Entity child = instance.getEntity();
+					if (child != null && child.getName() != null) {
+						instantiated.add(child.getName());
+					}
+				}
+			}
+		}
+		List<String> messages = new ArrayList<>();
+		Set<String> reported = new HashSet<>();
+		for (Entity entity : entities) {
+			if (!(entity instanceof DPN) || entity.eIsProxy() || entity.getName() == null
+					|| instantiated.contains(entity.getName())) {
+				continue;
+			}
+			List<HeldLink> links = new ArrayList<>();
+			collectHeldLinks((DPN) entity, "", links, 0);
+			List<HeldLink> ring = findRing(links);
+			if (ring == null) {
+				continue;
+			}
+			List<String> names = new ArrayList<>();
+			for (HeldLink link : ring) {
+				names.add(link.toString());
+			}
+			String key = String.join(", ", names);
+			if (reported.add(entity.getName() + ": " + key)) {
+				messages.add("Combinational loop between stream links in " + entity.getSimpleName() + ": " + key
+						+ ". Each task's input `ready` here follows the `ready` of its own stream output, so the"
+						+ " `ready` signals depend on each other with no register between them. The generated"
+						+ " Verilog/VHDL does not run in an HDL simulator (time stops) and is rejected by synthesis"
+						+ " as a combinational loop; the bytecode simulator does not show it. Break the ring on one"
+						+ " link: put a std.fifo.SynchronousFIFO between the two tasks, or make the answer a `push`"
+						+ " port and send the next request only after the answer is read.");
+			}
+		}
+		return messages;
+	}
+
+	private static void collectHeldLinks(DPN dpn, String path, List<HeldLink> links, int depth) {
+		if (depth >= MAX_DEPTH) {
+			return;
+		}
+		if (dpn.getGraph() != null) {
+			for (Edge edge : dpn.getGraph().getEdges()) {
+				if (!(edge instanceof Connection)) {
+					continue;
+				}
+				Connection connection = (Connection) edge;
+				Port sourcePort = resolved(connection.getSourcePort());
+				Port targetPort = resolved(connection.getTargetPort());
+				if (sourcePort == null || targetPort == null || sourcePort.getInterface() != InterfaceType.SYNC_READY
+						|| targetPort.getInterface() != InterfaceType.SYNC_READY) {
+					continue;
+				}
+				Endpoint source = connection.getSourceEndpoint();
+				Endpoint target = connection.getTargetEndpoint();
+				if (source == null || target == null || !source.hasInstance() || !target.hasInstance()) {
+					continue;
+				}
+				LeafEnd producer = leafProducer(source, path);
+				List<LeafEnd> consumers = leafConsumers(target, path, 0);
+				if (producer == null || consumers == null || consumers.size() != 1) {
+					continue;
+				}
+				LeafEnd consumer = consumers.get(0);
+				if (kindOf(producer.endpoint) != Kind.TASK || kindOf(consumer.endpoint) != Kind.TASK) {
+					continue;
+				}
+				Entity producerEntity = producer.endpoint.getInstance().getEntity();
+				Entity consumerEntity = consumer.endpoint.getInstance().getEntity();
+				if (isMarked(producerEntity, PROP_DIRECT_HELD_OUTPUTS, producer.endpoint.getPort().getName())
+						&& isMarked(consumerEntity, PROP_DIRECT_HELD_INPUTS, consumer.endpoint.getPort().getName())) {
+					links.add(new HeldLink(producer, consumer));
+				}
+			}
+		}
+		for (Instance instance : dpn.getInstances()) {
+			if (instance.getEntity() instanceof DPN && !instance.getEntity().eIsProxy()) {
+				collectHeldLinks((DPN) instance.getEntity(), join(path, instance.getName()), links, depth + 1);
+			}
+		}
+	}
+
+	private static String join(String path, String name) {
+		return path.isEmpty() ? name : path + "/" + name;
+	}
+
+	/** {@link #resolveProducer}, keeping the instance path down to the leaf. */
+	private static LeafEnd leafProducer(Endpoint endpoint, String path) {
+		for (int depth = 0; endpoint != null && depth < MAX_DEPTH; depth++) {
+			if (!endpoint.hasInstance()) {
+				return null;
+			}
+			Entity entity = endpoint.getInstance().getEntity();
+			path = join(path, endpoint.getInstance().getName());
+			if (!(entity instanceof DPN)) {
+				return new LeafEnd(path, endpoint);
+			}
+			if (endpoint.getPort().eContainer() != entity) {
+				return null;
+			}
+			endpoint = ((DPN) entity).getIncoming(endpoint.getPort());
+		}
+		return null;
+	}
+
+	/** {@link #resolveConsumers}, keeping the instance path down to each leaf. */
+	private static List<LeafEnd> leafConsumers(Endpoint endpoint, String path, int depth) {
+		if (endpoint == null || !endpoint.hasInstance() || depth >= MAX_DEPTH) {
+			return null;
+		}
+		Entity entity = endpoint.getInstance().getEntity();
+		String here = join(path, endpoint.getInstance().getName());
+		List<LeafEnd> leaves = new ArrayList<>();
+		if (!(entity instanceof DPN)) {
+			leaves.add(new LeafEnd(here, endpoint));
+			return leaves;
+		}
+		if (endpoint.getPort().eContainer() != entity) {
+			return null;
+		}
+		for (Connection inner : ((DPN) entity).getOutgoing(endpoint.getPort())) {
+			List<LeafEnd> found = leafConsumers(inner.getTargetEndpoint(), here, depth + 1);
+			if (found == null) {
+				return null;
+			}
+			leaves.addAll(found);
+		}
+		return leaves;
+	}
+
+	/**
+	 * True when {@code actor}'s input {@code ready} for {@code in} is computed from the {@code
+	 * ready} of its output {@code out}: the rule of AddReadyAssignments.directHeldInputReady.
+	 */
+	private static boolean readyFollowsOutput(Actor actor, Port in, Port out) {
+		List<Port> readyOutputs = new ArrayList<>();
+		for (Port port : actor.getOutputs()) {
+			if (port.getInterface() == InterfaceType.SYNC_READY) {
+				readyOutputs.add(port);
+			}
+		}
+		if (isDirectHeldProducer(actor, readyOutputs)) {
+			return readyOutputs.get(0).getName().equals(out.getName());
+		}
+		for (Action action : actor.getActions()) {
+			if (hasPortNamed(action.getInputPattern().getPorts(), in.getName())
+					&& hasPortNamed(action.getOutputPattern().getPorts(), out.getName())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean hasPortNamed(List<Port> ports, String name) {
+		for (Port port : ports) {
+			if (port != null && name.equals(port.getName())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** A ring of links, each one's consumer {@code ready} following the next one's, or null. */
+	private static List<HeldLink> findRing(List<HeldLink> links) {
+		int n = links.size();
+		List<List<Integer>> next = new ArrayList<>();
+		for (int i = 0; i < n; i++) {
+			List<Integer> successors = new ArrayList<>();
+			HeldLink a = links.get(i);
+			Entity task = a.consumer.endpoint.getInstance().getEntity();
+			for (int j = 0; j < n; j++) {
+				HeldLink b = links.get(j);
+				if (a.consumer.path.equals(b.producer.path) && task instanceof Actor
+						&& readyFollowsOutput((Actor) task, a.consumer.endpoint.getPort(), b.producer.endpoint.getPort())) {
+					successors.add(j);
+				}
+			}
+			next.add(successors);
+		}
+		int[] state = new int[n]; // 0 new, 1 on the stack, 2 done
+		List<Integer> stack = new ArrayList<>();
+		for (int i = 0; i < n; i++) {
+			List<HeldLink> ring = ringFrom(i, next, state, stack, links);
+			if (ring != null) {
+				return ring;
+			}
+		}
+		return null;
+	}
+
+	private static List<HeldLink> ringFrom(int i, List<List<Integer>> next, int[] state, List<Integer> stack,
+			List<HeldLink> links) {
+		if (state[i] == 2) {
+			return null;
+		}
+		if (state[i] == 1) {
+			List<HeldLink> ring = new ArrayList<>();
+			for (int k = stack.indexOf(i); k < stack.size(); k++) {
+				ring.add(links.get(stack.get(k)));
+			}
+			return ring;
+		}
+		state[i] = 1;
+		stack.add(i);
+		for (int j : next.get(i)) {
+			List<HeldLink> ring = ringFrom(j, next, state, stack, links);
+			if (ring != null) {
+				return ring;
+			}
+		}
+		stack.remove(stack.size() - 1);
+		state[i] = 2;
+		return null;
 	}
 }

@@ -14,6 +14,7 @@ import com.neosyn.core.IPathResolver
 import com.neosyn.models.dpn.DPN
 import com.neosyn.models.dpn.Entity
 import com.neosyn.neosynide.internal.generators.Namer
+import com.neosyn.neosynide.internal.generators.TestGenerator
 import java.util.ArrayList
 import java.util.List
 
@@ -53,29 +54,17 @@ class VerilogTestbenchPrinter {
 	 * `\checker ` -- and a testbench reference that does not escape it identically is a
 	 * syntax error, not a missing signal. Same family as the `buf` bug.
 	 */
-	def private String printTerminatePath(Entity entity) {
-		val condition = getTerminateCondition(entity)
-		if (condition === null) {
-			return null
-		}
-		condition.split("\\.").map[segment | namer.getSafeName(segment.trim)].join(".")
+	def private List<String> printTerminatePaths(Entity entity) {
+		TestGenerator.getTerminatePaths(entity.properties).map[condition |
+			condition.split("\\.").map[segment | namer.getSafeName(segment.trim)].join(".")
+		]
 	}
 
 	def static String getTerminateCondition(Entity entity) {
-		val props = entity.properties
-		if (props === null || !props.has("test")) {
-			return null
-		}
-		val test = props.get("test")
-		if (!test.jsonObject) {
-			return null
-		}
-		val obj = test.asJsonObject
-		if (!obj.has("terminate")) {
-			return null
-		}
-		val condition = obj.get("terminate").asString
-		return if (condition.nullOrEmpty) null else condition
+		// every flag must be true: one per checker for a task with two or more checked
+		// outputs (TRAPS T226), else the single one the design names
+		val paths = TestGenerator.getTerminatePaths(entity.properties)
+		return if (paths.empty) null else paths.join(" && ")
 	}
 
 	def private printTestModules(DPN dpn, boolean synthetic) {
@@ -194,8 +183,8 @@ class VerilogTestbenchPrinter {
 		  «dutModule» «dutLabel» (
 		    «mappings.join(",\n")»
 		  );
-		«val terminate = printTerminatePath(entity)»
-		«IF terminate !== null»
+		«val terminates = printTerminatePaths(entity)»
+		«IF !terminates.empty»
 
 		  // Simulation end, from the design's `terminate:` test property. Without this the
 		  // testbench ran the clock forever and the harness could only time out -- which
@@ -207,8 +196,8 @@ class VerilogTestbenchPrinter {
 		  // block ran once more first, so Verilog executed one loop() more than `simulate` and a KAT that
 		  // counts its checks failed AFTER its success marker. Half a cycle later nothing else has run.
 		  always @(negedge «clocks.head.asString») begin
-		    if («dutLabel».«terminate») begin
-		      $display("[terminate] «terminate» asserted at %0t", $time);
+		    if («terminates.map[dutLabel + "." + it].join(" && ")») begin
+		      $display("[terminate] «terminates.join(" && ")» asserted at %0t", $time);
 		      $finish;
 		    end
 		  end

@@ -1,0 +1,13 @@
+package com.neosyn.test.codegen;
+
+// Regression fixture, TRAPS T262: this comment is copied into the Verilog header block comment,
+// where the next line's markers used to end the block early (iverilog: "syntax error").
+// counts up; see the /* old */ version
+task HeaderCommentMarkers {
+	out push u8 y;
+	u8 n;
+	void loop() {
+		y.write(n);
+		n++;
+	}
+}

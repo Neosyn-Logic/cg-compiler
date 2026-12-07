@@ -81,6 +81,12 @@ public class ActorTransformer extends FunctionTransformer {
 		for (Variable variable : function.getParameters()) {
 			Var var = builder.transformLocal(variable);
 			builder.getProcedure().getLocals().add(var);
+			// A parameter is a local declaration too: the scheduler copies the call into each
+			// branch's transition after a multi-cycle `if`, each copy makes its own Var, and only
+			// the copy a later state reads is promoted to a register. Without this note the other
+			// copy stayed local and that path never stored the argument (TRAPS T323; T220 is
+			// the same defect for a declared local).
+			builder.noteDeclaration(variable, var);
 
 			CgExpression value = it.next();
 			builder.storeExpr(getBuilder().line, var, null, value);
@@ -124,6 +130,18 @@ public class ActorTransformer extends FunctionTransformer {
 		// name the local after the ELEMENT port, not the array: reading W[0] and W[1] in one
 		// action would otherwise ask for two locals of the same name.
 		String baseName = port.getName();
+		if (PROP_READY.equals(prop) && !port.getAdditionalOutputs().isEmpty()) {
+			// TRAPS T291: `out.ready` means "a write now will not wait": the consumer takes the value
+			// this clock OR no value is presented (`ready || !valid`) -- the slot test every backend
+			// already gates a write with. The raw `ready` alone deadlocks a consumer whose ready
+			// follows its valid (GHDL/iverilog got 0 of 16) and in the simulator never saw the empty
+			// slot (11 of 16).
+			Var ready = builder.createLocal(lineNumber, ir.createTypeBool(), "is_" + baseName + "_ready");
+			builder.add(ir.createInstLoad(lineNumber, ready, port.getAdditionalInputs().get(0)));
+			Var valid = builder.createLocal(lineNumber, ir.createTypeBool(), "is_" + baseName + "_valid");
+			builder.add(ir.createInstLoad(lineNumber, valid, port.getAdditionalOutputs().get(0)));
+			return ir.or(ir.createExprVar(ready), ir.not(valid));
+		}
 		if (PROP_AVAILABLE.equals(prop) || PROP_READY.equals(prop)) {
 			source = port.getAdditionalInputs().get(0);
 
@@ -241,6 +259,11 @@ public class ActorTransformer extends FunctionTransformer {
 	protected void hookBefore(EObject eObject) {
 		int lineNumber = getStartLine(eObject);
 		getBuilder().updateLineInfo(lineNumber);
+	}
+
+	/** The IR Vars made for each local declaration -- see {@code IrBuilder.getDeclarationCopies}. */
+	public java.util.Collection<java.util.List<com.neosyn.models.ir.Var>> getDeclarationCopies() {
+		return builder.getDeclarationCopies();
 	}
 
 	public void visit() {

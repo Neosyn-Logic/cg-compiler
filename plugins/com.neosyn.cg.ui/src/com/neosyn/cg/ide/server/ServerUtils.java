@@ -8,7 +8,6 @@
  */
 package com.neosyn.cg.ide.server;
 
-import java.io.File;
 import java.io.FileWriter;
 import java.io.PrintWriter;
 import java.nio.file.Files;
@@ -21,7 +20,6 @@ import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Stream;
 
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.xtext.resource.XtextResource;
@@ -91,7 +89,10 @@ public final class ServerUtils {
             // handed us a directory, so every file-path caller keeps its exact previous
             // resolution — IrGenerationHandler and SimulationHandler both pass files, and
             // ProjectRootResolutionTest pins that behaviour.
-            if (givenDirectory && Files.isDirectory(current.resolve("src"))) {
+            // TRAPS T296: only the directory named counts, not its ancestors. A marker-less folder
+            // (vscode-cg/examples/sha256) resolved to the first ANCESTOR holding a src/ (vscode-cg, whose
+            // src/ is TypeScript), so generate compiled every .cg below that ancestor into it.
+            if (givenDirectory && current.equals(path) && Files.isDirectory(current.resolve("src"))) {
                 return current.toString();
             }
 
@@ -101,6 +102,12 @@ public final class ServerUtils {
             }
 
             current = current.getParent();
+        }
+
+        // TRAPS T296: a directory with no marker at or above it is its own root (as T63 meant: the
+        // folder named), never its parent or a root guessed from a directory "package".
+        if (givenDirectory) {
+            return path.toString();
         }
 
         // No .project / src marker: derive the root from the package declaration.
@@ -190,16 +197,159 @@ public final class ServerUtils {
             if (!Files.isDirectory(rp)) {
                 continue;
             }
-            try (Stream<Path> paths = Files.walk(rp)) {
-                paths.filter(Files::isRegularFile)
-                        .filter(p -> p.toString().endsWith(".cg"))
-                        .filter(p -> !p.toString().contains(File.separator + "."))
-                        .forEach(p -> uris.add(p.toUri().toString()));
+            try {
+                uris.addAll(walkCgUris(rp));
             } catch (Exception e) {
                 debugLog("[ROOT] Failed to walk source root " + root + ": " + e.getMessage());
             }
         }
         return new ArrayList<>(uris);
+    }
+
+    /**
+     * The URIs of every {@code .cg} file under {@code root}, in walk order, skipping files inside a
+     * hidden directory (and hidden files) BELOW {@code root}. The one walk generate, generate-ir and
+     * simulate share. It used to test the ABSOLUTE path for a {@code "/."}, so a project anywhere
+     * under a hidden directory ({@code ~/.local/...}, a dotted workspace folder) found no files at all
+     * and every command failed with "No .cg files found" (TRAPS T189).
+     */
+    public static List<String> walkCgUris(Path root) throws java.io.IOException {
+        // The REAL path: Files.walk does not enter a symlinked start directory, so a project
+        // reached through a link found no files (TRAPS T190).
+        Path base = CgSourceSet.realPath(root.toString());
+        // A LOOSE-FILES folder (outside any project, holding .cg files of its own) does not own the
+        // projects below it: walking into them made a loose file report, and refuse on, another
+        // project's errors (TRAPS T193). A folder of projects only (T191) or any project is walked whole.
+        boolean skipProjects = isLooseFolder(base);
+        // TRAPS T297: a project marked by src/ ALONE (no .project) compiles only <root>/src/. Walking the
+        // whole root compiled stale copies under build/ (a Maven-style src/main/cg app: duplicate
+        // definitions; the cores' git-ignored RISC-V/build/**/*.cg broke RISC-V + RiscvSoC). A root marked
+        // by .project (the test plugin: fixtures in tests/ beside a Java src/) is still walked whole.
+        Path srcOnly = isSrcOnlyRoot(base) ? base.resolve("src") : null;
+        // Plane #250 step 2: the same rule for a src-only project NESTED in a folder of projects (VS Code
+        // opened on cg-ip-cores/): it contributes only its src/. Walked whole, RISC-V/build/**/*.cg made the
+        // editor report "also defined" on 3 copies and their 3 originals. Only directories outside every
+        // src/ tree qualify -- a folder inside src/ that happens to hold a src/ is source, not a project.
+        Set<Path> nestedSrcOnly = new java.util.HashSet<>();
+        int[] skipped = {0};
+        String[] firstSkipped = {null};
+        List<String> uris = new ArrayList<>();
+        // Hidden directories are PRUNED, not entered and filtered: another command (or a parallel
+        // build of a project that lists this one in cg.deps) may be rewriting this root's .ir, and
+        // a directory vanishing mid-walk made Files.walk throw -- collectCgUris swallowed it and
+        // the whole dependency root went missing ("Couldn't resolve reference", T190 harness).
+        Files.walkFileTree(base, new java.nio.file.SimpleFileVisitor<Path>() {
+            @Override
+            public java.nio.file.FileVisitResult preVisitDirectory(Path dir,
+                    java.nio.file.attribute.BasicFileAttributes attrs) {
+                boolean skip = !dir.equals(base) && (isHidden(dir) || (skipProjects && isProjectRoot(dir)));
+                if (skip) {
+                    return java.nio.file.FileVisitResult.SKIP_SUBTREE;
+                }
+                if (nestedSrcOnly.contains(dir.getParent()) && !"src".equals(dir.getFileName().toString())) {
+                    if (skipped[0]++ == 0) {
+                        firstSkipped[0] = base.relativize(dir).toString() + "/";
+                    }
+                    return java.nio.file.FileVisitResult.SKIP_SUBTREE;   // a nested project's build/, docs/...
+                }
+                if (srcOnly == null && !dir.equals(base) && !underSrc(base, dir) && isSrcOnlyRoot(dir)) {
+                    nestedSrcOnly.add(dir);
+                }
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public java.nio.file.FileVisitResult visitFile(Path file,
+                    java.nio.file.attribute.BasicFileAttributes attrs) {
+                if (attrs.isRegularFile() && file.toString().endsWith(".cg") && !isHidden(file)) {
+                    if ((srcOnly != null && !file.startsWith(srcOnly)) || nestedSrcOnly.contains(file.getParent())) {
+                        if (skipped[0]++ == 0) {
+                            firstSkipped[0] = base.relativize(file).toString();
+                        }
+                    } else {
+                        uris.add(file.toUri().toString());
+                    }
+                }
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public java.nio.file.FileVisitResult visitFileFailed(Path file, java.io.IOException e) {
+                return java.nio.file.FileVisitResult.CONTINUE;   // vanished or unreadable: not ours to stop on
+            }
+        });
+        if (skipped[0] > 0 && srcOnly == null && NOTED_SKIPS.add(base.toString())) {
+            System.err.println("[neosyn] note: " + skipped[0] + " folder(s) or file(s) of the projects below " + base
+                + " lie outside their src/ and are not compiled (e.g. " + firstSkipped[0] + "): a project marked by"
+                + " src/ compiles only its src/ folder.");
+        } else if (skipped[0] > 0 && NOTED_SKIPS.add(base.toString())) {
+            System.err.println("[neosyn] note: " + skipped[0] + " .cg file(s) outside " + base.resolve("src")
+                + " are not compiled (e.g. " + firstSkipped[0] + "): a project marked by src/ compiles only"
+                + " its src/ folder. Move a file into src/ to include it.");
+        }
+        return uris;
+    }
+
+    /** Roots already given the T297 note, so a command that walks a root several times prints it once. */
+    private static final Set<String> NOTED_SKIPS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** True when some directory between {@code base} (excluded) and {@code dir} (included) is named {@code src}. */
+    private static boolean underSrc(Path base, Path dir) {
+        for (Path p : base.relativize(dir)) {
+            if ("src".equals(p.toString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** True when {@code dir} is a project root marked by {@code src/} alone (no {@code .project}): TRAPS T297. */
+    static boolean isSrcOnlyRoot(Path dir) {
+        return Files.isDirectory(dir.resolve("src")) && !Files.exists(dir.resolve(".project"));
+    }
+
+    /** True when {@code dir} is a project root (marked by {@code .project} or a {@code src/}). */
+    public static boolean isProjectRoot(Path dir) {
+        return Files.exists(dir.resolve(".project")) || Files.isDirectory(dir.resolve("src"));
+    }
+
+    /** True when {@code dir} is a project root, or lies inside one or inside a {@code src/}. */
+    public static boolean inProject(Path dir) {
+        for (Path p = dir.toAbsolutePath().normalize(); p != null; p = p.getParent()) {
+            if (isProjectRoot(p) || (p.getFileName() != null && "src".equals(p.getFileName().toString()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The distinct marked project roots that own {@code uris}, sorted. */
+    public static List<String> projectRootsOf(List<String> uris) {
+        Set<String> roots = new java.util.TreeSet<>();
+        for (String uri : uris) {
+            String path = convertUriToPath(uri);
+            String root = path == null ? null : findProjectRoot(path);
+            if (root != null && isProjectRoot(Paths.get(root))) {
+                roots.add(root);
+            }
+        }
+        return new ArrayList<>(roots);
+    }
+
+    /** True when {@code dir} is outside any project and holds .cg files directly. */
+    static boolean isLooseFolder(Path dir) {
+        if (inProject(dir)) {
+            return false;
+        }
+        try (java.util.stream.Stream<Path> children = Files.list(dir)) {
+            return children.anyMatch(f -> f.toString().endsWith(".cg") && Files.isRegularFile(f) && !isHidden(f));
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
+    private static boolean isHidden(Path p) {
+        return p.getFileName() != null && p.getFileName().toString().startsWith(".");
     }
 
     /**
@@ -225,7 +375,9 @@ public final class ServerUtils {
         }
         String pkg = readPackageName(file);
         if (pkg == null || pkg.isEmpty()) {
-            return dir;
+            // no `package` line: the package the compiler derives from the path (CgUtil.packageOf)
+            pkg = com.neosyn.cg.CgUtil.packageFromPath(
+                    org.eclipse.emf.common.util.URI.createFileURI(file.toAbsolutePath().toString()));
         }
         String[] segments = pkg.split("\\.");
         Path root = dir;
@@ -262,20 +414,6 @@ public final class ServerUtils {
             debugLog("[ROOT] Failed to read package from " + file + ": " + e.getMessage());
         }
         return null;
-    }
-
-    /**
-     * Check if a directory contains .cg files.
-     */
-    public static boolean hasCgFilesInSrc(Path srcDir) {
-        if (!Files.exists(srcDir)) {
-            return false;
-        }
-        try (var stream = Files.walk(srcDir)) {
-            return stream.anyMatch(p -> p.toString().endsWith(".cg"));
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     /**

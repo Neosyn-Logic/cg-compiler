@@ -21,6 +21,10 @@ public class GenerateResult {
     private List<String> generatedFiles = new ArrayList<>();
     private List<String> errors = new ArrayList<>();
     private List<String> warnings = new ArrayList<>();
+    /** Warnings of the IR pass chain with their position and quick fix (generateIR only, TRAPS T227). */
+    private List<IrWarning> irWarnings = new ArrayList<>();
+    /** What a tool reading the HDL must be told: include folders, VHDL analysis order (TRAPS T28). */
+    private List<String> notes = new ArrayList<>();
 
     public GenerateResult() {
     }
@@ -68,5 +72,21 @@ public class GenerateResult {
 
     public void setWarnings(List<String> warnings) {
         this.warnings = warnings;
+    }
+
+    public List<String> getNotes() {
+        return notes;
+    }
+
+    public void setNotes(List<String> notes) {
+        this.notes = notes;
+    }
+
+    public List<IrWarning> getIrWarnings() {
+        return irWarnings;
+    }
+
+    public void setIrWarnings(List<IrWarning> irWarnings) {
+        this.irWarnings = irWarnings;
     }
 }

@@ -31,16 +31,21 @@ public class ScheduleModifierSwitch extends BoolCxSwitch {
 	@Override
 	public Boolean caseExpressionVariable(ExpressionVariable expr) {
 		String prop = expr.getPropertyName();
-		if (PROP_AVAILABLE.equals(prop) || PROP_READ.equals(prop) || PROP_READY.equals(prop)) {
+		if (PROP_AVAILABLE.equals(prop) || PROP_READY.equals(prop)) {
+			return true;
+		}
+		if (PROP_READ.equals(prop) && counts(expr.getSource().getVariable(), false)) {
 			return true;
 		}
 
 		Variable variable = expr.getSource().getVariable();
 		if (CgUtil.isFunctionNotConstant(variable)) {
-			// if function has side-effect, we visit it
-			if (doSwitch(variable)) {
-				return true;
-			}
+			// A call to a function with side effects is always a schedule modifier (TRAPS T267). Only
+			// the scheduler inlines a call (Enter / body / Leave); an `if` or loop that is translated
+			// whole drops the callee's body: `if (g) { bump(); }` with `bump() { n += 3; }` never
+			// updated `n`, in the simulator and in the HDL, with no message. Visiting the callee
+			// was not enough: a callee that only assigns state touches no port.
+			return true;
 		}
 
 		return super.caseExpressionVariable(expr);
@@ -58,6 +63,17 @@ public class ScheduleModifierSwitch extends BoolCxSwitch {
 
 	@Override
 	public Boolean caseStatementWrite(StatementWrite stmt) {
+		if (stmt.getPort() != null && !counts(stmt.getPort().getVariable(), true)) {
+			return super.caseStatementWrite(stmt); // the value may still read a port
+		}
+		return true;
+	}
+
+	/**
+	 * Whether a read of ({@code write} false) or a write to this port is a schedule modifier. Always
+	 * here; {@link IfSimpleSwitch} exempts some, for the {@code if} decision only.
+	 */
+	protected boolean counts(Variable port, boolean write) {
 		return true;
 	}
 

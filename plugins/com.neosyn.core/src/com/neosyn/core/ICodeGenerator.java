@@ -51,6 +51,32 @@ public interface ICodeGenerator extends IPathResolver {
 	}
 
 	/**
+	 * Hook invoked once with EVERY entity being generated, after {@link #prepare} has run on each of
+	 * them, so a backend can annotate what only the whole set shows -- which entities no network
+	 * instantiates (the design's roots, TRAPS T206). Default no-op.
+	 *
+	 * @param entities
+	 *            every entity being generated
+	 */
+	default void prepareRoots(Iterable<? extends Entity> entities) {
+		// no-op by default
+	}
+
+	/**
+	 * Called after {@link #prepareRoots}: problems in the whole set that make the generated code
+	 * unusable, each a message for the user. Generation stops when the list is not empty. TRAPS
+	 * T224: a ring of held stream links is a combinational loop between `ready` signals. Default:
+	 * none.
+	 *
+	 * @param entities
+	 *            every entity being generated
+	 * @return the messages, empty when generation may go on
+	 */
+	default java.util.List<String> checkRoots(Iterable<? extends Entity> entities) {
+		return java.util.Collections.emptyList();
+	}
+
+	/**
 	 * Returns the file extension of files this generator generates (e.g. "c").
 	 * 
 	 * @return the file extension

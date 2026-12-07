@@ -224,6 +224,14 @@ public class ComponentScope extends AbstractScope {
 		}
 	}
 
+	/**
+	 * The qualified names of the built-in std entities ({@code std.mem.DualPortRAM}, ...), sorted: what
+	 * import completion offers, since {@link #getAllLocalElements()} enumerates none.
+	 */
+	public static java.util.SortedSet<String> builtinNames() {
+		return new java.util.TreeSet<>(cgPathMap.keySet());
+	}
+
 	// ==================== CONSTRUCTOR ====================
 
 	/**

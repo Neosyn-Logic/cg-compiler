@@ -1,0 +1,46 @@
+package com.neosyn.test.codegen;
+
+/*
+ * Regression fixture, TRAPS T116 c3: a task whose work is all in setup() -- the shape of a test
+ * monitor -- ends in a state no transition leaves. Its empty case item used to read
+ * `FSM_..._2: begin end` (VHDL: an empty `when`), as if a body were missing. It reads a stream,
+ * so every state also carries a transition with NO target (the ready of AddReadyAssignments'
+ * default action) -- which must not count as a way out. See GeneratedNoiseTest.
+ */
+network DoneState {
+	in stream u8 din;
+	out u8 result;
+
+	seq = new task {
+		bool finished = false;
+
+		void setup() {
+			u8 a = din.read;
+			result.write(a);
+			fence;
+			result.write(2);
+			fence;
+			finished = true;
+		}
+	};
+}
+
+/*
+ * The other side: a vector test. Its test bench's stimulus and expected-value modules also end in
+ * an empty state, and stay as they are (T116 c2).
+ */
+task DoneStateVec {
+	properties {
+		test: {
+			a: [1, 2, 3],
+			b: [2, 3, 4]
+		}
+	}
+
+	in sync u8 a;
+	out sync u8 b;
+
+	void loop() {
+		b.write((u8) (a.read + 1));
+	}
+}

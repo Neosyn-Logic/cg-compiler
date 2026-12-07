@@ -41,7 +41,7 @@ task ManyIfs1 {
 
 task ManyIfs2 {
 	properties {
-		num_states: 0, num_transitions: 16,
+		num_states: 0, num_transitions: 1 /* T45 option C: available() of a push input is a test of valid (was 8; 16 before option B) */,
 		test: {
 			a: [ true, true, null, null, null, true, null, true ],
 			b: [ null, true, null, null, true, null, null, true ],
@@ -130,7 +130,7 @@ task ManyNested1 {
 
 task NestedIfs1 {
 	properties {
-		num_states: 0, num_transitions: 5,
+		num_states: 0, num_transitions: 2 /* T45 step 2b option B: push writes no longer split the cycle */,
 		test: {
 			we: [ true, true, false, true, false, true ],
 			o1: [   13,   14,  null,   16,  null, null ],
@@ -169,7 +169,7 @@ task NestedIfs1 {
 
 task NestedIfs2 {
 	properties {
-		num_states: 0, num_transitions: 8,
+		num_states: 0, num_transitions: 1 /* T45 step 2b: bare ports no longer split the cycle */,
 		test: {
 			a2: [ false, false, false, false,  true,  true,  true, true ],
 			a1: [ false, false,  true,  true, false, false,  true, true ],
@@ -217,7 +217,7 @@ task NestedIfs2 {
 
 task NestedIfs3 {
 	properties {
-		num_states: 0, num_transitions: 4,
+		num_states: 0, num_transitions: 1 /* T45 step 2b option B: push writes no longer split the cycle */,
 		test: {
 			a2: [ false, false, false, false,  true,  true,  true, true ],
 			a1: [ false, false,  true,  true, false, false,  true, true ],

@@ -9,6 +9,7 @@
 
 package com.neosyn.cg.services;
 
+import com.neosyn.cg.CgUtil;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.xtext.naming.DefaultDeclarativeQualifiedNameProvider;
 import org.eclipse.xtext.naming.QualifiedName;
@@ -39,7 +40,7 @@ public class CgQualifiedNameProvider extends DefaultDeclarativeQualifiedNameProv
 	}
 
 	protected QualifiedName qualifiedName(Module module) {
-		return getConverter().toQualifiedName(module.getPackage());
+		return getConverter().toQualifiedName(CgUtil.packageOf(module));
 	}
 
 	protected QualifiedName qualifiedName(Task task) {

@@ -15,23 +15,30 @@ import static com.neosyn.cg.internal.AstUtil.not;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EObject;
 
 import com.google.common.collect.ImmutableList;
+import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Block;
 import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.cg.cg.CgFactory;
+import com.neosyn.cg.cg.Enter;
+import com.neosyn.cg.cg.ExpressionVariable;
+import com.neosyn.cg.cg.Leave;
 import com.neosyn.cg.cg.Statement;
+import com.neosyn.cg.cg.StatementAssign;
 import com.neosyn.cg.cg.StatementGoto;
 import com.neosyn.cg.cg.StatementIdle;
 import com.neosyn.cg.cg.StatementIf;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.AstUtil;
+import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.FSM;
 import com.neosyn.models.dpn.State;
@@ -134,6 +141,13 @@ public class CycleScheduler extends AbstractCycleScheduler {
 		// also incidentally this copies any statement to transition's body
 		List<EObject> body = tBefore.getBody();
 		SwitchUtil.visit(this, body);
+
+		// TRAPS T300: tBefore also carries peeks that no statement of its body made -- a `while`
+		// header's condition is visited on it before the body starts. Re-visiting the body does not
+		// register them, and tBefore is removed below, so the branches tested `din.read() != 0` in
+		// their guard without waiting on `din` or consuming it (wrong loop count). Carry them over;
+		// the branch's visit promotes them to reads, as the loop without the `if` does.
+		transition.getAction().getPeekPattern().add(tBefore.getAction().getPeekPattern());
 
 		// we also add tBefore's scheduler and body to transition's scheduler and body
 		// (but this time we just copy it the simple way)
@@ -254,7 +268,131 @@ public class CycleScheduler extends AbstractCycleScheduler {
 		FSM fsm = schedule.getFsm();
 		removeEmptyTransitions(fsm, loopInitial);
 
+		foldLoopEntries(fsm);
+
 		addMissingGotos(fsm);
+	}
+
+	/**
+	 * TRAPS T77: a loop whose header follows a cycle boundary is entered through a cycle that does
+	 * nothing but its init (`i = 0`), because the header's test cannot read a register written in
+	 * the same cycle. `loop() { for (i = 0; i < 4; i++) o.write(i); }` was
+	 *
+	 * <pre>
+	 * S: i = 0; goto F                      -- one clock, every pass
+	 * F: if (i &lt; 4) { o = i; i++; goto F } else goto S
+	 * </pre>
+	 *
+	 * The init is moved onto the edges that ENTER S instead (here F's exit edge becomes `else { i =
+	 * 0; goto F }`), so the header is reached with `i` already set: same values, same writes, one
+	 * clock less per loop entry. S is removed when nothing else reaches it; the FSM's initial state
+	 * keeps its init cycle for the entry out of reset.
+	 *
+	 * Only when the entry transition is ALL init: no guard, no port read/peek/write, and a body made
+	 * only of scalar assignments and declarations (and the Enter/Leave of a parameterless call)
+	 * that read no port, array, struct member or function (see {@link #isPureScalar}). Appending such statements at the end of a predecessor's
+	 * body is sequential composition inside one cycle, which the back ends already implement for
+	 * any straight-line code. Anything else keeps its own cycle, as before.
+	 */
+	private void foldLoopEntries(FSM fsm) {
+		for (Transition entry : loopEntries) {
+			State source = entry.getSource();
+			State header = entry.getTarget();
+			if (source == null || header == null || source == header
+					|| !fsm.getTransitions().contains(entry)
+					|| source.getOutgoing().size() != 1
+					|| !Schedule.isEmpty(entry.getScheduler())) {
+				continue;
+			}
+
+			Action action = entry.getAction();
+			if (!action.getInputPattern().isEmpty() || !action.getPeekPattern().isEmpty()
+					|| !action.getOutputPattern().isEmpty()) {
+				continue;
+			}
+
+			List<EObject> init = entry.getBody();
+			if (init.isEmpty() || !isPureScalar(init)) {
+				continue;
+			}
+
+			boolean keep = source == fsm.getInitialState();
+			for (Edge edge : new ArrayList<>(source.getIncoming())) {
+				Transition incoming = (Transition) edge;
+				if (incoming == entry || getIfWithGotos(incoming.getBody()) != null) {
+					// a body already ending in gotos (ExperimentalScheduler) cannot take statements
+					// after it
+					keep = true;
+					continue;
+				}
+				incoming.getBody().addAll(init);
+				incoming.setTarget(header);
+			}
+
+			if (!keep && source.getIncoming().isEmpty()) {
+				fsm.remove(source);
+			}
+		}
+	}
+
+	/**
+	 * Returns <code>true</code> if every object is an assignment to a scalar variable, a scalar
+	 * declaration or the Enter/Leave of a call without parameters, reading only scalar variables,
+	 * constants and literals (no port, array, struct member, function call or cross-instance
+	 * reference).
+	 */
+	private static boolean isPureScalar(List<EObject> objects) {
+		for (EObject object : objects) {
+			if (object instanceof StatementAssign) {
+				if (!isScalarRef(((StatementAssign) object).getTarget())) {
+					return false;
+				}
+			} else if (object instanceof Variable) {
+				Variable variable = (Variable) object;
+				if (!variable.getDimensions().isEmpty() || CgUtil.isFunction(variable)
+						|| CgUtil.isPort(variable)) {
+					return false;
+				}
+			} else if (object instanceof Enter) {
+				// the loop is in a called function. A call WITHOUT parameters only marks lines, so it
+				// composes like two calls in one cycle do. Not one with parameters: Enter creates
+				// the parameters' IR locals itself, without the T220 declaration grouping
+				// VariablePromoter needs when the same Enter lands in two actions, and the second
+				// copy lost its store (`emit(k)` with `for (i = base; ...)`: the re-entry edge set
+				// `i` but never `base`, wrong values on every back end)
+				Enter enter = (Enter) object;
+				Variable function = enter.getFunction() == null ? null : enter.getFunction().getVariable();
+				if (function == null || !function.getParameters().isEmpty()
+						|| !enter.getParameters().isEmpty()) {
+					return false;
+				}
+				continue;
+			} else if (object instanceof Leave) {
+				continue;
+			} else {
+				return false;
+			}
+
+			for (Iterator<EObject> it = object.eAllContents(); it.hasNext();) {
+				EObject child = it.next();
+				if (child instanceof ExpressionVariable && !isScalarRef((ExpressionVariable) child)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	private static boolean isScalarRef(ExpressionVariable expr) {
+		if (expr == null || expr.getSource() == null || expr.getSource().getObjects().size() != 1) {
+			return false;
+		}
+		Variable variable = expr.getSource().getVariable();
+		return variable != null && !CgUtil.isPort(variable) && !CgUtil.isFunction(variable)
+				&& variable.getDimensions().isEmpty() && expr.getIndexes().isEmpty()
+				&& expr.getSliceHigh() == null && expr.getMembers().isEmpty()
+				&& expr.getReady() == null && expr.getParameters().isEmpty()
+				&& expr.getPropertyName() == null;
 	}
 
 	protected final StatementIf getIfWithGotos(EList<EObject> body) {
@@ -424,7 +562,7 @@ public class CycleScheduler extends AbstractCycleScheduler {
 		Node fork = behavior.fork();
 		for (Branch branch : stmtIf.getBranches()) {
 			behavior.startBranch(fork);
-			schedule.visitBranch(this, branch);
+			schedule.visitSimpleBranch(this, branch); // T45 option C
 		}
 		behavior.join(fork);
 	}

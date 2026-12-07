@@ -67,6 +67,7 @@ public class CgResourceStrategy extends DefaultResourceDescriptionStrategy {
 				if (bundle != null) {
 					// only bundles export constants and functions
 					createVariable(variable, acceptor);
+					createBareEnumLiteral(bundle, variable, acceptor);
 				}
 			}
 		} else if (eObject instanceof Typedef) {
@@ -134,6 +135,33 @@ public class CgResourceStrategy extends DefaultResourceDescriptionStrategy {
 			Map<String, String> userData = ImmutableMap.of("type", type);
 			acceptor.accept(EObjectDescription.create(qualifiedName, typedef, userData));
 		}
+	}
+
+	/**
+	 * TRAPS T225: a literal of an enum declared in a bundle is exported as `pkg.Bundle.Enum.LIT`,
+	 * so `import pkg.Bundle.*;` reached `Enum.LIT` but not the bare `LIT` -- while a task's own enum
+	 * puts its bare literals in scope (CgScopeProvider.getEnumLiterals) and the docs say both forms
+	 * work. Export the literal a second time as `pkg.Bundle.LIT`, the name a wildcard import of the
+	 * bundle resolves, so `x == SLOW` works as it does for a task-local enum. The description points
+	 * at the same literal, so nothing downstream sees a difference.
+	 */
+	private void createBareEnumLiteral(Bundle bundle, Variable literal,
+			IAcceptor<IEObjectDescription> acceptor) {
+		if (!(literal.eContainer() instanceof com.neosyn.cg.cg.Enum) || literal.getName() == null) {
+			return;
+		}
+		QualifiedName bundleName = getQualifiedNameProvider().getFullyQualifiedName(bundle);
+		if (bundleName == null) {
+			return;
+		}
+		// same user data (type, value) as the qualified description
+		createVariable(literal, desc -> {
+			Map<String, String> userData = new HashMap<>();
+			for (String key : desc.getUserDataKeys()) {
+				userData.put(key, desc.getUserData(key));
+			}
+			acceptor.accept(EObjectDescription.create(bundleName.append(literal.getName()), literal, userData));
+		});
 	}
 
 	private void createVariable(Variable variable, IAcceptor<IEObjectDescription> acceptor) {

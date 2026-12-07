@@ -9,6 +9,7 @@
 
 package com.neosyn.cg.linking;
 
+import com.neosyn.cg.CgUtil;
 import java.util.ArrayList;
 
 import org.eclipse.emf.ecore.EObject;
@@ -64,14 +65,14 @@ public class CgLinkingDiagnosticMessageProvider extends LinkingDiagnosticMessage
 				|| !(own.getContents().get(0) instanceof Module)) {
 			return null;
 		}
-		String pkg = ((Module) own.getContents().get(0)).getPackage();
+		String pkg = CgUtil.packageOf((Module) own.getContents().get(0));
 		for (Resource other : new ArrayList<>(own.getResourceSet().getResources())) {
 			if (other == own || other.getContents().isEmpty()
 					|| !(other.getContents().get(0) instanceof Module)) {
 				continue;
 			}
 			Module module = (Module) other.getContents().get(0);
-			if (pkg == null || !pkg.equals(module.getPackage())) {
+			if (pkg == null || !pkg.equals(CgUtil.packageOf(module))) {
 				continue;
 			}
 			for (CgEntity entity : module.getEntities()) {

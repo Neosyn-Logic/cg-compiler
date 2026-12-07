@@ -23,6 +23,8 @@ import com.neosyn.models.ir.Block;
 import com.neosyn.models.ir.BlockBasic;
 import com.neosyn.models.ir.BlockIf;
 import com.neosyn.models.ir.BlockWhile;
+import com.neosyn.models.ir.ExprInt;
+import com.neosyn.models.ir.ExprUnary;
 import com.neosyn.models.ir.Expression;
 import com.neosyn.models.ir.InstAssign;
 import com.neosyn.models.ir.InstLoad;
@@ -30,12 +32,15 @@ import com.neosyn.models.ir.InstPhi;
 import com.neosyn.models.ir.InstStore;
 import com.neosyn.models.ir.Instruction;
 import com.neosyn.models.ir.IrFactory;
+import com.neosyn.models.ir.Type;
+import com.neosyn.models.ir.OpUnary;
 import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.Use;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.transform.AbstractIrVisitor;
 import com.neosyn.models.ir.transform.PhiRemoval;
 import com.neosyn.models.ir.util.IrUtil;
+import com.neosyn.models.ir.util.TypeUtil;
 import com.neosyn.models.util.EcoreHelper;
 import com.neosyn.models.util.Void;
 
@@ -151,6 +156,11 @@ public class CodeCleaner extends AbstractIrVisitor {
 		if (!uses.isEmpty()) {
 			for (Use use : uses) {
 				Expression expr = IrUtil.copy(value);
+				EObject parent = use.eContainer().eContainer();
+				if (parent instanceof ExprUnary && ((ExprUnary) parent).getOp() == OpUnary.BITNOT) {
+					keepTargetWidth(target, expr);
+				}
+				expr = keepTargetTruncation(target, expr);
 				EcoreUtil.replace(use.eContainer(), expr);
 				tryFoldExpression(expr);
 			}
@@ -253,6 +263,49 @@ public class CodeCleaner extends AbstractIrVisitor {
 			}
 		}
 		return max + 1;
+	}
+
+	/**
+	 * TRAPS T205. A literal inlined in place of a variable keeps the VARIABLE's width. Typed by
+	 * its own natural width, `u4 m = 1; ... (r & ~m) | (b & m)` became `~1` of type u1, so
+	 * `r & ~1` was typed (and emitted) as ONE bit and the merge dropped bits 3..1 -- the type
+	 * adapter that sizes literals by their context runs after this pass, and the context it
+	 * sees was already computed from the 1-bit literal. A literal wider than the variable is
+	 * left alone (the type adapter masks it as before).
+	 *
+	 * Only a `~` operand needs it: the variable's bits above the literal's natural width are 0,
+	 * and `~` alone turns them into ones. `&`, `|`, `^`, shifts and `-` give the same value at
+	 * either width, and typing every inlined literal by its variable widened readable temps
+	 * (`u64 n = 0; n << 1` became a 65-bit temporary) for nothing.
+	 */
+	private static void keepTargetWidth(Var target, Expression expr) {
+		if (expr instanceof ExprInt && expr.getComputedType() == null && target.getType() != null
+				&& target.getType().isInt()) {
+			int size = TypeUtil.getSize(target.getType());
+			if (TypeUtil.getSize(((ExprInt) expr).getValue()) <= size) {
+				expr.setComputedType(IrUtil.copy(target.getType()));
+			}
+		}
+	}
+
+	/**
+	 * TRAPS T277. An assignment to a NARROWER variable truncates (`i4 g = a + b`: the sum is an
+	 * i5, `g` keeps its low 4 bits, and the simulator wraps 7 + 7 to -2). The variable's register
+	 * did that truncation; inlining the value in place of the variable dropped it, so both HDL
+	 * backends used the full i5 (14) wherever `g` was read. The inlined copy gets the cast the
+	 * assignment implied -- the same resize (+ sign conversion) an explicit `(i4)` builds. A value
+	 * no wider than the variable is left alone: widening is done by the use's own context.
+	 */
+	private static Expression keepTargetTruncation(Var target, Expression expr) {
+		Type to = target.getType();
+		if (to == null || !to.isInt() || expr.isExprInt()) {
+			return expr;
+		}
+		Type from = TypeUtil.getType(expr);
+		if (from == null || !from.isInt() || TypeUtil.getSize(from) <= TypeUtil.getSize(to)) {
+			return expr;
+		}
+		return IrFactory.eINSTANCE.cast(IrUtil.copy(to), from, expr, false);
 	}
 
 	private void clean(Var target, Instruction instruction) {

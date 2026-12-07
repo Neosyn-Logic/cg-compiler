@@ -19,6 +19,7 @@ import static com.neosyn.models.util.SwitchUtil.visit;
 import java.util.regex.Pattern;
 
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.xtext.EcoreUtil2;
 import org.eclipse.xtext.TerminalRule;
 import org.eclipse.xtext.nodemodel.ICompositeNode;
 import org.eclipse.xtext.nodemodel.ILeafNode;
@@ -339,11 +340,53 @@ public class CommentTranslator extends CgSwitch<Void> {
 	}
 
 	private void translateCopyright(Module module) {
-		ICompositeNode root = NodeModelUtils.getNode(module).getRootNode();
-		JsonArray lines = getCommentLines(root);
-		if (lines.size() > 0) {
+		JsonArray lines = copyrightOf(module);
+		if (lines != null) {
 			copyright = lines;
 		}
+	}
+
+	/** The comment block that opens {@code module}'s file, or null when there is none. */
+	private JsonArray copyrightOf(Module module) {
+		ICompositeNode node = module == null ? null : NodeModelUtils.getNode(module);
+		if (node == null) {
+			return null;
+		}
+		JsonArray lines = getCommentLines(node.getRootNode());
+		return lines.size() > 0 ? lines : null;
+	}
+
+	/**
+	 * Gives every entity specialized in this pass the comments of ITS OWN source file (TRAPS
+	 * T126). A task declared inside a network ({@code writeback = new task {...}} in
+	 * ExecutionUnit.cg) is specialized again by every file that instantiates that network, and
+	 * each of those passes rewrites its IR; {@link #doSwitch} only reads the file being compiled,
+	 * so those copies had no copyright, doc comment or statement comments. Which pass wrote last
+	 * depends on the order the file system lists the files in, so the same sources gave a
+	 * different ExecutionUnit_writeback.v header on two machines. Call it after the transform,
+	 * which is where specializations are made.
+	 */
+	public void translateSpecializations() {
+		instantiator.forEachSpecialization((cxEntity, entity) -> {
+			if (entity == null) {
+				return;
+			}
+			copyright = copyrightOf(EcoreUtil2.getContainerOfType(cxEntity, Module.class));
+			// an inline task's doc comment is the one above `x = new task`, as in caseNetwork
+			EObject source = cxEntity instanceof Task && cxEntity.eContainer() instanceof Inst
+					? cxEntity.eContainer() : cxEntity;
+			ICompositeNode node = NodeModelUtils.getNode(source);
+			if (node == null) {
+				return;
+			}
+			Iterable<Variable> variables = null;
+			if (cxEntity instanceof Task) {
+				variables = CgUtil.getVariables((Task) cxEntity);
+			} else if (cxEntity instanceof Bundle) {
+				variables = CgUtil.getVariables((Bundle) cxEntity);
+			}
+			applyComments(entity, node, variables);
+		});
 	}
 
 }

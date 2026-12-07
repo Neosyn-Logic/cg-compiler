@@ -4,13 +4,17 @@
 package com.neosyn.cg.ide;
 
 import org.eclipse.xtext.generator.IGenerator;
+import org.eclipse.xtext.ide.editor.contentassist.IdeContentProposalProvider;
 import org.eclipse.xtext.ide.editor.folding.IFoldingRangeProvider;
 import org.eclipse.xtext.ide.editor.syntaxcoloring.ISemanticHighlightingCalculator;
 import org.eclipse.xtext.ide.server.codeActions.ICodeActionService2;
+import org.eclipse.xtext.ide.server.contentassist.ContentAssistService;
 import org.eclipse.xtext.ide.server.hover.IHoverService;
 
 import com.neosyn.cg.ide.generator.CgNoOpGenerator;
 import com.neosyn.cg.ide.server.CgCodeActionService;
+import com.neosyn.cg.ide.server.CgContentAssistService;
+import com.neosyn.cg.ide.server.CgContentProposalProvider;
 import com.neosyn.cg.ide.server.CgFoldingRangeProvider;
 import com.neosyn.cg.ide.server.CgHoverService;
 import com.neosyn.cg.ide.server.CgSemanticHighlightingCalculator;
@@ -64,5 +68,18 @@ public class CgIdeModule extends AbstractCgIdeModule {
      */
     public Class<? extends ISemanticHighlightingCalculator> bindISemanticHighlightingCalculator() {
         return CgSemanticHighlightingCalculator.class;
+    }
+
+    /**
+     * Bind the C⏚ completion: members after a dot (ports, port methods, fields, enum literals), and
+     * Xtext's other proposals without qualified duplicates, inline-task names and punctuation.
+     */
+    public Class<? extends IdeContentProposalProvider> bindIdeContentProposalProvider() {
+        return CgContentProposalProvider.class;
+    }
+
+    /** Sends `write($0)`-style member proposals as snippets (cursor inside the parentheses). */
+    public Class<? extends ContentAssistService> bindContentAssistService() {
+        return CgContentAssistService.class;
     }
 }

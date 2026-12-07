@@ -588,6 +588,11 @@ public class TypeUtil {
 		}
 
 		int n = ((BigInteger) val2).intValue();
+		if (n == 0 && (op == OpBinary.SHIFT_LEFT || op == OpBinary.SHIFT_RIGHT) && t1 instanceof TypeInt) {
+			// a shift by 0 is the value itself; untyped, it was "operator << is undefined for u8
+			// and u1" and the task then failed to code-generate (TRAPS T198)
+			return IrUtil.copy(t1);
+		}
 		if (n <= 0) {
 			return null;
 		}

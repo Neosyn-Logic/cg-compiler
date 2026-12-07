@@ -10,18 +10,14 @@ package com.neosyn.cg.ide.server;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EValidator;
-import org.eclipse.emf.ecore.impl.EValidatorRegistryImpl;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.util.Diagnostician;
 import org.eclipse.xtext.Constants;
 import org.eclipse.xtext.util.CancelIndicator;
 import org.eclipse.xtext.util.IAcceptor;
-import org.eclipse.xtext.validation.AbstractInjectableValidator;
 import org.eclipse.xtext.validation.CheckMode;
 import org.eclipse.xtext.validation.CheckType;
 import org.eclipse.xtext.validation.EValidatorRegistrar;
@@ -160,44 +156,8 @@ public class CgResourceValidator extends ResourceValidatorImpl {
             }
             built = true;
             try {
-                // nsURI-tolerant registry: in the standalone/shaded server the
-                // live resource's CgPackage can be a DIFFERENT instance than the
-                // injector's, and EValidator.Registry keys by identity — so an
-                // identity miss must fall back to an nsURI match or the validator
-                // is silently not found (0 issues despite correct registration).
-                final EValidator.Registry registry = new EValidatorRegistryImpl() {
-                    private static final long serialVersionUID = 1L;
-
-                    @Override
-                    public Object get(Object key) {
-                        Object v = super.get(key);
-                        if (v == null && key instanceof org.eclipse.emf.ecore.EPackage) {
-                            String ns = ((org.eclipse.emf.ecore.EPackage) key).getNsURI();
-                            for (Map.Entry<org.eclipse.emf.ecore.EPackage, Object> e : entrySet()) {
-                                if (e.getKey().getNsURI().equals(ns)) {
-                                    return e.getValue();
-                                }
-                            }
-                        }
-                        return v;
-                    }
-                };
-                EValidatorRegistrar registrar = registrarProvider.get();
-                registrar.setRegistry(registry);
-                // Registers CgValidator + its @ComposedChecks into the private registry.
-                validatorProvider.get().register(registrar);
-
-                final String lang = languageName;
-                cgDiagnostician = new Diagnostician(registry) {
-                    @Override
-                    public Map<Object, Object> createDefaultContext() {
-                        Map<Object, Object> context = super.createDefaultContext();
-                        // Without this the language-specific @Checks are skipped.
-                        context.put(AbstractInjectableValidator.CURRENT_LANGUAGE_NAME, lang);
-                        context.put(CheckMode.KEY, CheckMode.ALL);
-                        return context;
-                    }
-                };
+                cgDiagnostician = CgDiagnostician.create(registrarProvider.get(),
+                        validatorProvider.get(), languageName);
             } catch (Exception e) {
                 ServerUtils.debugLog("[CgResourceValidator] could not build language-aware "
                         + "diagnostician: " + e.getMessage());

@@ -56,13 +56,13 @@ module CondReadReduction(
     a_ready = 1'b0;
     bias_ready = 1'b0;
     if ((((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid)) && ((cnt == 32'sh0) && (cnt == 32'sh1)))) begin // line 27
-      bias_ready = !stall;
-      a_ready = !stall;
+      bias_ready = ((y_ready || !y_valid) && !stall);
+      a_ready = ((y_ready || !y_valid) && !stall);
     end else if ((((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid)) && ((cnt == 32'sh0) && !(cnt == 32'sh1)))) begin // line 27
       bias_ready = !stall;
       a_ready = !stall;
     end else if (((internal_a_valid || a_valid) && (!(cnt == 32'sh0) && (cnt == 32'sh1)))) begin // line 28
-      a_ready = !stall;
+      a_ready = ((y_ready || !y_valid) && !stall);
     end else if (((internal_a_valid || a_valid) && (!(cnt == 32'sh0) && !(cnt == 32'sh1)))) begin // line 28
       a_ready = !stall;
     end else begin

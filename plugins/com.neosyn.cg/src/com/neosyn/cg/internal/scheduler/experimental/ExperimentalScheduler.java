@@ -34,9 +34,11 @@ import com.neosyn.models.dpn.Transition;
 import com.neosyn.models.node.Node;
 
 /**
- * The FSM scheduler actually used in production — despite the {@code experimental} package
- * name it is the live path selected by {@code CgGenerator} and the LSP
- * {@code TransformationHandler}. It extends {@link CycleScheduler} and refines how a
+ * An opt-in FSM scheduler: {@code IrPassChain} selects it only for a task whose properties say
+ * {@code scheduler: "experimental"}, and no design does (checked 2026-11-01 over the studio, the
+ * cores and the examples) -- every task is scheduled by {@link CycleScheduler} + {@code IfScheduler}.
+ * This comment called it "the scheduler actually used in production" until REFACTOR 3.3. It
+ * extends {@link CycleScheduler} and refines how a
  * multi-cycle {@code if} is lowered ({@link #translateMultiCycleIf}): each branch forks a
  * sub-schedule and, via a {@link CycleListener}, injects the {@code goto}s that re-join the
  * branches once the fork's transitions are known.

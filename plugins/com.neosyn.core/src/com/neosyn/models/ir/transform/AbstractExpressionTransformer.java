@@ -18,9 +18,11 @@ import com.google.common.base.Functions;
 import com.neosyn.models.ir.ExprBinary;
 import com.neosyn.models.ir.ExprList;
 import com.neosyn.models.ir.ExprResize;
+import com.neosyn.models.ir.ExprTernary;
 import com.neosyn.models.ir.ExprTypeConv;
 import com.neosyn.models.ir.ExprUnary;
 import com.neosyn.models.ir.Expression;
+import com.neosyn.models.ir.IrFactory;
 import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.util.IrSwitch;
@@ -60,6 +62,22 @@ public abstract class AbstractExpressionTransformer extends IrSwitch<Expression>
 		Type type = TypeUtil.getType(resize);
 		resize.setExpr(transform(type, resize.getExpr()));
 		return resize;
+	}
+
+	/**
+	 * TRAPS T305: there was no ternary case, so no expression pass looked inside one -- the type
+	 * adapters left its literals untyped and the HDL printers threw a NullPointerException on them.
+	 * Source ternaries are lowered to an if before the HDL passes; the ternaries here are the ones
+	 * passes build: GuardedStreamReady's {@code ready = armCond ? 1 : !valid} (BEFORE the type
+	 * adapter, its armCond a copy of the user's guard, e.g. {@code cnt != 0 && din_valid}) and
+	 * AddBufferedInputs' buffered-value select. The condition is a bool, the arms take the target.
+	 */
+	@Override
+	public Expression caseExprTernary(ExprTernary expr) {
+		expr.setCond(transform(IrFactory.eINSTANCE.createTypeBool(), expr.getCond()));
+		expr.setE1(transform(getTarget(), expr.getE1()));
+		expr.setE2(transform(getTarget(), expr.getE2()));
+		return expr;
 	}
 
 	@Override

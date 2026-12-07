@@ -242,7 +242,20 @@ public class TopEntitiesLoader {
 		String file = resource.getURI().lastSegment();
 		int dot = file.lastIndexOf('.');
 		String base = dot > 0 ? file.substring(0, dot) : file;
-		bundle.setName(base + "_pkg");
+		// A file may hold several (Redesign #5): the n-th by POSITION is `_pkg<n>`, so the name
+		// does not depend on which entity happened to load the bundles first.
+		int n = 0;
+		if (bundle.eContainer() instanceof com.neosyn.cg.cg.Module) {
+			for (CgEntity e : ((com.neosyn.cg.cg.Module) bundle.eContainer()).getEntities()) {
+				if (e instanceof Bundle && com.neosyn.cg.resource.CgResourceStrategy.isImplicitBundle((Bundle) e)) {
+					n++;
+					if (e == bundle) {
+						break;
+					}
+				}
+			}
+		}
+		bundle.setName(base + "_pkg" + (n > 1 ? String.valueOf(n) : ""));
 	}
 
 }

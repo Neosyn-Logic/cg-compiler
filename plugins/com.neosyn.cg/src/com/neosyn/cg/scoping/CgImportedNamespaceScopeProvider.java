@@ -109,6 +109,15 @@ public class CgImportedNamespaceScopeProvider extends ImportedNamespaceAwareLoca
 	 * resolves through the global index by QUALIFIED NAME, and this bundle deliberately
 	 * has none. Entity scopes chain up through their containing Module, so adding them at
 	 * this level makes them visible inside every task and network in the file.
+	 * <p>
+	 * A file-scope enum's literals go in too, bare (Plane #206): a task's own enum puts `IDLE`
+	 * in scope beside `state_t.IDLE` (CgScopeProvider.getEnumLiterals) and so does a wildcard-
+	 * imported bundle's since T225, so `Mode n = HIGH;` failing with "HIGH cannot be resolved"
+	 * only for the file-scope case was the odd one out. They sit at module level, below every
+	 * entity scope, so a name a task declares itself -- a local, a port, its own enum's literal
+	 * -- still wins, as it does over a file-scope const. A literal name that two file-scope enums
+	 * share, or that a file-scope const/type also takes, is reported at the bare use by
+	 * CgValidator.checkEnumLiteralAmbiguous / checkFileScopeNameAmbiguous rather than picked.
 	 */
 	private IScope scopeForFileDeclarations(Module module, IScope outer) {
 		IScope result = outer;
@@ -117,6 +126,17 @@ public class CgImportedNamespaceScopeProvider extends ImportedNamespaceAwareLoca
 				continue;
 			}
 			Bundle bundle = (Bundle) entity;
+			List<EObject> literals = Lists.newArrayList();
+			for (com.neosyn.cg.cg.Enum enm : bundle.getEnums()) {
+				for (Variable literal : enm.getLiterals()) {
+					if (literal.getName() != null) {
+						literals.add(literal);
+					}
+				}
+			}
+			if (!literals.isEmpty()) {
+				result = Scopes.scopeFor(literals, result);
+			}
 			List<EObject> members = Lists.newArrayList();
 			members.addAll(bundle.getTypes());
 			members.addAll(bundle.getStructs());
@@ -178,7 +198,7 @@ public class CgImportedNamespaceScopeProvider extends ImportedNamespaceAwareLoca
 			Module module = (Module) context;
 			List<ImportNormalizer> result = Lists.newArrayList(
 					getImportNormalizers(module.getImports(), ignoreCase));
-			addImplicitPackageImports(result, module.getPackage(), ignoreCase);
+			addImplicitPackageImports(result, CgUtil.packageOf(module), ignoreCase);
 			return result;
 		} else if (context instanceof CgEntity) {
 			CgEntity entity = (CgEntity) context;

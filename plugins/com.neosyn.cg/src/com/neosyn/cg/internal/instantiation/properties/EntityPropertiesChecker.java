@@ -9,6 +9,7 @@
 
 package com.neosyn.cg.internal.instantiation.properties;
 
+import static com.neosyn.cg.validation.IssueCodes.ERR_CLOCK_NAME;
 import static com.neosyn.cg.validation.IssueCodes.ERR_TEST_VECTORS;
 import static com.neosyn.core.IProperties.ACTIVE_HIGH;
 import static com.neosyn.core.IProperties.ACTIVE_LOW;
@@ -25,7 +26,11 @@ import static com.neosyn.cg.CgConstants.TYPE_COMBINATIONAL;
 import static com.neosyn.models.ir.util.IrUtil.array;
 import static com.neosyn.models.ir.util.IrUtil.obj;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Map.Entry;
 import java.util.Set;
 
@@ -34,7 +39,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.neosyn.cg.CgUtil;
+import com.neosyn.cg.cg.CgType;
+import com.neosyn.cg.cg.Inst;
 import com.neosyn.cg.cg.Instantiable;
+import com.neosyn.cg.cg.Network;
+import com.neosyn.cg.cg.TypeDecl;
+import com.neosyn.cg.cg.TypeRef;
+import com.neosyn.cg.cg.VarDecl;
 import com.neosyn.cg.cg.Variable;
 
 /**
@@ -54,8 +65,21 @@ public class EntityPropertiesChecker extends PropertiesChecker {
 		JsonElement clocks = properties.get(PROP_CLOCKS);
 		if (clocks == null || !checkClockArray(clocks)) {
 			properties.add(PROP_CLOCKS, array(DEFAULT_CLOCK));
+			return;
+		}
+
+		// TRAPS T244: a clock name becomes a port of the HDL, so it must be an identifier.
+		// `clocks: ["9clk"]` built behind Success into `posedge 9clk`, which does not parse.
+		for (JsonElement clock : clocks.getAsJsonArray()) {
+			if (!IDENTIFIER.matcher(clock.getAsString()).matches()) {
+				handler.addError(clock, "clock name \"" + clock.getAsString()
+						+ "\" is not an identifier (a letter or _, then letters, digits or _)",
+						ERR_CLOCK_NAME);
+			}
 		}
 	}
+
+	private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
 	/**
 	 * Checks the given properties of the <code>instantiable</code>.
@@ -107,7 +131,8 @@ public class EntityPropertiesChecker extends PropertiesChecker {
 		}
 
 		for (JsonElement reset : resets.getAsJsonArray()) {
-			if (reset.isJsonObject()) {
+			// TRAPS T244: `properties { reset: "ready" }` was kept as a string and crashed the HDL emitter
+			if (checkResetObject(reset, "")) {
 				JsonObject resetObj = reset.getAsJsonObject();
 
 				JsonPrimitive type = resetObj.getAsJsonPrimitive(PROP_TYPE);
@@ -133,6 +158,90 @@ public class EntityPropertiesChecker extends PropertiesChecker {
 				}
 			}
 		}
+	}
+
+	private static final Pattern TERMINATE_TERM = Pattern
+			.compile("([A-Za-z_][A-Za-z0-9_]*)\\.([A-Za-z_][A-Za-z0-9_]*)");
+
+	private static final String TERMINATE_FORM = "terminate takes one or more \"instance.flag\" joined by \"&&\""
+			+ " (each flag a bool state variable of that instance), e.g. \"a.finished && b.finished\"";
+
+	/**
+	 * TRAPS T219. A network's {@code terminate:} names the flags that end the run: one or more
+	 * {@code instance.flag} joined by {@code &&} (founder 2026-11-08). Anything else used to be
+	 * accepted silently and then split at the first '.', so {@code "a.finished && b.finished"}
+	 * became the field name {@code "finished && b.finished"}: simulate died with a
+	 * ClassFormatError and the generated testbench did not elaborate. Each term must now name an
+	 * instance of this network and a bool state variable of it; every other form is a blocking
+	 * error that shows the accepted one.
+	 */
+	private void checkTerminate(Instantiable instantiable, JsonElement terminate) {
+		if (!terminate.isJsonPrimitive() || !terminate.getAsJsonPrimitive().isString()) {
+			handler.addError(terminate, TERMINATE_FORM, ERR_TEST_VECTORS);
+			return;
+		}
+		if (!(instantiable instanceof Network)) {
+			return;
+		}
+		Network network = (Network) instantiable;
+		for (String raw : terminate.getAsString().split("&&", -1)) {
+			String term = raw.trim();
+			Matcher m = TERMINATE_TERM.matcher(term);
+			if (!m.matches()) {
+				handler.addError(terminate, TERMINATE_FORM + "; \"" + term + "\" is not of that form",
+						ERR_TEST_VECTORS);
+				continue;
+			}
+			String instName = m.group(1);
+			String flagName = m.group(2);
+			Inst inst = null;
+			List<String> names = new ArrayList<>();
+			for (Inst candidate : network.getInstances()) {
+				names.add(candidate.getName());
+				if (instName.equals(candidate.getName())) {
+					inst = candidate;
+				}
+			}
+			if (inst == null) {
+				handler.addError(terminate, "terminate: \"" + instName + "\" is not an instance of network "
+						+ network.getName() + " (its instances: " + String.join(", ", names) + ")",
+						ERR_TEST_VECTORS);
+				continue;
+			}
+			Instantiable target = inst.getTask() != null ? inst.getTask() : inst.getEntity();
+			if (target == null || target.eIsProxy()) {
+				continue; // an unresolved task is reported where it is referenced
+			}
+			List<String> flags = new ArrayList<>();
+			Variable flag = null;
+			for (Variable variable : CgUtil.getVariables(target)) {
+				if (isBoolStateVariable(variable)) {
+					flags.add(variable.getName());
+					if (flagName.equals(variable.getName())) {
+						flag = variable;
+					}
+				}
+			}
+			if (flag == null) {
+				handler.addError(terminate, "terminate: \"" + term + "\" must name a bool state variable of instance "
+						+ instName + (flags.isEmpty() ? ", which has none" : " (it has: " + String.join(", ", flags) + ")"),
+						ERR_TEST_VECTORS);
+			}
+		}
+	}
+
+	/** A scalar bool state variable: not a function, a parameter or an array. */
+	private static boolean isBoolStateVariable(Variable variable) {
+		if (!(variable.eContainer() instanceof VarDecl) || CgUtil.isFunction(variable)
+				|| !variable.getDimensions().isEmpty()) {
+			return false;
+		}
+		CgType type = ((VarDecl) variable.eContainer()).getType();
+		if (type instanceof TypeDecl) {
+			return "bool".equals(((TypeDecl) type).getSpec());
+		}
+		// a typedef: accept it rather than refuse a flag we cannot see through here
+		return type instanceof TypeRef;
 	}
 
 	/**
@@ -162,6 +271,7 @@ public class EntityPropertiesChecker extends PropertiesChecker {
 
 		// "terminate" is a special key for simulation termination, not a port name
 		if (objTest.has("terminate")) {
+			checkTerminate(instantiable, objTest.get("terminate"));
 			return;
 		}
 

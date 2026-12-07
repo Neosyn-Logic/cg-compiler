@@ -1,0 +1,65 @@
+package com.neosyn.test.codegen;
+
+// Regression fixture, TRAPS T45 step 2a (see DeadActionTest).
+//
+// The Rv32iCpu shape: an if/else whose arms write different ports and set a flag in one arm, then an
+// independent `if (flag)` that writes a third port. The scheduler develops one action per combination
+// of the arms; two of the four cannot happen (`hi` without `big`, `lo` with `big`), their guards fold
+// to false, and every back end used to print their whole body behind `if (1'b0)` / `elsif false`.
+// The outputs are `stream`: since T45 step 2b option B, a write to a PUSH output inside an if no longer
+// splits the cycle, so with push outputs there would be one action and nothing dead to remove.
+// The checker sees every value on the port it belongs to, and the tag beside each high value.
+network DeadAction {
+
+	src = new task {
+		out push u8 op;
+		u8 n;
+		void loop() {
+			op.write(n);
+			n++;
+		}
+	};
+
+	dut = new task {
+		out stream u8 hi, stream u8 lo, stream u8 tag;
+		void loop() {
+			u8 k = src.op.read();
+			bool big = false;
+			if (k >= 128) {
+				hi.write(k);
+				big = true;
+			} else {
+				lo.write(k);
+			}
+			if (big) {
+				tag.write((u8) (k ^ 0xFF));
+			}
+		}
+	};
+
+	chk = new task {
+		u8 k;
+		u16 seen;
+		u16 highs;
+		bool finished;
+		void loop() {
+			if (dut.lo.available()) {
+				assert(k < 128);
+				assert(dut.lo.read() == k);
+				k++;
+				seen++;
+			} else if (dut.hi.available()) {
+				assert(k >= 128);
+				assert(dut.hi.read() == k);
+				assert(dut.tag.read() == (u8) (k ^ 0xFF));
+				k++;
+				seen++;
+				highs++;
+			}
+			if (seen == 300) {
+				print("[chk] seen ", seen, " highs ", highs);
+				finished = true;
+			}
+		}
+	};
+}

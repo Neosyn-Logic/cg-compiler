@@ -20,13 +20,16 @@ import static com.neosyn.cg.validation.IssueCodes.ERR_DUPLICATE_ENTITY;
 import static com.neosyn.cg.validation.IssueCodes.ERR_DUPLICATE_PROPERTIES;
 import static com.neosyn.cg.validation.IssueCodes.ERR_ENTRY_FUNCTION_BAD_TYPE;
 import static com.neosyn.cg.validation.IssueCodes.ERR_EXPECTED_CONST;
-import static com.neosyn.cg.validation.IssueCodes.ERR_ILLEGAL_FENCE;
+import static com.neosyn.cg.validation.IssueCodes.ERR_FUNCTION_NOT_CONST;
+import static com.neosyn.cg.validation.IssueCodes.WARN_FENCE_NO_EFFECT;
 import static com.neosyn.cg.validation.IssueCodes.ERR_RETURN_SKIPS_WORK;
 import static com.neosyn.cg.validation.IssueCodes.ERR_SIDE_EFFECTS_FUNCTION;
 import static com.neosyn.cg.validation.IssueCodes.ERR_TYPE_ONE_BIT;
 import static com.neosyn.cg.validation.IssueCodes.ERR_VAR_DECL;
 import static com.neosyn.cg.validation.IssueCodes.SHOULD_REPLACE_INTERFACE_KEYWORD;
 import static com.neosyn.cg.validation.IssueCodes.SHOULD_REPLACE_NAME;
+import static com.neosyn.cg.validation.IssueCodes.WARN_PACKAGE_PATH;
+import static com.neosyn.cg.validation.IssueCodes.WARN_PORT_HDL_KEYWORD;
 
 import java.io.File;
 import java.io.IOException;
@@ -51,9 +54,11 @@ import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.validation.EValidatorRegistrar;
 
 import com.google.common.collect.Iterables;
+import com.neosyn.core.HdlKeywords;
 import com.google.inject.Inject;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Block;
+import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.cg.cg.CgPackage.Literals;
@@ -95,6 +100,16 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 		@Override
 		public Boolean caseExpressionVariable(ExpressionVariable expr) {
 			Variable variable = expr.getSource().getVariable();
+			// An enum literal (`St.A`, bare `A`, or a file-scope enum's) is a compile-time
+			// constant: the Evaluator gives it its value via CgUtil.getEnumLiteralValue, and the
+			// register's reset value was already right. But CgUtil.isConstant answers false for
+			// it (its container is an Enum, neither a VarDecl nor a parameter), so `St st = St.A;`
+			// -- the way models write FSM state -- was told its initial value was not a constant
+			// (TRAPS T260). Asked here, not in isConstant, whose many callers read other things
+			// from a "constant" (its AST value, a VarDecl container).
+			if (variable != null && variable.eContainer() instanceof com.neosyn.cg.cg.Enum) {
+				return super.caseExpressionVariable(expr);
+			}
 			if (!CgUtil.isConstant(variable)) {
 				// any reference to a port and non-constant function
 				return true;
@@ -113,33 +128,6 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 
 	@Inject
 	private ResourceDescriptionsProvider descriptionsProvider;
-
-	// @Inject
-	// private Typer typer;
-
-	@Check
-	public void checkArrayMultiDimPowerOfTwo(Variable variable) {
-		if (CgUtil.isPort(variable)) {
-			return;
-		}
-
-		// TODO we need an entity here, this check should be moved elsewhere
-		// Type type = typer.getType(variable);
-		// if (type == null) {
-		// return;
-		// }
-		//
-		// int dimensions = Typer.getNumDimensions(type);
-		// if (dimensions >= 2) {
-		// for (int dim : ((TypeArray) type).getDimensions()) {
-		// if (!ValueUtil.isPowerOfTwo(dim)) {
-		// error("Multi-dimensional arrays must have dimensions that are power-of-two",
-		// variable, Literals.VARIABLE__DIMENSIONS,
-		// ERR_ARRAY_MULTI_NON_POWER_OF_TWO);
-		// }
-		// }
-		// }
-	}
 
 	/**
 	 * An entity is defined in one file only (TRAPS T157). Two files declaring the same package and
@@ -239,8 +227,19 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 	public void checkAssign(StatementAssign stmt) {
 		Variable variable = stmt.getTarget().getSource().getVariable();
 		if (CgUtil.isPort(variable) && stmt.getOp() != null) {
-			error("Port error: a port cannot be assigned. Use the write function instead.", stmt,
-					Literals.STATEMENT_ASSIGN__TARGET);
+			// Founder 11-10 (T259 part 2): `sum = acc;` on a BARE output is `sum.write(acc)` -- a wire,
+			// byte-identical HDL (measured on the 8088's 4 sites). On push/stream/confirm ports `=` would
+			// not send a value (no valid), and `+=`/`++` would read an output: those stay refused.
+			if ("=".equals(stmt.getOp()) && !CgUtil.isInput(variable) && !CgUtil.getInterface(variable).isSync()) {
+				return;
+			}
+			String name = variable.getName();
+			error("Port error: a port cannot be assigned"
+					+ (CgUtil.isInput(variable) ? " (`" + name + "` is an input: read it with `" + name + ".read()`)"
+							: "=".equals(stmt.getOp()) ? " here: on a push/stream/confirm port `=` sends no value -- write `"
+									+ name + ".write(v);`" : ": write `" + name + ".write(v);` with the new value")
+					+ ". (`=` is allowed only on a bare output port.)", stmt,
+					Literals.STATEMENT_ASSIGN__TARGET, com.neosyn.cg.validation.IssueCodes.ERR_PORT_ASSIGNED);
 		}
 	}
 
@@ -350,39 +349,91 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 		if (!CgUtil.isVoid(variable) && !CgUtil.isConstant(variable)) {
 			error("A value-returning function must be declared 'const' "
 					+ "(otherwise it has no compiled body and calls to it fail).",
-					variable, Literals.NAMED__NAME);
+					variable, Literals.NAMED__NAME, ERR_FUNCTION_NOT_CONST);
 		}
 	}
 
+	/**
+	 * A fence is never illegal; it is reported only where it ends no cycle (TRAPS T259 part 3). Every
+	 * case below was measured with tools/qa/repro/T259-fence (bytecode sim = iverilog = GHDL): these
+	 * positions add 0 cycles, every other one adds at least 1 -- first or last in an if/else branch
+	 * with something after the if, right after an if or a loop, right before an if or a for, first in
+	 * a while body, anywhere in a for body. Those get no message: the old check called them illegal,
+	 * and one of them is load-bearing in the Intel-8088 ExecutionUnit.
+	 * "Nothing follows it before a new cycle" composes outward through an if that is itself the last
+	 * statement (Nested.cg R1/R2: Intel-8088 BusController.cg:92); the START of loop() does not
+	 * compose (R4: a fence first in a branch of an if that starts loop() adds a cycle).
+	 */
 	@Check
 	public void checkFence(StatementFence fence) {
-		Block compound = (Block) fence.eContainer();
-		List<Statement> stmts = compound.getStmts();
+		if (!(fence.eContainer() instanceof Block)) {
+			return; // e.g. a labeled `l: fence;`
+		}
+		Block block = (Block) fence.eContainer();
+		List<Statement> stmts = block.getStmts();
 		int index = stmts.indexOf(fence);
-		boolean illegal = false;
-		if (index == 0 || index == stmts.size() - 1) {
-			// first or last => illegal
-			illegal = true;
-		} else {
-			Statement previous = stmts.get(index - 1);
-			if (previous instanceof StatementFence) {
-				// fence before a fence => illegal
-				illegal = true;
-			} else {
-				Statement next = stmts.get(index + 1);
-				if ((previous instanceof StatementIdle || next instanceof StatementIdle)
-						|| (previous instanceof StatementIf)
-						|| (previous instanceof StatementLoop || next instanceof StatementLoop)) {
-					// fence before/after idle, if, loop => illegal
-					illegal = true;
-				}
+		Statement previous = index > 0 ? stmts.get(index - 1) : null;
+		Statement next = index < stmts.size() - 1 ? stmts.get(index + 1) : null;
+
+		String why = null;
+		if (previous instanceof StatementFence) {
+			why = "it follows another fence, and back-to-back fences end ONE cycle. "
+					+ "To wait more cycles, use idle(n).";
+		} else if (previous instanceof StatementIdle || next instanceof StatementIdle) {
+			why = "it is next to idle(...), which already ends the cycle.";
+		} else if (isWhile(next)) {
+			why = "it is right before a while loop, which already starts a new cycle.";
+		} else if (next == null && !(stmts.size() == 1 && isWhile(block.eContainer()))) {
+			// (the sole statement of a while body is the wait idiom `while (c) { fence; }`: no message)
+			Block boundary = endsOnABoundary(block);
+			if (boundary != null) {
+				why = "nothing follows it before " + (isLoopFunctionBody(boundary)
+						? "the next pass of loop()" : "the next iteration of the while loop")
+						+ ", which already starts a new cycle.";
+			}
+		} else if (previous == null && isLoopFunctionBody(block)) {
+			why = "it starts loop(), and each pass of loop() already starts a new cycle.";
+		}
+		if (why != null) {
+			warning("This fence does nothing: " + why + " Delete it, or move it where a cycle must end.",
+					fence, null, WARN_FENCE_NO_EFFECT);
+		}
+	}
+
+	/** A while loop: a StatementLoop without the for-loop init/after (a for adds cycles where a while does not). */
+	private static boolean isWhile(EObject stmt) {
+		return stmt instanceof StatementLoop && ((StatementLoop) stmt).getInit() == null
+				&& ((StatementLoop) stmt).getAfter() == null;
+	}
+
+	/**
+	 * The while body or loop() body whose end is also the end of {@code block}: {@code block} itself,
+	 * or -- through each if that is the last statement of its block -- an enclosing one. Null when
+	 * something runs after it first (a statement after the if, a for's `after`, a function return).
+	 */
+	private static Block endsOnABoundary(Block block) {
+		EObject container = block.eContainer();
+		if (isWhile(container) || isLoopFunctionBody(block)) {
+			return block;
+		}
+		if (container instanceof Branch && container.eContainer() instanceof StatementIf
+				&& container.eContainer().eContainer() instanceof Block) {
+			Block parent = (Block) container.eContainer().eContainer();
+			List<Statement> stmts = parent.getStmts();
+			if (!stmts.isEmpty() && stmts.get(stmts.size() - 1) == container.eContainer()) {
+				return endsOnABoundary(parent);
 			}
 		}
+		return null;
+	}
 
-		if (illegal) {
-			error("Illegal fence: a fence must be placed between two statements.", fence, null,
-					ERR_ILLEGAL_FENCE);
+	private static boolean isLoopFunctionBody(Block block) {
+		if (!(block.eContainer() instanceof Variable)) {
+			return false;
 		}
+		Variable function = (Variable) block.eContainer();
+		return function.getBody() == block
+				&& (NAME_LOOP.equals(function.getName()) || NAME_LOOP_DEPRECATED.equals(function.getName()));
 	}
 
 	@Check
@@ -405,7 +456,7 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 
 	@Check
 	public void checkPackage(Module module) {
-		String packageName = module.getPackage();
+		String packageName = CgUtil.packageOf(module);
 		URI uri = module.eResource().getURI();
 		// The expected-package check only applies to Eclipse-workspace
 		// (platform:/) resources. The Eclipse-platform lookup is isolated in
@@ -421,7 +472,40 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 						module, Literals.MODULE__PACKAGE, INSIGNIFICANT_INDEX,
 						SHOULD_REPLACE_NAME, packageName, expected);
 			}
+		} else if (uri.isFile() && module.getPackage() != null && !module.getPackage().isEmpty()) {
+			String folder = packageFolderBelowSrc(uri);
+			if (folder != null && !folder.equals(module.getPackage())) {
+				String declared = module.getPackage();
+				warning("The package `" + declared + "` does not match the folder `src/"
+						+ folder.replace('.', '/') + "` of this file: the generated HDL goes to `"
+						+ declared.replace('.', '/') + "/`, not `" + folder.replace('.', '/')
+						+ "/`. Change the package to `" + folder + "`, or move the file to `src/"
+						+ declared.replace('.', '/') + "/`",
+						module, Literals.MODULE__PACKAGE, INSIGNIFICANT_INDEX, WARN_PACKAGE_PATH);
+			}
 		}
+	}
+
+	/**
+	 * The folders between the nearest {@code src} folder and the file, joined with dots, or null
+	 * when the file is under no {@code src} folder or directly in it (TRAPS T22). Only those files
+	 * are checked: kit drafts and test fixtures are flat files that name their package freely.
+	 */
+	static String packageFolderBelowSrc(URI uri) {
+		List<String> folders = new java.util.ArrayList<>(uri.segmentsList());
+		if (folders.isEmpty()) {
+			return null;
+		}
+		folders.remove(folders.size() - 1);
+		int src = folders.lastIndexOf("src");
+		if (src < 0 || src == folders.size() - 1) {
+			return null;
+		}
+		StringBuilder pkg = new StringBuilder();
+		for (String segment : folders.subList(src + 1, folders.size())) {
+			pkg.append(pkg.length() == 0 ? "" : ".").append(URI.decode(segment));
+		}
+		return pkg.toString();
 	}
 
 	@Check
@@ -461,6 +545,12 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 	public void checkStateVariable(Variable variable) {
 		// this is only for global variables (not local, not functions)
 		if (!CgUtil.isGlobal(variable) || CgUtil.isFunction(variable)) {
+			return;
+		}
+		// T141: a variable without a name was invented by the parser's recovery (the grammar requires
+		// one), e.g. from the elements after a missing `,` in an initialiser. Checking it said "The
+		// variable null must have an initial value" once per derailed line; the syntax error says it all.
+		if (variable.getName() == null) {
 			return;
 		}
 
@@ -593,6 +683,37 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 			warning(message, def.getVar(), Literals.NAMED__NAME, INSIGNIFICANT_INDEX,
 					SHOULD_REPLACE_INTERFACE_KEYWORD);
 		}
+	}
+
+	/**
+	 * A port named with an HDL keyword (TRAPS T27, founder 2026-12-01: warn, HDL unchanged). The
+	 * backend renames it ({@code edge} -> {@code edge_v} in Verilog), silently: a hand-written
+	 * instantiation using the C⏚ name then fails with "port not found", and when the name is a
+	 * keyword of only ONE target, the Verilog and VHDL port lists disagree. Same word lists as
+	 * the rename ({@link HdlKeywords}).
+	 */
+	@Check
+	public void checkPortHdlKeyword(PortDef def) {
+		Variable port = def.getVar();
+		String name = port == null ? null : port.getName();
+		boolean verilog = HdlKeywords.isVerilog(name);
+		boolean vhdl = HdlKeywords.isVhdl(name);
+		if (!verilog && !vhdl) {
+			return;
+		}
+		String renamed = "`" + name + "_v`";
+		String message;
+		if (verilog && vhdl) {
+			message = "`" + name + "` is a keyword in Verilog and VHDL: both generated modules rename this port, "
+					+ "normally to " + renamed + ". Rename it to keep the C⏚ name in the port list";
+		} else {
+			String in = verilog ? "Verilog" : "VHDL";
+			String other = verilog ? "VHDL" : "Verilog";
+			message = "`" + name + "` is a " + in + " keyword: the generated " + in + " renames this port, normally "
+					+ "to " + renamed + ", while the " + other + " keeps `" + name + "`. Rename it to keep one "
+					+ "name in both port lists";
+		}
+		warning(message, port, Literals.NAMED__NAME, INSIGNIFICANT_INDEX, WARN_PORT_HDL_KEYWORD);
 	}
 
 	@Check

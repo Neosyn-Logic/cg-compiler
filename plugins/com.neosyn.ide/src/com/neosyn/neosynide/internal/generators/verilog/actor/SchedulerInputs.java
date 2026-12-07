@@ -19,6 +19,7 @@ import org.eclipse.emf.ecore.EObject;
 
 import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Entity;
+import com.neosyn.models.dpn.Port;
 import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.Use;
 import com.neosyn.models.ir.Var;
@@ -36,7 +37,8 @@ import com.neosyn.models.ir.Var;
  * them in the sensitivity list.
  *
  * Left out: the scheduler's own locals; arrays (Verilog-2001 cannot pass one to a function);
- * and constant state variables, which are printed as {@code localparam}.
+ * and constant state variables, which are printed as {@code localparam}. Input ports are kept,
+ * bare ones included (T271).
  */
 final class SchedulerInputs {
 
@@ -54,7 +56,10 @@ final class SchedulerInputs {
 				if (variable == null || scheduler.getLocals().contains(variable) || variable.getType().isArray()) {
 					continue;
 				}
-				if (!variable.isAssignable() && variable.eContainer() instanceof Entity) {
+				// a constant state variable (a localparam) -- but NOT an input port, which is not
+				// assignable either and is owned by the entity too (TRAPS T271: a bare input such as
+				// `drained` was left out, so @(*) never re-ran when it changed)
+				if (!variable.isAssignable() && variable.eContainer() instanceof Entity && !(variable instanceof Port)) {
 					continue;
 				}
 				vars.add(variable);

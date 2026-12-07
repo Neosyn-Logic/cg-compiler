@@ -125,7 +125,7 @@ public class PropertiesService implements IJsonErrorHandler {
 
 		instance.setProperties(properties);
 
-		new InstancePropertiesChecker(this).checkProperties(instance);
+		new InstancePropertiesChecker(this, inst.getTask() != null).checkProperties(instance);
 	}
 
 	/**

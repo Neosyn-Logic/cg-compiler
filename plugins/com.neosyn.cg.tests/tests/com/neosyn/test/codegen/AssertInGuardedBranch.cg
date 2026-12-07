@@ -1,11 +1,13 @@
 package com.neosyn.test.codegen;
 
 /*
- * Regression fixture: an assert inside a guarded branch. `chk`'s two `if`s are
+ * Regression fixture: an assert inside a guarded branch. `chk`'s two `if`s were
  * developed into three actions (x only, y only, both), and developing an `if`
  * copies the branch's statements into the action's scheduler function, which
  * runs every cycle. The asserts must stay in the action bodies only, or they
- * check `src.x` on cycles where nothing has been written. See
+ * check `src.x` on cycles where nothing has been written. Since T45 option C
+ * the two ifs stay ifs in one action (each reads only the port its own
+ * available() tests), and each assert is printed once, under its valid. See
  * VerilogAssertInSchedulerTest; tools/qa/repro/T114_AssertInScheduler.cg runs it.
  */
 network AssertInGuardedBranch {

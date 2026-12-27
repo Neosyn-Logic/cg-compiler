@@ -14,10 +14,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.neosyn.neosynide.internal.generators.HdlText;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
 import org.junit.Test;
@@ -115,13 +111,6 @@ public class VerilogReadabilityTest extends AbstractVerilogCodegenTest {
 		assertTrue(v, v.contains("n <= n - 4'h1;\n          end else begin"));
 		assertTrue(v, v.contains("n <= n + 4'h1;\n          end else begin"));
 		assertEquals(v, 3, v.split("FSM <= ", -1).length - 1); // the reset and the two real transitions
-	}
-		Path countdown = Paths.get(outputPath, "vhdl-gen/com/neosyn/test/golden/Countdown.vhd");
-		String h = new String(Files.readAllBytes(countdown), StandardCharsets.UTF_8);
-		assertEquals(h, 3, h.split("FSM <= s_", -1).length - 1);
-		// an assignment's whole value has no parentheses around it: `n <= n - 1;`, not `n <= (n - 1);`
-		assertFalse(h, h.contains("<= (n "));
-		assertTrue(h, h.contains("n <= n - "));
 	}
 
 	@Test

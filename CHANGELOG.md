@@ -8,7 +8,7 @@ version is the one of the Neosyn C⏚ release the compiler comes from: `cg-langu
 
 ## [Unreleased]
 
-## [3.7.0] - 2026-12-27
+## [3.7.0] - 2026-12-27 — "Faithful"
 
 Brings the compiler up to date with the Neosyn C⏚ 3.7.0 release. It fixes three cases where 3.6.0 and older
 generate wrong hardware with no message, and makes the generated Verilog much easier to read. **We advise every

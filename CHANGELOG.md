@@ -8,6 +8,90 @@ version is the one of the Neosyn C⏚ release the compiler comes from: `cg-langu
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-27
+
+Brings the compiler up to date with the Neosyn C⏚ 3.7.0 release. It fixes three cases where 3.6.0 and older
+generate wrong hardware with no message, and makes the generated Verilog much easier to read. **We advise every
+user to update and regenerate their Verilog.** The main changes are below.
+
+### Check your designs
+
+**Wrong hardware in 3.6.0, now fixed.** Regenerate a design that does one of these:
+
+- It updates a struct state variable and sends the whole struct in the same clock (`s.x = n; out.write(s);`): the
+  values went out one step late.
+- It compares a signed value with an unsigned one, or with a constant that does not fit the signed type
+  (`i4 w; w < 8`): one side was read with the wrong sign.
+- It stores a signed value that wrapped, and that the compiler knows at compile time, in a wider variable
+  (`i8 g = 127; g++;` stored in an `i32`): it gave 128 instead of -128.
+
+**Same source, different result, on purpose:**
+
+- `x == -1` on an unsigned `x` is now always false, because the two numbers are compared. Write `0xFF` in the width
+  of `x`, or `~0`. To get the same result from older versions too, write `0xFF`.
+- `~` of a narrower value stored in a wider variable widens first, then inverts, as in C, also inside `?:`: with a
+  `u8 m` of 255, `u16 q = c ? ~m : 1;` gives 65280.
+- `~` of a literal, of an expression of literals, or a negative literal under `&`, `|` or `^`, takes the width of
+  the value next to it: with `u8 x`, `(x & ~030) == 6` no longer matches 0xFE.
+
+**Now an error:** copying or comparing a whole array (`b = a;`), a bit range outside its variable, and a ring of
+`stream` links that would hang in hardware.
+
+### Added
+
+- **Reset value of a bare output**: `out bool txd = true;` holds that value from reset until the first write.
+- **Constant arrays from a file**: `i32 data[25088] = file("w1.hex");` in a `bundle`; the file is read when the
+  design is checked and copied next to the generated `.v` for `$readmemh`.
+- **`// cg-allow <name>: <reason>`** silences one warning in one place. It works on every warning, never on an error,
+  and one that silences nothing is reported.
+- **New warnings**: a compare the type can never (or always) satisfy (`u4 i; i < 16`), an unsigned value cast to a
+  wider signed type inside arithmetic, a port read in the right side of `&&` / `||` or in a branch of `?:`, a `~` of
+  a narrower variable next to a wider operand, a `test:` value that does not fit its port, a `push` input that the
+  task cannot read every cycle or that feeds `std.math.Multiply` / `Divide`, a variable or constant that hides an
+  enum literal.
+- **Design-quality hints**: a multiply too wide for one DSP, an array that becomes flip-flops instead of a RAM, a
+  long adder chain made by an unrolled loop.
+- **Language server**: signature help on function calls; a same-cycle request and reply is shown on the `read` line,
+  with a quick fix.
+- **Command line**: `--version` also lists the language features of the jar.
+- Trailing comma in an array initializer.
+
+### Fixed — generated Verilog that computed the wrong result
+
+- A whole struct read in the clock that wrote it could send the values from before the write; a struct read from a
+  port and kept across a clock step was read from the port again.
+- A signed value the compiler knows at compile time now keeps its sign (wrapped sums and shifts, narrowing casts,
+  `-g` of -128).
+- Compares between signed and unsigned values compare the two numbers.
+- A variable assigned a `~`, and a constant built with `~` of a literal, read the same value everywhere.
+- A function called twice in one cycle ran only once.
+- A `return` inside a loop that stays a loop did not leave the function.
+- A narrow value under `-` or `~`, a `const` function reading a variable assigned earlier in the same clock, a
+  stream input whose read condition reads a state array, and some casts folded to a constant.
+- A bit-range assignment (`w[7:4] = v;`) changes only those bits.
+- A test bench with a `setup()` starts its input vectors when `setup()` is done.
+
+### Fixed — refusals, crashes and messages
+
+- A task that writes a `stream` request and reads the answer in a later clock step is no longer refused. Every ring
+  that does hang, also two rings through one task, is refused, and so is a same-cycle request to
+  `std.math.Multiply` / `Divide`.
+- `++`, `--`, `+=` and the other compound assignments work on a struct field, and a `const` function can read a
+  struct state variable.
+- A `bool` initialised with `0` or `1` no longer crashes `generate`.
+- Ports and names that collide with a testbench or state name, or with a VHDL-2008 reserved word, are renamed.
+- A `test:` block that checks no output now ends with a failure and says so; a test that waits forever for an output
+  stops with a message naming the port.
+- `generate-ir <folder>` checks types like a single file; `generate --top` no longer keeps a file because a comment
+  names it.
+
+### Changed — generated Verilog
+
+The Verilog reads much closer to hand-written RTL: fewer temporaries (the names of your variables are kept), `case`
+for an `if` / `else if` chain on one variable, `? :` kept as in the source, concatenations instead of shifts and
+ORs, plain constant array indexes, fewer parentheses, and comments that point at your source lines. Apart from the
+fixes above, what it computes does not change, but the text of most files does.
+
 ## [3.6.0] - 2026-12-06
 
 Brings the compiler up to date with the Neosyn C⏚ 3.6.0 release (and 3.5.2 and 3.5.3 before it).

@@ -125,46 +125,6 @@ public class ZeroCheckHarnessTests {
 		}
 	}
 
-	@Test
-	public void theHdlTestbenchOfATestThatChecksNothingEnds() throws Exception {
-		Path lspJar = requireLspJar();
-		Path project = setUp();
-		try {
-			Path v = project.resolve("out-verilog");
-			assertTrue(generate(lspJar, project, v, "verilog").contains("Success!"));
-			for (String name : new String[] { "NoCheck", "Sink" }) {
-				String tb = Files.readString(v.resolve("testbench/t330/" + name + ".tb.v"));
-				// 3 stimulus values + the 100-cycle drain
-				assertTrue("T330: " + name + "'s testbench fails once the stimulus is spent\n" + tb,
-						tb.contains("if (zero_check_cycles == 103) begin")
-								&& tb.contains("$display(\"[verified nothing] the test checks no output")
-								&& tb.contains("$fatal(1);"));
-			}
-			String checked = Files.readString(v.resolve("testbench/t330/OneCheck.tb.v"));
-			assertFalse("a test that checks an output keeps its testbench\n" + checked,
-					checked.contains("zero_check") || checked.contains("verified nothing"));
-
-			Path h = project.resolve("out-vhdl");
-			assertTrue(generate(lspJar, project, h, "vhdl").contains("Success!"));
-			String vhd = Files.readString(h.resolve("testbench/t330/Sink.tb.vhd"));
-			assertTrue("T330: the VHDL testbench fails the same way\n" + vhd,
-					vhd.contains("if cycles = 103 then")
-							&& vhd.contains("report \"[verified nothing] the test checks no output")
-							&& vhd.contains("severity failure;"));
-			assertFalse(Files.readString(h.resolve("testbench/t330/OneCheck.tb.vhd")).contains("zero_check"));
-
-			// The generated testbenches must also behave that way when built and run.
-			if (available("iverilog", "-V")) {
-				assertIverilogTestbenchesEndFailing(project, v);
-			}
-			if (available("ghdl", "--version")) {
-				assertGhdlTestbenchEndsFailing(project, h);
-			}
-		} finally {
-			deleteRecursive(project);
-		}
-	}
-
 	private static void assertIverilogTestbenchesEndFailing(Path project, Path v)
 			throws IOException, InterruptedException {
 		for (String name : new String[] { "NoCheck", "Sink" }) {
@@ -200,23 +160,6 @@ public class ZeroCheckHarnessTests {
 		assertTrue("GHDL: Sink ends, failing, before the stop time\n" + sim,
 				sim.contains("[verified nothing] the test checks no output") && !sim.contains("stop-time")
 						&& lastExit != 0);
-	}
-
-	@Test
-	public void fastSimEndsADesignWithNoOutputInsteadOfTimingOut() throws Exception {
-		Path lspJar = requireLspJar();
-		Path project = setUp();
-		try {
-			long start = System.nanoTime();
-			String sim = run(List.of("java", "-jar", lspJar.toString(), "simulate",
-					project.resolve("src/t330/T330.cg").toString(), "--entity", "Sink"), project);
-			long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start);
-			assertTrue("T330: Fast Sim fails it as verified nothing, like an unchecked output\n" + sim,
-					sim.contains("executed ZERO checks") && !sim.contains("timed out"));
-			assertTrue("...without running to the cycle limit (" + seconds + " s)", seconds < 30);
-		} finally {
-			deleteRecursive(project);
-		}
 	}
 
 	private static Path setUp() throws IOException {

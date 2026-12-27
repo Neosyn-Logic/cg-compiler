@@ -111,7 +111,7 @@ public class LspOpenedStrayFileTests {
 			// the extension ships its models in <extension>/builtin-cg/; VS Code opens them as file: URIs
 			Path ext = Files.createDirectories(Files.createTempDirectory("lsp-ext-").resolve("builtin-cg"));
 			String memText = new String(Files.readAllBytes(
-					findWorkspaceRoot().resolve("vscode-cg/builtin-cg/Mem.cg")), StandardCharsets.UTF_8);
+					findWorkspaceRoot().resolve("plugins/com.neosyn.cg/model/Mem.cg")), StandardCharsets.UTF_8);
 			writeUtf8(ext.resolve("Mem.cg"), memText);
 			String mem = ext.resolve("Mem.cg").toUri().toString();
 			String a = pkg.resolve("A.cg").toUri().toString();

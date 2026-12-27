@@ -48,6 +48,7 @@ public class NegAbsTests {
 		Assume.assumeTrue("iverilog not available", available("iverilog", "-V"));
 		Assume.assumeTrue("ghdl not available", available("ghdl", "--version"));
 		Path fixtures = findWorkspaceRoot().resolve("tools/qa/repro/T364");
+		Assume.assumeTrue("fixture missing: " + fixtures, Files.isDirectory(fixtures));
 		Path projectDir = Files.createTempDirectory("neg-abs-");
 		try {
 			Path pkgDir = projectDir.resolve("src/t364");

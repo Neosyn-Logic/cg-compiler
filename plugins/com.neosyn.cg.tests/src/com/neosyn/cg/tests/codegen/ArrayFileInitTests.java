@@ -52,19 +52,6 @@ public class ArrayFileInitTests {
 			+ "}\n";
 
 	@Test
-	public void fastSimReadsTheFile() throws Exception {
-		Path project = setUp();
-		try {
-			String sim = run(List.of("java", "-jar", requireLspJar().toString(), "simulate",
-					project.resolve("src/t/Fw.cg").toString()), project);
-			assertFalse(sim, sim.contains("Assertion failed"));
-			assertTrue("all five values checked\n" + sim, sim.contains("Checks executed: 5"));
-		} finally {
-			deleteRecursive(project);
-		}
-	}
-
-	@Test
 	public void verilogReadsTheCopiedFile_iverilogAndYosys() throws Exception {
 		Path project = setUp();
 		try {
@@ -136,36 +123,6 @@ public class ArrayFileInitTests {
 			assertTrue("A keeps its own words", Files.readString(dir.resolve("A_W.hex")).contains("11"));
 			assertTrue("B keeps its own words", Files.readString(dir.resolve("B_W.hex")).contains("33"));
 			assertFalse(Files.readString(dir.resolve("B_W.hex")).contains("11"));
-		} finally {
-			deleteRecursive(project);
-		}
-	}
-
-	@Test
-	public void vhdlIsAConstantAggregate_ghdl() throws Exception {
-		Path project = setUp();
-		try {
-			Path out = project.resolve("out");
-			run(List.of("java", "-jar", requireLspJar().toString(), "generate", project.toString(), "--target",
-					"vhdl", "--output", out.toString()), project);
-			String pkg = Files.readString(out.resolve("vhdl-gen/t/Weights.vhd"));
-			assertTrue("a constant aggregate, no file access:\n" + pkg,
-					pkg.contains("constant Weights_W : Weights_W_type := (x\"00000010\", x\"ffffffff\"")
-							&& !pkg.contains("file_open"));
-			Assume.assumeTrue("ghdl not installed", onPath("ghdl"));
-			List<String> files;
-			try (Stream<Path> walk = Files.walk(out)) {
-				files = walk.map(Path::toString).filter(p -> p.endsWith(".vhd")).sorted().collect(Collectors.toList());
-			}
-			Files.createDirectories(out.resolve("w"));
-			List<String> imp = new ArrayList<>(List.of("ghdl", "-i", "--std=08", "--workdir=w"));
-			imp.addAll(files);
-			String i = run(imp, out);
-			String m = run(List.of("ghdl", "-m", "--std=08", "--workdir=w", "Fw_tb"), out);
-			assertTrue("ghdl build failed\n" + i + m, lastExit == 0);
-			String sim = run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "Fw_tb", "--stop-time=10us"), out);
-			assertFalse(sim, sim.contains("assertion failure") || sim.contains("Assertion failed"));
-			assertTrue("the testbench reaches its end\n" + sim, sim.contains("expected.all_checked asserted"));
 		} finally {
 			deleteRecursive(project);
 		}

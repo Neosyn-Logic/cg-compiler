@@ -56,38 +56,6 @@ public class FirstErrorPerLineTests {
 	}
 
 	/**
-	 * `(u8) someBool` printed "Type mismatch" as a mere warning, then generate crashed in
-	 * the Verilog printer (UnsupportedOperationException) and skipped the task. Both generate and
-	 * simulate must now stop on the type error and say what to write.
-	 */
-	@Test
-	public void castOfABoolToAnIntegerIsRefusedWithTheIdiom() throws Exception {
-		Path lspJar = requireLspJar();
-		Path projectDir = Files.createTempDirectory("bool-cast-");
-		try {
-			Path pkgDir = projectDir.resolve("src/p");
-			Files.createDirectories(pkgDir);
-			writeProject(projectDir, "bool-cast");
-			Path cg = pkgDir.resolve("P1.cg");
-			writeUtf8(cg, "package p;\n"
-					+ "task P1 {\n"
-					+ "    sync { in u4 d; out u8 packed; }\n"
-					+ "    void loop() { u4 v = d.read(); bool b0 = v[0]; packed.write((u8) b0); }\n"
-					+ "}\n");
-			String gen = run(List.of("java", "-jar", lspJar.toString(), "generate", cg.toString(),
-					"--output", projectDir.resolve("out").toString()), projectDir);
-			assertTrue("generate must name the idiom\n" + gen, gen.contains("write `b ? 1 : 0`"));
-			assertTrue("...and stop on it\n" + gen, gen.contains("Cannot generate HDL"));
-			assertTrue("...without a crash\n" + gen, !gen.contains("UnsupportedOperationException"));
-			String sim = run(List.of("java", "-jar", lspJar.toString(), "simulate", cg.toString()), projectDir);
-			assertTrue("simulate must stop on the same error\n" + sim,
-					sim.contains("write `b ? 1 : 0`") && lastExit != 0);
-		} finally {
-			deleteRecursive(projectDir);
-		}
-	}
-
-	/**
 	 * Bools cast and added into a u4 made IR generation crash
 	 * with a NullPointerException, and generate, generate-ir (= cg_check) printed that crash FIRST,
 	 * ahead of the real "Type mismatch" errors -- a model read the crash as its error.

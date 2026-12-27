@@ -316,6 +316,7 @@ public class StructAcrossStepTests {
 
 	private static Path setUp(String fixture) throws IOException {
 		Path file = findWorkspaceRoot().resolve("tools/qa/repro/" + fixture + ".cg");
+		org.junit.Assume.assumeTrue("fixture missing: " + file, Files.isRegularFile(file));
 		Path project = Files.createTempDirectory(pkg(fixture) + "-");
 		Files.createDirectories(project.resolve("src/" + pkg(fixture)));
 		writeUtf8(project.resolve(".project"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"

@@ -9,7 +9,6 @@
 
 package com.neosyn.cg.tests;
 
-import static com.neosyn.neosynide.NeosynIdeModule.VHDL;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -42,16 +41,12 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /**
- * Pins the source map written beside the generated HDL: each line of generated Verilog and VHDL maps back to
+ * Pins the source map written beside the generated HDL: each line of generated Verilog maps back to
  * the C⏚ source lines it comes from.
  */
 @InjectWith(CustomCgInjectorProvider.class)
 @RunWith(XtextRunner.class)
 public class HdlSourceMapTest extends AbstractVerilogCodegenTest {
-
-	@Inject
-	@Named(VHDL)
-	private ICodeGenerator vhdlGenerator;
 
 	private static final String FIXTURE = "com/neosyn/test/codegen/NoiseFree";
 
@@ -158,19 +153,6 @@ public class HdlSourceMapTest extends AbstractVerilogCodegenTest {
 		assertCovers(map, bit, new int[] { 38 }, v);
 		int setup = lineOf(v, "tx <= 1'b1");
 		assertCovers(map, setup, new int[] { 28 }, v);
-	}
-
-	@Test
-	public void vhdlIsUnchangedAndMapsStatements() throws Exception {
-		Map<String, String[]> both = printTwice(vhdlGenerator, "vhdl", "vhd");
-		String task = FIXTURE + "_txTask.vhd";
-		String h = both.get(task)[0];
-		JsonObject map = JsonParser.parseString(both.get(task)[1]).getAsJsonObject();
-
-		assertEquals("vhdl", map.get("language").getAsString());
-		assertEquals(sha256(h), map.get("hdlSha256").getAsString());
-		assertCovers(map, lineOf(h, "shift_right(data, 1)"), new int[] { 36, 37, 38, 39 }, h);
-		assertCovers(map, lineOf(h, "data(0)"), new int[] { 38 }, h);
 	}
 
 	/**

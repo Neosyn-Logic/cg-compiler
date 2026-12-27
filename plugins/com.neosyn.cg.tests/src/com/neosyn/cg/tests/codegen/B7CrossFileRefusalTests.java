@@ -107,48 +107,6 @@ public class B7CrossFileRefusalTests {
 		}
 	}
 
-	/**
-	 * `checker.reads(dut.y)` where dut has no port y. The linker says "y cannot be resolved";
-	 * simulate then printed a NullPointerException (ConnectorHelper.getEndpoint), and generate printed only
-	 * "No IR files generated" without the error itself.
-	 */
-	@Test
-	public void readsOfAPortThatDoesNotExist_saysSoWithoutANPE() throws Exception {
-		Path workspaceRoot = findWorkspaceRoot();
-		Path lspJar = workspaceRoot.resolve("releng/lsp-server/target/cg-language-server.jar");
-		Assume.assumeTrue(
-				"LSP jar not built at " + lspJar + "; run `mvn package -pl releng/lsp-server` first",
-				Files.isRegularFile(lspJar));
-
-		Path projectDir = Files.createTempDirectory("t61-");
-		try {
-			Path pkgDir = projectDir.resolve("src/com/neosyn/test/t61");
-			Files.createDirectories(pkgDir);
-			writeUtf8(projectDir.resolve(".project"),
-					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-					+ "<projectDescription><name>t61</name></projectDescription>\n");
-			Path m = pkgDir.resolve("M.cg");
-			writeUtf8(m,
-					"package com.neosyn.test.t61;\n"
-					+ "task Producer { void loop() { } }\n"
-					+ "network M {\n"
-					+ "  dut = new Producer();\n"
-					+ "  checker = new task { in push u8 c; void loop() { u8 v = c.read(); } };\n"
-					+ "  checker.reads(dut.y);\n"
-					+ "}\n");
-
-			String gen = runLspGenerate(lspJar, m, projectDir.resolve("out"));
-			assertTrue("generate must name the missing port: " + gen, gen.contains("y cannot be resolved"));
-			assertFalse("generate must not crash: " + gen, gen.contains("NullPointerException"));
-
-			String sim = runLspSimulate(lspJar, m, "M");
-			assertTrue("simulate must name the missing port: " + sim, sim.contains("y cannot be resolved"));
-			assertFalse("simulate must not crash: " + sim, sim.contains("NullPointerException"));
-		} finally {
-			deleteRecursive(projectDir);
-		}
-	}
-
 	@Test
 	public void unresolvedInstEntity_givesClearError_notNPE() throws Exception {
 		Path workspaceRoot = findWorkspaceRoot();

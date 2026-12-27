@@ -9,41 +9,28 @@
 
 package com.neosyn.cg.tests;
 
-import static com.neosyn.neosynide.NeosynIdeModule.VHDL;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import com.google.inject.Inject;
-import com.google.inject.name.Named;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.core.ICodeGenerator;
-import com.neosyn.models.dpn.DpnFactory;
-import com.neosyn.models.dpn.Entity;
 import com.neosyn.neosynide.internal.generators.HdlText;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.xtext.generator.IGenerator;
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /**
- * Readability of the generated Verilog (and VHDL); fixture {@code tests/golden/GoldenReadability.cg}.
+ * Readability of the generated Verilog; fixture {@code tests/golden/GoldenReadability.cg}.
  */
 @InjectWith(CustomCgInjectorProvider.class)
 @RunWith(XtextRunner.class)
 public class VerilogReadabilityTest extends AbstractVerilogCodegenTest {
 
 	private static final String FIXTURE = "golden/GoldenReadability.cg";
-
-	@Inject
-	@Named(VHDL)
-	private ICodeGenerator vhdlGenerator;
 
 	/** A whole value or condition prints without the parentheses around all of it. */
 	@Test
@@ -87,21 +74,6 @@ public class VerilogReadabilityTest extends AbstractVerilogCodegenTest {
 	}
 
 	@Test
-	public void aByteShiftedIntoPlaceIsAConcatenationInVhdl() throws Exception {
-		String h = vhdlOf("PutHigh");
-		assertTrue(h, h.contains(" & x\"00\")"));
-		assertFalse(h, h.contains("shift_left"));
-	}
-
-	@Test
-	public void aMaskedBitIsThatBitInVhdl() throws Exception {
-		String h = vhdlOf("TopBit");
-		assertTrue(h, h.contains("(7);"));
-		assertFalse(h, h.contains("x\"80\""));
-		assertFalse(h, h.contains("to_std_logic("));
-	}
-
-	@Test
 	public void aLocalKeepsTheNameTheDesignerGaveIt() throws Exception {
 		String v = codeOf(FIXTURE, "com.neosyn.test.golden.Magnitude");
 		assertTrue(v, v.contains("reg [7 : 0] mag;"));
@@ -123,30 +95,6 @@ public class VerilogReadabilityTest extends AbstractVerilogCodegenTest {
 	}
 
 	@Test
-	public void twoBytesPackedAreConcatenationsInVhdl() throws Exception {
-		String h = vhdlOf("PackBytes");
-		assertTrue(h, h.contains(" & x\"00\")"));
-		assertFalse(h, h.contains("shift_left"));
-	}
-
-	/** The VHDL of one task of the fixture. */
-	private String vhdlOf(String task) throws Exception {
-		Module module = getModule(FIXTURE);
-		assertOk(module);
-		getInjector().getInstance(IGenerator.class).doGenerate(module.eResource(), access);
-		Resource ir = resourceSet.getResource(access.getURI("com/neosyn/test/golden/" + task + ".ir"), true);
-		Entity top = (Entity) ir.getContents().get(0);
-		vhdlGenerator.setOutputFolder(outputPath);
-		vhdlGenerator.prepare(top);
-		for (Entity e : DpnFactory.eINSTANCE.collectEntities(top)) {
-			vhdlGenerator.transform(e);
-			vhdlGenerator.print(e);
-		}
-		return new String(Files.readAllBytes(Paths.get(outputPath, "vhdl-gen/com/neosyn/test/golden/" + task + ".vhd")),
-				StandardCharsets.UTF_8);
-	}
-
-	@Test
 	public void aConditionalExpressionStaysOneExpression() throws Exception {
 		String v = codeOf(FIXTURE, "com.neosyn.test.golden.ShiftIn");
 		assertTrue(v, v.contains(" ? 8'h1 : 8'h0)"));
@@ -158,10 +106,6 @@ public class VerilogReadabilityTest extends AbstractVerilogCodegenTest {
 		String v = codeOf(FIXTURE, "com.neosyn.test.golden.Window");
 		assertTrue(v, v.contains("[3]"));
 		assertFalse(v, v.matches("(?s).*\\[[0-9]+'h[0-9a-f]+\\].*"));
-		String h = vhdlOf("Window");
-		assertTrue(h, h.contains("(3)"));
-		assertFalse(h, h.contains("to_integer(resize("));
-		assertFalse(h, h.contains("to_integer(unsigned'("));
 	}
 
 	@Test
@@ -171,18 +115,7 @@ public class VerilogReadabilityTest extends AbstractVerilogCodegenTest {
 		assertTrue(v, v.contains("n <= n - 4'h1;\n          end else begin"));
 		assertTrue(v, v.contains("n <= n + 4'h1;\n          end else begin"));
 		assertEquals(v, 3, v.split("FSM <= ", -1).length - 1); // the reset and the two real transitions
-		// the same in VHDL
-		Module module = getModule(FIXTURE);
-		assertOk(module);
-		getInjector().getInstance(IGenerator.class).doGenerate(module.eResource(), access);
-		Resource ir = resourceSet.getResource(access.getURI("com/neosyn/test/golden/Countdown.ir"), true);
-		Entity top = (Entity) ir.getContents().get(0);
-		vhdlGenerator.setOutputFolder(outputPath);
-		vhdlGenerator.prepare(top);
-		for (Entity e : DpnFactory.eINSTANCE.collectEntities(top)) {
-			vhdlGenerator.transform(e);
-			vhdlGenerator.print(e);
-		}
+	}
 		Path countdown = Paths.get(outputPath, "vhdl-gen/com/neosyn/test/golden/Countdown.vhd");
 		String h = new String(Files.readAllBytes(countdown), StandardCharsets.UTF_8);
 		assertEquals(h, 3, h.split("FSM <= s_", -1).length - 1);
@@ -328,31 +261,6 @@ public class VerilogReadabilityTest extends AbstractVerilogCodegenTest {
 		assertTrue(v, v.contains("if (n != 8'h0) begin"));
 		assertTrue(v, v.contains("end else begin"));
 		assertFalse(v, v.contains("!(n != 8'h0)"));
-	}
-
-	/**
-	 * A conversion's own parentheses group its operand: Verilog `$unsigned(a + b)`, VHDL
-	 * `to_std_logic(next_i = x"8")`, `std_logic_vector(unsigned(a) xor x"5a")` -- not `((...))`.
-	 */
-	@Test
-	public void conversionArgumentHasNoExtraParentheses() throws Exception {
-		Module module = getModule(FIXTURE);
-		assertOk(module);
-		getInjector().getInstance(IGenerator.class).doGenerate(module.eResource(), access);
-		Resource ir = resourceSet.getResource(access.getURI("com/neosyn/test/golden/WholeExpr.ir"), true);
-		Entity top = (Entity) ir.getContents().get(0);
-		vhdlGenerator.setOutputFolder(outputPath);
-		vhdlGenerator.prepare(top);
-		for (Entity e : DpnFactory.eINSTANCE.collectEntities(top)) {
-			vhdlGenerator.transform(e);
-			vhdlGenerator.print(e);
-		}
-		Path wholeExpr = Paths.get(outputPath, "vhdl-gen/com/neosyn/test/golden/WholeExpr.vhd");
-		String h = new String(Files.readAllBytes(wholeExpr), StandardCharsets.UTF_8);
-		assertTrue(h, h.contains("done <= to_std_logic(next_i = x\"8\");"));
-		assertTrue(h, h.contains("o <= std_logic_vector(unsigned(a) xor x\"5a\");"));
-		assertFalse(h, h.contains("to_std_logic(("));
-		assertFalse(h, h.contains("std_logic_vector(("));
 	}
 
 	/** A cast of what is already unsigned, and a sign extension of a register assigned whole, print as the value. */

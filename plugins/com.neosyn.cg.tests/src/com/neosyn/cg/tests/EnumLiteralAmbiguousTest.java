@@ -13,9 +13,14 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.google.inject.Provider;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
@@ -26,15 +31,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.google.inject.Provider;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T230: a bare enum literal that two enums of one task or bundle declare silently took the
+ * A bare enum literal that two enums of one task or bundle declare silently took the
  * first enum's value, so {@code v == X} on a {@code B v} compared against A.X. It is now a
  * blocking error that names both qualified forms.
  */

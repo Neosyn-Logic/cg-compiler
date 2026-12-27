@@ -9,27 +9,24 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.fail;
 
+import com.neosyn.cg.CgUtil;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
-
 import org.eclipse.emf.common.util.URI;
 import org.junit.Test;
 
-import com.neosyn.cg.CgUtil;
-
 /**
- * Redesign #3 (decision 11-10, TRAPS T258): {@code package} is optional; a file without it takes the
+ * {@code package} is optional; a file without it takes the
  * package its folder-mates declare, else the one
  * its path gives. 76 of 149 model drafts had no {@code package} line, and each was
  * told, on line 1, that "a `}` is missing above this line" -- a valid task, refused under the
@@ -45,7 +42,7 @@ public class OptionalPackageTests {
 			+ "    void loop() { b.write((u8) (a.read() + 1)); }\n"
 			+ "}\n";
 
-	/** generate over a project holding {@code files} (path, text pairs); returns the log + ".v count". */
+	/** Runs generate over a project holding {@code files} (path, text pairs); returns the log + ".v count". */
 	private static String generate(String... files) throws Exception {
 		Path lspJar = requireLspJar();
 		Path projectDir = Files.createTempDirectory("optional-package-");
@@ -83,7 +80,8 @@ public class OptionalPackageTests {
 	}
 
 	private static void assertGenerates(String log) {
-		assertFalse("T258: no error expected\n" + log, log.contains("Error:") || log.contains("Syntax error") || log.contains("cannot be resolved"));
+		assertFalse("T258: no error expected\n" + log, log.contains("Error:") || log.contains("Syntax error")
+				|| log.contains("cannot be resolved"));
 		assertFalse("T258: Verilog expected\n" + log, log.contains(".v files: 0\n"));
 	}
 

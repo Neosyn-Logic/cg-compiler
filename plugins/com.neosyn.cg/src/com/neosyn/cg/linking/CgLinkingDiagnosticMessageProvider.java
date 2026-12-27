@@ -10,14 +10,6 @@
 package com.neosyn.cg.linking;
 
 import com.neosyn.cg.CgUtil;
-import java.util.ArrayList;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.xtext.diagnostics.DiagnosticMessage;
-import org.eclipse.xtext.diagnostics.Severity;
-import org.eclipse.xtext.linking.impl.LinkingDiagnosticMessageProvider;
-
 import com.neosyn.cg.cg.Bundle;
 import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.Enum;
@@ -28,10 +20,15 @@ import com.neosyn.cg.cg.VarDecl;
 import com.neosyn.cg.cg.VarRef;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.resource.CgResourceStrategy;
+import java.util.ArrayList;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.xtext.diagnostics.DiagnosticMessage;
+import org.eclipse.xtext.diagnostics.Severity;
+import org.eclipse.xtext.linking.impl.LinkingDiagnosticMessageProvider;
 
 /**
  * This class provides custom messages for linking diagnostics.
- * 
  */
 public class CgLinkingDiagnosticMessageProvider extends LinkingDiagnosticMessageProvider {
 
@@ -55,7 +52,7 @@ public class CgLinkingDiagnosticMessageProvider extends LinkingDiagnosticMessage
 
 	/**
 	 * The name of another loaded file of the same package that declares {@code name} at file
-	 * scope, or null. Such a declaration is private to its file (TRAPS T123), and without saying
+	 * scope, or null. Such a declaration is private to its file, and without saying
 	 * so the error reads like a typo -- a user was told "no compiled body" and then plain
 	 * "cannot be resolved" for a function it could see in the next file.
 	 */

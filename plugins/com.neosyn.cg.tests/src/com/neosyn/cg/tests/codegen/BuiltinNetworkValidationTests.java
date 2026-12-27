@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests.codegen;
 
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
@@ -22,12 +23,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T256: a network holding a std-library instance was never validated past its connectivity
+ * A network holding a std-library instance was never validated past its connectivity
  * check. The check threw a NullPointerException on the built-in's unmapped port, the validator's
  * dispatcher swallowed it, and the network's type check, its instantiation errors and every entity
  * after it in the file went unchecked -- `u8 + bool` in an inline task beside a FIFO built with
@@ -59,9 +59,9 @@ public class BuiltinNetworkValidationTests {
 	}
 
 	/**
-	 * Decision 2026-11-09: a push output read by a bare input is legal -- it reads the last value
+	 * A push output read by a bare input is legal -- it reads the last value
 	 * pushed, measured identical on the simulator, iverilog and GHDL. UDP's ProtoTop relies on it;
-	 * once T256 let the checks run, it was refused and UDP stopped generating.
+	 * once the checks run on a network holding a library instance, it must not be refused.
 	 */
 	@Test
 	public void aPushIntoBareLinkStaysSilent() throws Exception {
@@ -101,7 +101,8 @@ public class BuiltinNetworkValidationTests {
 		Assume.assumeTrue("fixture missing: " + fixtures, Files.isRegularFile(fixtures.resolve(fixture + ".cg")));
 		Path project = Files.createTempDirectory("t256-");
 		Files.createDirectories(project.resolve("src/t256"));
-		writeUtf8(project.resolve(".project"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t256-"
+		writeUtf8(project.resolve(".project"),
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t256-"
 				+ fixture + "</name></projectDescription>\n");
 		Files.copy(fixtures.resolve(fixture + ".cg"), project.resolve("src/t256/" + fixture + ".cg"));
 		return project;

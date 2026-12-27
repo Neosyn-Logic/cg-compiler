@@ -270,7 +270,9 @@ SyncPortDef returns PortDef: (ready?='ready' | ack?='ack' | stream?='stream' | c
 // element, named `W_0`..`W_3`, each keeping the declared interface and its own handshake.
 // That is exactly the shape the old "declare one port per element" diagnostic told people to
 // write by hand (TRAPS T50). `dimensions` is the feature StateVar and LocalVar already use.
-PortVariable returns Variable: (type = CgType)? name = MemberName ('[' dimensions += CgExpression ']')*;
+// `out bool txd = true;` is the output's RESET value (#266): the line holds it from reset until the first
+// write. Parsed on every port so the validator can say which kinds may carry it (bare `out` only).
+PortVariable returns Variable: (type = CgType)? name = MemberName ('[' dimensions += CgExpression ']')* ('=' value = CgExpression)?;
 
 // variable/function declaration
 VarDecl:
@@ -293,9 +295,16 @@ StateVar returns Variable:
 Parameter returns Variable: type = CgType name = VarName;
 
 // initial value
-Value returns CgExpression: ExpressionList | CgExpression;
+// A trailing comma is accepted, as in C: `{1, 2, 3,}` (T363; a model lost 7 runs to the old
+// "expected curly braces" message). The empty list `{}` stays; `{,}` and `{1,,2}` stay errors.
+// `file("w1.hex")` loads the elements of a constant array from a file (T369). `file` is no keyword (a
+// keyword would break every variable and member of that name, and add a grammar ambiguity): the form is
+// ID `(` STRING, and the validator accepts the name `file` only.
+Value returns CgExpression: => ExpressionFile | ExpressionList | CgExpression;
+ExpressionFile:
+	function=ID '(' path=STRING (',' format=ID)? ')';
 ExpressionList:
-	{ExpressionList} '{' (values += Value (',' values += Value)* )? '}';
+	{ExpressionList} '{' (values += Value (',' values += Value)* ','?)? '}';
 
 ///////////////////////////////////////////////////////////////////////////////
 // statements

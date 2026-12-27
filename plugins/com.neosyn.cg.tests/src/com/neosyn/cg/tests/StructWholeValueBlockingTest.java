@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static com.neosyn.cg.validation.IssueCodes.ERR_STRUCT_WHOLE_VALUE_USE;
@@ -13,9 +14,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -25,14 +30,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T240: {@code Packet p = batch[i];} and {@code Header h = pk.hdr;} were reported by an
+ * {@code Packet p = batch[i];} and {@code Header h = pk.hdr;} were reported by an
  * ERR_STRUCT_WHOLE_VALUE_USE error that was not blocking, so the CLI demoted it to a warning,
  * generate said Success, and both the simulator and the Verilog used 0 for every field.
  * StructSentinelValidationTest covers which shapes raise the code; this pins that it stops the build.
@@ -70,7 +69,8 @@ public class StructWholeValueBlockingTest {
 
 	@Test
 	public void wholeArrayElement_isAnError() throws Exception {
-		List<Diagnostic> d = wholeValue("Packet batch[2]; batch[1].hdr.src = 9; Packet p = batch[n]; q.write(p.hdr.src);");
+		List<Diagnostic> d = wholeValue("Packet batch[2]; batch[1].hdr.src = 9; Packet p = batch[n]; "
+				+ "q.write(p.hdr.src);");
 		assertEquals(d.toString(), 1, d.size());
 		assertTrue(d.get(0).getMessage(), d.get(0).getMessage().contains("Whole struct-array elements"));
 	}
@@ -84,7 +84,8 @@ public class StructWholeValueBlockingTest {
 
 	@Test
 	public void sameTypeCopyAndLeafFields_areFine() throws Exception {
-		assertEquals(List.of(), wholeValue("Packet batch[2]; batch[n].hdr.src = 9; Packet a; a.hdr.src = batch[n].hdr.src;"
+		assertEquals(List.of(), wholeValue("Packet batch[2]; batch[n].hdr.src = 9; Packet a; a.hdr.src = "
+				+ "batch[n].hdr.src;"
 				+ " Packet b = a; q.write(b.hdr.src);"));
 	}
 }

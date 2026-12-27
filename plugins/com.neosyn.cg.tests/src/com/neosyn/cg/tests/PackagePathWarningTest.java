@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static com.neosyn.cg.validation.IssueCodes.WARN_PACKAGE_PATH;
@@ -13,9 +14,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.xtext.junit4.validation.AssertableDiagnostics;
@@ -29,13 +33,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T22 (decision 2026-12-01, option A): a file under a {@code src/} folder whose path below
+ * A file under a {@code src/} folder whose path below
  * {@code src/} differs from its declared package gets a warning, because the generated HDL goes to
  * the package's folder. Flat files (kit drafts, test fixtures), files directly in {@code src/} and
  * files with no {@code package} line are not checked.
@@ -52,6 +51,7 @@ public class PackagePathWarningTest {
 
 	private ValidatorTester<CgValidator> validatorTester;
 
+	/** Gives each test a fresh validator tester. */
 	@Before
 	public void setUp() {
 		validatorTester = new ValidatorTester<>(injector.getInstance(CgValidator.class), injector);
@@ -60,7 +60,7 @@ public class PackagePathWarningTest {
 	private static final String BODY = "task FifoPipe {\n    in push u8 a; out push u8 b;\n"
 			+ "    void loop() {\n        b.write(a.read());\n    }\n}\n";
 
-	/** The message of every T22 warning of {@code src} loaded from the file {@code path}. */
+	/** The message of every warning of {@code src} loaded from the file {@code path}. */
 	private List<String> warnings(String path, String src) throws Exception {
 		XtextResourceSet set = injector.getInstance(XtextResourceSet.class);
 		Module m = parseHelper.parse(src, URI.createFileURI(path), set);

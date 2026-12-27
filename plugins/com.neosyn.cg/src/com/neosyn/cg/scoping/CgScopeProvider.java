@@ -13,10 +13,33 @@ import static com.neosyn.cg.CgConstants.DIR_IN;
 import static com.neosyn.cg.CgConstants.DIR_OUT;
 import static com.neosyn.cg.CgConstants.TYPE_READS;
 
+import com.google.common.base.Function;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Iterables;
+import com.neosyn.cg.CgUtil;
+import com.neosyn.cg.cg.Block;
+import com.neosyn.cg.cg.Bundle;
+import com.neosyn.cg.cg.CgEntity;
+import com.neosyn.cg.cg.CgPackage.Literals;
+import com.neosyn.cg.cg.CgType;
+import com.neosyn.cg.cg.Connect;
+import com.neosyn.cg.cg.ExpressionVariable;
+import com.neosyn.cg.cg.Inst;
+import com.neosyn.cg.cg.Instantiable;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.cg.Named;
+import com.neosyn.cg.cg.Network;
+import com.neosyn.cg.cg.PortDecl;
+import com.neosyn.cg.cg.Statement;
+import com.neosyn.cg.cg.StatementLoop;
+import com.neosyn.cg.cg.StatementVariable;
+import com.neosyn.cg.cg.Struct;
+import com.neosyn.cg.cg.Task;
+import com.neosyn.cg.cg.VarRef;
+import com.neosyn.cg.cg.Variable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ListIterator;
-
 import org.eclipse.emf.common.util.ECollections;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
@@ -30,41 +53,15 @@ import org.eclipse.xtext.scoping.Scopes;
 import org.eclipse.xtext.scoping.impl.AbstractDeclarativeScopeProvider;
 import org.eclipse.xtext.scoping.impl.SimpleScope;
 
-import com.google.common.base.Function;
-import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Iterables;
-import com.neosyn.cg.CgUtil;
-import com.neosyn.cg.cg.Block;
-import com.neosyn.cg.cg.Bundle;
-import com.neosyn.cg.cg.Connect;
-import com.neosyn.cg.cg.CgPackage.Literals;
-import com.neosyn.cg.cg.CgType;
-import com.neosyn.cg.cg.Inst;
-import com.neosyn.cg.cg.Instantiable;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.cg.ExpressionVariable;
-import com.neosyn.cg.cg.Named;
-import com.neosyn.cg.cg.Network;
-import com.neosyn.cg.cg.PortDecl;
-import com.neosyn.cg.cg.Statement;
-import com.neosyn.cg.cg.StatementLoop;
-import com.neosyn.cg.cg.StatementVariable;
-import com.neosyn.cg.cg.CgEntity;
-import com.neosyn.cg.cg.Struct;
-import com.neosyn.cg.cg.Task;
-import com.neosyn.cg.cg.VarRef;
-import com.neosyn.cg.cg.Variable;
-
 /**
  * This class contains custom scoping description.
- * 
  */
 public class CgScopeProvider extends AbstractDeclarativeScopeProvider {
 
 	private Iterable<IEObjectDescription> getFieldDescs(final Struct struct, final String varName) {
 		// Field names are computed as the full dotted path ("varName.fieldName",
 		// "varName.outer.inner") so they line up with each segment of a VarRef
-		// like `p.lo` or, for nested structs (Tier 2.3), `outer.lo.a`. The
+		// like `p.lo` or, for nested structs, `outer.lo.a`. The
 		// per-segment lookup matches the prefix up to that segment, so emitting
 		// every nested path here resolves any depth. Intermediate (struct-typed)
 		// fields are emitted too, so `outer.lo` resolves to the inner struct.
@@ -93,7 +90,6 @@ public class CgScopeProvider extends AbstractDeclarativeScopeProvider {
 	/**
 	 * Enum literal descriptions for the second segment of a qualified
 	 * VarRef like `state_t.IDLE`. Names are computed as "enumName.literal".
-	 * See .claude/L2_ENUM_DESIGN.md §5.
 	 */
 	private Iterable<IEObjectDescription> getLiteralDescs(final com.neosyn.cg.cg.Enum enm,
 			final String enumName) {
@@ -205,7 +201,7 @@ public class CgScopeProvider extends AbstractDeclarativeScopeProvider {
 		IScope outer = delegateGetScope(bundle, reference);
 		// Bare enum literals + enum types (so `IDLE` and `state_t.IDLE` both resolve).
 		IScope withEnums = Scopes.scopeFor(getEnumLiterals(bundle),
-			Scopes.scopeFor(bundle.getEnums(), outer));
+				Scopes.scopeFor(bundle.getEnums(), outer));
 		return Scopes.scopeFor(variables, withEnums);
 	}
 
@@ -220,7 +216,7 @@ public class CgScopeProvider extends AbstractDeclarativeScopeProvider {
 	/**
 	 * Returns the scope for a variable referenced inside a network.
 	 *
-	 * A network's own instances — declared (`x = new Foo()`) or inline
+	 * <p>A network's own instances — declared (`x = new Foo()`) or inline
 	 * (`x = new task {…}`) — must be resolvable by a VarRef (e.g.
 	 * `reads(sourceFrame.speed)`) regardless of whether this resource is the
 	 * primary one being linked. Relying on {@link #delegateGetScope} (the
@@ -233,20 +229,20 @@ public class CgScopeProvider extends AbstractDeclarativeScopeProvider {
 	 */
 	public IScope scope_VarRef_objects(Network network, EReference reference) {
 		IScope outer = withEnclosingEnumLiterals(network, delegateGetScope(network, reference));
-		// TRAPS T241: the network's own enum literals, bare, as a task's are
+		// the network's own enum literals, bare, as a task's are
 		IScope withEnums = Scopes.scopeFor(getEnumLiterals(network), outer);
 		return Scopes.scopeFor(network.getInstances(), withEnums);
 	}
 
 	/**
-	 * TRAPS T241: the bare literals of the enums of every entity ENCLOSING {@code entity} (an inline
+	 * Returns the bare literals of the enums of every entity ENCLOSING {@code entity} (an inline
 	 * {@code new task {}} inside a network), the nearest one winning. The local scope names them only
 	 * relative to their enum ({@code state_t.IDLE}), so a bare {@code IDLE} in an inner task said
 	 * "IDLE cannot be resolved" while the same enum declared in the task itself, or at file scope,
 	 * worked -- and the docs say the two forms are identical.
 	 */
 	private IScope withEnclosingEnumLiterals(CgEntity entity, IScope outer) {
-		java.util.List<CgEntity> enclosing = new java.util.ArrayList<>();
+		List<CgEntity> enclosing = new ArrayList<>();
 		for (org.eclipse.emf.ecore.EObject c = entity.eContainer(); c != null; c = c.eContainer()) {
 			if (c instanceof CgEntity) {
 				enclosing.add((CgEntity) c);
@@ -330,7 +326,7 @@ public class CgScopeProvider extends AbstractDeclarativeScopeProvider {
 		// Bare enum literals + enum types (so `IDLE` and `state_t.IDLE` both resolve).
 		// Layered outermost so local variables / ports / params shadow on collision.
 		IScope withEnums = Scopes.scopeFor(getEnumLiterals(task),
-			Scopes.scopeFor(task.getEnums(), outer));
+				Scopes.scopeFor(task.getEnums(), outer));
 		return Scopes.scopeFor(variables, Scopes.scopeFor(ports, withEnums));
 	}
 
@@ -345,7 +341,7 @@ public class CgScopeProvider extends AbstractDeclarativeScopeProvider {
 	/**
 	 * Scope for the member-access continuation of an indexed reference, e.g. the
 	 * `.lo` (and `.lo.a`) in `ps[i].lo` / `ps[i].lo.a` for arrays of struct
-	 * (Tier 2.3). Each member is resolved against the struct type of the
+	 * values. Each member is resolved against the struct type of the
 	 * preceding element: the indexed source-leaf variable for the first member,
 	 * or the previously-resolved member's field type otherwise. Members are
 	 * resolved left-to-right, so when member i is being linked, members[0..i-1]

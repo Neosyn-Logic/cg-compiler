@@ -22,6 +22,11 @@ import com.neosyn.models.util.Void;
  */
 public class BodyTransformation extends Transformation {
 
+	/**
+	 * Creates a transformation that applies the given visitor to the body of every action.
+	 *
+	 * @param irVisitor the visitor that does the work
+	 */
 	public BodyTransformation(AbstractIrVisitor irVisitor) {
 		super(irVisitor);
 	}

@@ -14,13 +14,27 @@ import com.neosyn.models.dpn.Action
 import com.neosyn.models.dpn.FSM
 import com.neosyn.models.dpn.Port
 import com.neosyn.models.dpn.Transition
+import com.neosyn.models.ir.ExprVar
+import com.neosyn.models.ir.Expression
+import com.neosyn.models.ir.InstAssign
+import com.neosyn.models.ir.InstLoad
 import com.neosyn.models.ir.Procedure
+import com.neosyn.models.ir.Var
+import java.util.HashSet
+import java.util.Set
+import org.eclipse.emf.common.util.BasicEList
+import org.eclipse.emf.common.util.EList
 import com.neosyn.models.ir.TypeArray
 import com.neosyn.models.ir.util.TypeUtil
 import com.neosyn.neosynide.internal.generators.Namer
+import com.neosyn.neosynide.internal.generators.HdlText
+import com.neosyn.neosynide.internal.generators.SourceMap
+import com.neosyn.neosynide.internal.generators.verilog.ScalarWrite
+import com.neosyn.neosynide.internal.generators.verilog.SensitivityInputs
 import com.neosyn.neosynide.internal.generators.verilog.VerilogIrPrinter
 import java.util.List
 
+import static extension com.neosyn.neosynide.internal.generators.GeneratorExtensions.fsmRegister
 import static extension com.neosyn.neosynide.internal.generators.GeneratorExtensions.getExpression
 import static extension com.neosyn.neosynide.internal.generators.GeneratorExtensions.isInlinable
 
@@ -45,6 +59,12 @@ abstract class ProcessPrinter {
 	 */
 	var protected (Action)=>String extraActionGuard = null
 
+	/**
+	 * The source line each printed action is marked with (`// line N`): the line of the condition it
+	 * waits on when it has one, else the first statement of its body.
+	 */
+	val protected markerLines = new java.util.IdentityHashMap<Procedure, Integer>
+
 	new(Namer namer, IPathResolver pathResolver) {
 		this.namer = namer
 		irPrinter = new VerilogIrPrinter(namer, pathResolver)
@@ -62,6 +82,7 @@ abstract class ProcessPrinter {
 		// (test, procedure) for each branch; a null test is unconditional and ends the chain, since
 		// nothing after it can run
 		val branches = new java.util.ArrayList<Pair<String, Procedure>>
+		val printed = new java.util.ArrayList<Action>
 		for (action : actions) {
 			val base = if (skipSchedulerTest) null else printSchedulerTest(action)
 			val extra = if (extraActionGuard === null) null else extraActionGuard.apply(action)
@@ -69,13 +90,111 @@ abstract class ProcessPrinter {
 				if (extra.nullOrEmpty) base
 				else if (base === null) extra
 				else base + " && " + extra
-			branches += test -> (if (combinational) action.combinational else action.body)
+			val proc = if (combinational) action.combinational else action.body
+			markerLines.put(proc, markerLineOf(action, proc, test !== null))
+			branches += test -> proc
+			printed += action
 			if (test === null) {
 				// stop: an unconditional branch hides everything after it
-				return printChain(trimTrailingEmpty(branches), combinational)
+				return printChain(trimTrailingEmpty(complementIsElse(branches, printed)), combinational)
 			}
 		}
-		printChain(trimTrailingEmpty(branches), combinational)
+		printChain(trimTrailingEmpty(complementIsElse(branches, printed)), combinational)
+	}
+
+	/** The line of the action's guard (the scheduler's return carries it), when it prints one; else the body's. */
+	def private int markerLineOf(Action action, Procedure body, boolean guarded) {
+		if (guarded) {
+			val guardLine = guardLineOf(action.scheduler)
+			if (guardLine > 0) return guardLine
+		}
+		body.lineNumber
+	}
+
+	def private int guardLineOf(Procedure scheduler) {
+		if (scheduler === null) return 0
+		for (b : scheduler.blocks) {
+			if (b instanceof com.neosyn.models.ir.BlockBasic) {
+				for (i : b.instructions) {
+					if (i instanceof com.neosyn.models.ir.InstReturn && i.lineNumber > 0) return i.lineNumber
+				}
+			}
+		}
+		0
+	}
+
+	protected def int markerLine(Procedure procedure) {
+		val line = markerLines.get(procedure)
+		if (line === null) procedure.lineNumber else line
+	}
+
+	/**
+	 * `if (C) ... else if (!(C)) ...` prints as `if (C) ... else ...` (HDL readability): when the
+	 * second guard is the exact negation of the only one before it, it holds whenever the chain gets
+	 * there. Textual and exact: the second guard prints as `!(` + the first + `)` (or `!` + the first
+	 * when that is a name, possibly with one select), and nothing else is in the chain. Only when
+	 * both guards read state variables of the task alone (no port, no port flag, no skid buffer): a
+	 * guard that is X in simulation takes neither arm of the old chain and the else of the new one,
+	 * and a register holds X only when one was loaded into it, while an undriven input is X from the
+	 * start.
+	 */
+	def private List<Pair<String, Procedure>> complementIsElse(List<Pair<String, Procedure>> branches, List<Action> actions) {
+		if (branches.size != 2 || branches.get(0).key === null || branches.get(1).key === null
+				|| !actions.forall[a | guardReadsStateOnly(a)]) {
+			return branches
+		}
+		val c = HdlText.bare(branches.get(0).key).toString
+		val n = HdlText.bare(branches.get(1).key).toString
+		val primary = c.matches("[A-Za-z_][A-Za-z0-9_$]*(\\[[^\\[\\]]*\\])?")
+		if (n != "!(" + c + ")" && !(primary && n == "!" + c) && n != oppositeComparison(c)) {
+			return branches
+		}
+		newArrayList(branches.get(0), (null as String) -> branches.get(1).value)
+	}
+
+	/**
+	 * `a == b` -> `a != b` (and < >= > <=) for a guard that is one comparison of two plain operands, else null:
+	 * the printer writes the negation of such a comparison as the opposite comparison, not as `!(...)`.
+	 */
+	def private String oppositeComparison(String c) {
+		val m = java.util.regex.Pattern.compile("([\\w$']+(?:\\[[^\\[\\]]*\\])?) (==|!=|<=|>=|<|>) ([\\w$']+(?:\\[[^\\[\\]]*\\])?)").matcher(c)
+		if (!m.matches) return null
+		val flipped = switch (m.group(2)) {
+			case "==": "!="
+			case "!=": "=="
+			case "<": ">="
+			case ">=": "<"
+			case ">": "<="
+			default: ">"
+		}
+		m.group(1) + " " + flipped + " " + m.group(3)
+	}
+
+	/** Whether the action's guard is an expression (no scheduler function) reading only state variables of its task. */
+	def private boolean guardReadsStateOnly(Action action) {
+		val scheduler = action.scheduler
+		if (scheduler === null || !scheduler.inlinable) {
+			return false
+		}
+		val actor = com.neosyn.models.util.EcoreHelper.getContainerOfType(action, com.neosyn.models.dpn.Actor)
+		if (actor === null) {
+			return false
+		}
+		val state = actor.variables
+		val expr = scheduler.expression
+		val vars = new java.util.ArrayList<com.neosyn.models.ir.Var>
+		if (expr instanceof com.neosyn.models.ir.ExprVar) {
+			vars += expr.use.variable
+		}
+		val it = expr.eAllContents
+		while (it.hasNext) {
+			val o = it.next
+			if (o instanceof com.neosyn.models.ir.ExprVar) {
+				vars += o.use.variable
+			}
+		}
+		vars.forall[v | v !== null && !(v instanceof Port) && state.contains(v) && !v.name.nullOrEmpty
+			&& !v.name.startsWith("internal_")]
 	}
 
 	/**
@@ -97,22 +216,32 @@ abstract class ProcessPrinter {
 				&& (b as com.neosyn.models.ir.BlockBasic).instructions.empty]
 	}
 
+	/**
+	 * Whether the chain about to be printed is a state's item, whose label prints the first branch's
+	 * `// line N`. A branch whose line is the one shown last -- the `else` of an `if` on the same
+	 * source line, the first `if` of a state -- prints no second `// line N`.
+	 */
+	var boolean labelShowsFirstLine = false
+
 	/** Prints the chain; null when there is nothing left to print. */
 	def private CharSequence printChain(List<Pair<String, Procedure>> branches, boolean combinational) {
 		var CharSequence acc = null
+		// the state's label prints the first branch's line (printFsmItems): that branch does not repeat it
+		var shown = if (labelShowsFirstLine && !branches.empty) markerLine(branches.head.value) else 0
 		for (branch : branches) {
-			if (branch.key === null && acc === null && branch.value.locals.empty) {
+			if (branch.key === null && acc === null && irPrinter.declaredLocals(branch.value).empty) {
 				// An unconditional action standing alone: its statements, without a bare
 				// `begin // line N ... end` around them -- every caller prints the chain inside an
 				// enclosing begin/end already (TRAPS T116, 2144 sites). A block that declares
 				// temporaries keeps its named begin/end.
 				return printStatements(branch.value)
 			}
-			val body = printBody(branch.value, combinational)
+			val body = printBody(branch.value, combinational, shown)
+			if (branch.value.markerLine != 0) shown = branch.value.markerLine
 			if (branch.key === null) {
 				return '''«IF acc !== null»«acc» else «ENDIF»«body»'''
 			}
-			acc = '''«IF acc !== null»«acc» else «ENDIF»if («branch.key») «body»'''
+			acc = '''«IF acc !== null»«acc» else «ENDIF»if («HdlText.bare(branch.key)») «body»'''
 		}
 		acc
 	}
@@ -126,37 +255,94 @@ abstract class ProcessPrinter {
 	 *        value a path reads. A CLOCKED body gets none: there a local read before it is written
 	 *        is a register, and a default would change what it holds.
 	 */
-	def private printBody(Procedure procedure, boolean combinational) {
+	def private printBody(Procedure procedure, boolean combinational, int shownLine) {
 		irPrinter.resetWriteForwarding()
-		val hasLocals = !procedure.locals.empty
+		irPrinter.beginProcedure(procedure)
+		val locals = irPrinter.declaredLocals(procedure)
+		val hasLocals = !locals.empty
+		val overwrittenFirst = if (combinational) overwrittenAtStart(procedure, locals) else emptySet
 		// Generate a unique block name if procedure has locals but empty name
 		val blockName = if (procedure.name.nullOrEmpty) "block_" + procedure.lineNumber else procedure.name
 
 		'''
-		begin«IF hasLocals» : «blockName»«ENDIF»«IF procedure.lineNumber != 0» // line «procedure.lineNumber»«ENDIF»
+		«SourceMap.guard(procedure)»begin«IF hasLocals» : «blockName»«ENDIF»«IF procedure.markerLine != 0 && procedure.markerLine != shownLine» // line «procedure.markerLine»«ENDIF»
 		  «IF hasLocals»
-		  «FOR variable : procedure.locals»
+		  «FOR variable : locals»
 		  reg «irPrinter.doSwitch(variable)»;
 		  «ENDFOR»
 		  «IF combinational»
-		  «FOR variable : procedure.locals.filter[!(type instanceof TypeArray)]»
+		  «FOR variable : locals.filter[!(type instanceof TypeArray) && !overwrittenFirst.contains(it)]»
 		  «namer.getName(variable)» = 0;
 		  «ENDFOR»
 		  «ENDIF»
 
 		  «ENDIF»
+		  «FOR c : irPrinter.guardComments(procedure, procedure.markerLine)»
+		  // «c»
+		  «ENDFOR»
 		  «irPrinter.doSwitch(procedure.blocks)»
 		end'''
+	}
+
+	/**
+	 * The locals whose zero default is dead: the body starts with straight-line assignments or loads, and one of
+	 * them writes the local before anything reads it (`CONTENTS_0_1 = 0;` right before `CONTENTS_0_1 = CONTENTS[...]`).
+	 * Stops at the first other instruction, and a local read by an earlier one keeps its default.
+	 */
+	def private Set<Var> overwrittenAtStart(Procedure procedure, List<Var> locals) {
+		val result = new HashSet<Var>
+		val read = new HashSet<Var>
+		val inlined = locals.size != procedure.locals.size
+		// the leading straight-line blocks, up to the first if or loop
+		val leading = new java.util.ArrayList<com.neosyn.models.ir.Instruction>
+		for (b : procedure.blocks) {
+			if (b instanceof com.neosyn.models.ir.BlockBasic) leading.addAll(b.instructions) else return scan(leading, procedure, locals, read, inlined, result)
+		}
+		return scan(leading, procedure, locals, read, inlined, result)
+	}
+
+	def private Set<Var> scan(List<com.neosyn.models.ir.Instruction> leading, Procedure procedure, List<Var> locals,
+			Set<Var> read, boolean inlined, Set<Var> result) {
+		for (inst : leading) {
+			val EList<Expression> exprs = new BasicEList<Expression>
+			var Var target = ScalarWrite.target(inst)
+			if (target !== null) {
+				exprs.add(ScalarWrite.value(inst))
+			} else if (inst instanceof InstLoad && !(inst as InstLoad).target.variable.type.array) {
+				val load = inst as InstLoad
+				exprs.addAll(load.indexes)
+				read.add(load.source.variable)
+				target = load.target.variable
+			} else {
+				return result
+			}
+			for (e : exprs) {
+				if (e instanceof ExprVar) read.add(e.use.variable)
+				for (x : e.eAllContents.toIterable) {
+					if (x instanceof ExprVar) read.add(x.use.variable)
+				}
+			}
+			// a temporary of an inlined call is read through its call arguments: give up
+			if (inlined && read.exists[v | procedure.locals.contains(v) && !locals.contains(v)]) return result
+			if (!read.contains(target) && locals.contains(target)) result.add(target)
+		}
+		return result
 	}
 
 	/** The statements of a body that declares nothing, its source line as a comment above them. */
 	def private printStatements(Procedure procedure) {
 		irPrinter.resetWriteForwarding()
+		irPrinter.beginProcedure(procedure)
+		// the source-map mark goes on the first line printed (marks are whitespace: Xtend lays out the same)
+		val mark = SourceMap.body(procedure)
 		'''
-		«IF procedure.lineNumber != 0»
-		// line «procedure.lineNumber»
+		«IF procedure.markerLine != 0»
+		«mark»// line «procedure.markerLine»
+		«FOR c : irPrinter.guardComments(procedure, procedure.markerLine)»
+		// «c»
+		«ENDFOR»
 		«ENDIF»
-		«irPrinter.doSwitch(procedure.blocks)»'''
+		«IF procedure.markerLine == 0»«mark»«ENDIF»«irPrinter.doSwitch(procedure.blocks)»'''
 	}
 
 	/**
@@ -208,12 +394,11 @@ abstract class ProcessPrinter {
 		extraActionGuard = null
 		val inner = try printFsmItems(fsm, shared, false, true) finally extraActionGuard = saved
 		'''
-		case (FSM)
+		case («fsm.fsmRegister»)
 		  «outer»
-		  // TRAPS T293: these states write the held output in every action, so they wait for its
-		  // slot together.
+		  // these states all wait for the output slot to be free
 		  default: begin
-		    if («guard») begin
+		    if («HdlText.bare(guard)») begin
 		      «inner»
 		    end
 		  end
@@ -248,21 +433,45 @@ abstract class ProcessPrinter {
 		state.outgoing.forall[e | (e as Transition).target === null] && !synthetic
 	}
 
+	/**
+	 * The item's body without its first line when that line is only `// line N`, N being the line
+	 * the item's `begin` already names: the reader sees the same comment twice otherwise. The
+	 * source-map marks before it stay (they are whitespace to the layout).
+	 */
+	def private static CharSequence withoutRepeatedLine(CharSequence chain, int line) {
+		if (chain === null || line == 0) return chain
+		val s = chain.toString
+		var i = 0
+		while (i < s.length && (s.charAt(i) as int) >= 0x1C && (s.charAt(i) as int) <= 0x1F) i++
+		val repeated = "// line " + line + "\n"
+		if (!s.startsWith(repeated, i)) return chain
+		return s.substring(0, i) + s.substring(i + repeated.length)
+	}
+
 	def private printFsmItems(FSM fsm, List<com.neosyn.models.dpn.State> states, boolean combinational, boolean withDefault) {
 		val items = new java.util.ArrayList<CharSequence>
 		for (state : states) {
 			val label = stateLabel(fsm, state)
-			val chain = printActions(state.outgoing.map[edge|(edge as Transition).action], combinational)
+			labelShowsFirstLine = true
+			if (!combinational) irPrinter.currentState = state
+			val chain = try {
+				printActions(state.outgoing.map[edge|(edge as Transition).action], combinational)
+			} finally {
+				labelShowsFirstLine = false
+				irPrinter.currentState = null
+			}
 			// In the combinational process a state with nothing to do needs no item: the defaults at
 			// the top of the process already hold. The clocked process keeps it -- there a missing
 			// item would fall to `default: $stop`.
 			if (chain !== null || !combinational) {
+				val first = state.outgoing.map[edge|(edge as Transition).action].head
+				val line = if (chain === null || first === null) 0 else markerLine(if (combinational) first.combinational else first.body)
 				items += '''
-				«label»: begin
+				«label»: begin«IF line != 0» // line «line»«ENDIF»
 				  «IF chain === null && isDoneState(fsm, state)»
 				  // done
 				  «ELSE»
-				  «chain»
+				  «withoutRepeatedLine(chain, line)»
 				  «ENDIF»
 				end
 				'''
@@ -280,7 +489,7 @@ abstract class ProcessPrinter {
 			'''
 		}
 		'''
-		case (FSM)
+		case («fsm.fsmRegister»)
 		  «FOR item : items»
 		  «item»
 
@@ -292,7 +501,7 @@ abstract class ProcessPrinter {
 		    // synthesis translate_off
 		    $fatal(1);
 		    // synthesis translate_on
-		    FSM <= «IF fsm.initialState.name.nullOrEmpty»s_0«ELSE»«fsm.initialState.name»«ENDIF»;
+		    «fsm.fsmRegister» <= «IF fsm.initialState.name.nullOrEmpty»s_0«ELSE»«fsm.initialState.name»«ENDIF»;
 		  end
 		  «ELSEIF !combinational»
 		  // synthesis translate_off
@@ -314,7 +523,7 @@ abstract class ProcessPrinter {
 			// one that calls a function on a module signal (UDP/Ethernet CheckFrame_crc.v:44).
 			// TRAPS T147: and every signal the function reads, so `always @(*)` is sensitive to them
 			// (SchedulerInputs). The function's inputs carry the same names.
-			'''«schedulerName»(_sched_dummy«FOR variable : SchedulerInputs.of(action)», «namer.getName(variable)»«ENDFOR»)'''
+			'''«schedulerName»(_sched_dummy«FOR variable : SchedulerInputs.of(action)», «SensitivityInputs.argument(namer, variable)»«ENDFOR»)'''
 		}
 	}
 
@@ -345,7 +554,7 @@ abstract class ProcessPrinter {
 
 		'''
 		«FOR port : filtered»
-			«namer.getName(port)» «IF !combinational»<«ENDIF»= «TypeUtil.getSize(port.type)»'b0;
+			«namer.getName(port)» «IF !combinational»<«ENDIF»= «IF port.initialValue !== null»«irPrinter.printInitialValue(port)»«ELSE»«TypeUtil.getSize(port.type)»'b0«ENDIF»;
 		«ENDFOR»
 		«resetPortFlags(filtered, combinational)»
 		'''

@@ -9,22 +9,21 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Test;
 
 /**
- * Redesign #4 (decision 11-10): what `switch` refuses, each a blocking error on its own line. The
+ * What `switch` refuses, each a blocking error on its own line. The
  * selector is copied into every case's condition, so a port read or a call there would run once
  * per case; a `break` inside a nested block of a case would, once the switch is an if/else tree,
  * break the enclosing loop instead. The behaviour itself is SwitchTest.cg in the three PassTests.

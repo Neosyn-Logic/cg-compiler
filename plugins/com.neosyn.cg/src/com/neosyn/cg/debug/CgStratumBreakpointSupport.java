@@ -9,6 +9,7 @@
 
 package com.neosyn.cg.debug;
 
+import com.neosyn.cg.cg.Statement;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.xtext.debug.IStratumBreakpointSupport;
 import org.eclipse.xtext.nodemodel.ICompositeNode;
@@ -16,43 +17,47 @@ import org.eclipse.xtext.nodemodel.INode;
 import org.eclipse.xtext.parser.IParseResult;
 import org.eclipse.xtext.resource.XtextResource;
 
-import com.neosyn.cg.cg.Statement;
-
 /**
- * This class implements breakpoint support for Cx based on Xbase's breakpoint
- * support class.
- * 
- * @author Sven Efftinge - Initial contribution and API
- support for Cx
+ * Breakpoint support for Cx, based on Xbase's breakpoint support class: a line can hold a breakpoint when a
+ * statement starts or ends on it.
+ *
+ * <p>Initial contribution and API by Sven Efftinge.
  */
 @SuppressWarnings("restriction")
 public class CgStratumBreakpointSupport implements IStratumBreakpointSupport {
 
+	@Override
 	public boolean isValidLineForBreakPoint(XtextResource resource, int line) {
 		IParseResult parseResult = resource.getParseResult();
-		if (parseResult == null)
+		if (parseResult == null) {
 			return false;
+		}
 		ICompositeNode node = parseResult.getRootNode();
 		return isValidLineForBreakpoint(node, line);
 	}
 
+	/**
+	 * Tells whether a statement lies on {@code line} below {@code node}.
+	 *
+	 * @param node a node of the parse tree
+	 * @param line a line number
+	 * @return true if a breakpoint can be set on the line
+	 */
 	protected boolean isValidLineForBreakpoint(ICompositeNode node, int line) {
-		for (INode n : node.getChildren()) {
-			if (n.getStartLine() <= line && n.getEndLine() >= line) {
-				EObject eObject = n.getSemanticElement();
-				if (eObject instanceof Statement) {
+		for (INode child : node.getChildren()) {
+			if (child.getStartLine() <= line && child.getEndLine() >= line) {
+				EObject object = child.getSemanticElement();
+				if (object instanceof Statement) {
 					return true;
 				}
-				if (n instanceof ICompositeNode
-						&& isValidLineForBreakpoint((ICompositeNode) n, line)) {
+				if (child instanceof ICompositeNode && isValidLineForBreakpoint((ICompositeNode) child, line)) {
 					return true;
 				}
 			}
-			if (n.getStartLine() > line) {
+			if (child.getStartLine() > line) {
 				return false;
 			}
 		}
 		return false;
 	}
-
 }

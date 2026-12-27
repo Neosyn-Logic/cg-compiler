@@ -31,7 +31,7 @@ public interface Instruction extends EObject {
 	 * @return the line number of this instruction
 	 * @model
 	 */
-	public int getLineNumber();
+	int getLineNumber();
 
 	/**
 	 * Returns <code>true</code> if the instruction is an Assign.
@@ -69,7 +69,7 @@ public interface Instruction extends EObject {
 	boolean isInstReturn();
 
 	/**
-	 * Return <code>true</code> if the instruction is a backend specific instruction
+	 * Return <code>true</code> if the instruction is a backend specific instruction.
 	 * 
 	 * @return <code>true</code> if the instruction is a backend specific instruction
 	 */

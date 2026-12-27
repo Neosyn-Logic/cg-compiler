@@ -9,16 +9,7 @@
 
 package com.neosyn.models.util;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.HashMap;
-import java.util.Map;
-
-import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.resource.ResourceSet;
-import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
-
+import com.google.gson.JsonObject;
 import com.neosyn.models.dpn.Argument;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.Entity;
@@ -30,6 +21,15 @@ import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.TypeInt;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.impl.IrResourceFactoryImpl;
+import com.neosyn.models.ir.util.TypeUtil;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 
 /**
  * SINGLE SOURCE OF TRUTH for resolving built-in entity port types.
@@ -41,7 +41,7 @@ import com.neosyn.models.ir.impl.IrResourceFactoryImpl;
  *   <li>{@code data} and {@code q} port widths = width bits</li>
  * </ul>
  *
- * When the IR is loaded from classpath, the port type has {@code size=-1} as a
+ * <p>When the IR is loaded from classpath, the port type has {@code size=-1} as a
  * placeholder. This class resolves the actual width based on instance arguments.
  *
  * <h2>Usage</h2>
@@ -68,7 +68,7 @@ import com.neosyn.models.ir.impl.IrResourceFactoryImpl;
  */
 public final class BuiltinPortTypeResolver {
 
-	/** Known built-in entity prefixes */
+	/** Known built-in entity prefixes. */
 	private static final String[] BUILTIN_PREFIXES = {
 		"std.mem.",
 		"std.fifo.",
@@ -76,7 +76,7 @@ public final class BuiltinPortTypeResolver {
 		"std.math."
 	};
 
-	/** Thread-safe cache for loaded built-in entities */
+	/** Thread-safe cache for loaded built-in entities. */
 	private static final Map<String, Entity> entityCache = new HashMap<>();
 
 	// Private constructor - utility class
@@ -128,61 +128,17 @@ public final class BuiltinPortTypeResolver {
 			return null;
 		}
 
-		// Extract size and width arguments from instance
+		// The instance's arguments decide the widths of the parameterised ports.
 		int size = getArgumentValue(instance, "size", -1);
 		int width = getArgumentValue(instance, "width", -1);
-		// the derived constants a design may also set explicitly (Mem/Fifo `depth`, Multiply `pwidth`)
+		// A design may also set the derived constants explicitly (Mem/Fifo `depth`, Multiply `pwidth`).
 		int depth = getExplicitProperty(instance, "depth");
 		int pwidth = getExplicitProperty(instance, "pwidth");
 
-		// Get entity type from instance properties or entity name
+		// The entity type names the family of built-ins whose port naming applies.
 		String entityType = getEntityTypeFromInstance(instance);
 
 		return resolvePortType(entityType, port.getName(), port.getType(), size, width, depth, pwidth);
-	}
-
-	/**
-	 * TRAPS T316: the width of a built-in instance's port when it is KNOWN, or -1 when it cannot be told
-	 * (a built-in this class does not model, a RAM/FIFO/DDR instance without the `width:`/`size:` its
-	 * declaration requires, a port whose name did not resolve). A known width is what the generated HDL
-	 * and Fast Sim give that port: the instance's arguments through the std library's own formulas
-	 * (Math.cg / Mem.cg / Fifo.cg / Lib.cg), or, for an argument left out, the declared default that the
-	 * built-in IR bakes on the port (Multiply 32/64, Divide 32, SynchronizerMux 16). A bool port is 1.
-	 * The network checker compares this against the other end of a connection; -1 means "do not judge".
-	 */
-	public static int knownPortWidth(Instance instance, Port port) {
-		if (port == null || port.getName() == null || port.getType() == null) {
-			return -1;
-		}
-		Type type = port.getType();
-		if (!(type instanceof TypeInt)) {
-			int size = com.neosyn.models.ir.util.TypeUtil.getSize(type);
-			return size > 0 ? size : -1;
-		}
-		String entityType = getEntityTypeFromInstance(instance);
-		String simpleName = getSimpleName(entityType);
-		if (!isBuiltinType(entityType) || simpleName == null) {
-			return -1;
-		}
-		int size = getArgumentValue(instance, "size", -1);
-		int width = getArgumentValue(instance, "width", -1);
-		int depth = getExplicitProperty(instance, "depth");
-		int pwidth = getExplicitProperty(instance, "pwidth");
-		int baked = ((TypeInt) type).getSize();
-		switch (simpleName) {
-		case "Multiply":
-		case "Divide":
-		case "SynchronizerMux":
-			// a declared default exists, and the IR bakes it: no argument = that default
-			if (width <= 0 && pwidth <= 0) {
-				return baked > 0 ? baked : -1;
-			}
-			break;
-		default:
-			break;
-		}
-		int resolved = resolvePortWidth(entityType, port.getName(), size, width, depth, pwidth);
-		return resolved > 0 ? resolved : -1;
 	}
 
 	/**
@@ -203,6 +159,15 @@ public final class BuiltinPortTypeResolver {
 	 * As {@link #resolvePortType(String, String, Type, int, int)}, with the derived constants a design may
 	 * set explicitly: {@code depth} (a RAM's address width) and {@code pwidth} (a Multiply's product);
 	 * -1 = not set, derived from size / width as the std library declares it.
+	 *
+	 * @param entityType the entity type (e.g., "std.mem.SinglePortRAM")
+	 * @param portName the port name
+	 * @param originalType the original port type (may have size=-1)
+	 * @param size the 'size' argument value, or -1
+	 * @param width the 'width' argument value, or -1
+	 * @param depth the explicit {@code depth}, or -1
+	 * @param pwidth the explicit {@code pwidth}, or -1
+	 * @return a Type with resolved width, or the original type if not resolvable
 	 */
 	public static Type resolvePortType(String entityType, String portName, Type originalType, int size, int width,
 			int depth, int pwidth) {
@@ -216,12 +181,9 @@ public final class BuiltinPortTypeResolver {
 		// Calculate the actual port width implied by the instance's arguments.
 		int resolvedWidth = resolvePortWidth(entityType, portName, size, width, depth, pwidth);
 
-		// A known width-parameterized port WITH concrete instance arguments wins
-		// over any size already on the port. Some built-ins (SynchronizerMux/FF)
-		// bake their DEFAULT const width (e.g. 16) onto the port instead of the
-		// -1 placeholder that RAMs/FIFOs use; without this, an instance's
-		// `width: 3` was ignored and the connection wire came out 16 bits wide
-		// (iverilog: "expects 3 bits, got 16 — padding 13 high bits").
+		// A known width-parameterised port WITH concrete instance arguments wins over any size already on the
+		// port: SynchronizerMux/FF bake their default width (e.g. 16) onto the port instead of the -1
+		// placeholder that RAMs/FIFOs use, and an instance's `width: 3` would otherwise be ignored.
 		boolean haveArgs = width > 0 || size > 0 || depth > 0 || pwidth > 0;
 		if (resolvedWidth > 0 && haveArgs) {
 			TypeInt resolvedType = IrFactory.eINSTANCE.createTypeInt();
@@ -239,6 +201,54 @@ public final class BuiltinPortTypeResolver {
 		// size == -1 placeholder but nothing to resolve from: return as-is
 		// (downstream guards handle the invalid width).
 		return originalType;
+	}
+
+	/**
+	 * Returns the width of a built-in instance's port when it is known, or -1 when it cannot be told (a built-in
+	 * this class does not model, a RAM/FIFO/DDR instance without the {@code width:}/{@code size:} its declaration
+	 * requires, a port whose name did not resolve). A known width is what the generated HDL and Fast Sim give
+	 * that port: the instance's arguments through the std library's own formulas (Math.cg / Mem.cg / Fifo.cg /
+	 * Lib.cg), or, for an argument left out, the declared default that the built-in IR bakes on the port
+	 * (Multiply 32/64, Divide 32, SynchronizerMux 16). A bool port is 1. The network checker compares this
+	 * against the other end of a connection; -1 means "do not judge".
+	 *
+	 * @param instance the built-in instance
+	 * @param port the port to measure
+	 * @return the width in bits, or -1 when unknown
+	 */
+	public static int knownPortWidth(Instance instance, Port port) {
+		if (port == null || port.getName() == null || port.getType() == null) {
+			return -1;
+		}
+		Type type = port.getType();
+		if (!(type instanceof TypeInt)) {
+			int size = TypeUtil.getSize(type);
+			return size > 0 ? size : -1;
+		}
+		String entityType = getEntityTypeFromInstance(instance);
+		String simpleName = getSimpleName(entityType);
+		if (!isBuiltinType(entityType) || simpleName == null) {
+			return -1;
+		}
+		int size = getArgumentValue(instance, "size", -1);
+		int width = getArgumentValue(instance, "width", -1);
+		int depth = getExplicitProperty(instance, "depth");
+		int pwidth = getExplicitProperty(instance, "pwidth");
+		int baked = ((TypeInt) type).getSize();
+		switch (simpleName) {
+			case "Multiply":
+			case "Divide":
+			case "SynchronizerMux":
+				// a declared default exists, and the IR bakes it: no argument = that default
+				if (width <= 0 && pwidth <= 0) {
+					return baked > 0 ? baked : -1;
+				}
+				break;
+			default:
+				break;
+		}
+		int resolved = resolvePortWidth(entityType, port.getName(), size, width, depth, pwidth);
+		return resolved > 0 ? resolved : -1;
 	}
 
 	/**
@@ -265,6 +275,10 @@ public final class BuiltinPortTypeResolver {
 		return resolvedPort;
 	}
 
+	private static int deriveDepth(int size) {
+		return size > 0 ? ceilLog2(size) : 0;
+	}
+
 	/**
 	 * Resolves the port width for a specific built-in entity port.
 	 *
@@ -282,119 +296,28 @@ public final class BuiltinPortTypeResolver {
 	 * As {@link #resolvePortWidth(String, String, int, int)}, with an explicit {@code depth} (address
 	 * width of a RAM) and {@code pwidth} (product width of a Multiply); -1 = derive it as the std
 	 * library declares: {@code depth = sizeof(size - 1)}, {@code pwidth = width * 2}.
+	 *
+	 * @param entityType the entity type (e.g., "std.mem.SinglePortRAM")
+	 * @param portName the port name
+	 * @param size the 'size' argument, or -1
+	 * @param width the 'width' argument, or -1
+	 * @param depthArg the explicit {@code depth}, or -1
+	 * @param pwidthArg the explicit {@code pwidth}, or -1
+	 * @return the resolved width in bits, or 0 if unknown
 	 */
 	public static int resolvePortWidth(String entityType, String portName, int size, int width, int depthArg,
 			int pwidthArg) {
+		// Without an entity and a port there is nothing to look up.
 		if (entityType == null || portName == null) {
 			return 0;
 		}
 
+		// The address width is the explicit depth, else derived from the memory size.
 		String simpleName = getSimpleName(entityType);
-		int depth = depthArg > 0 ? depthArg : size > 0 ? ceilLog2(size) : 0;
+		int depth = depthArg > 0 ? depthArg : deriveDepth(size);
 
-		switch (simpleName) {
-		case "SinglePortRAM":
-		case "DualPortRAM":
-		case "PseudoDualPortRAM":
-			// The port names here must match the built-in Verilog/VHDL modules EXACTLY. The
-			// camelCase spellings below never matched anything: DualPortRAM declares
-			// address_a/data_a/q_a (and _b), and PseudoDualPortRAM declares rd_address/wr_address.
-			// Because an unmatched name resolves to 0, both dual-port RAMs silently fell back to
-			// the placeholder 32-bit port type — benign at width <= 32 (an over-wide wire, which
-			// iverilog reports as "Pruning N high bits"), but a SILENT TRUNCATION of real data at
-			// width > 32. That is bug #16, which d69e41f only ever fixed for SinglePortRAM, whose
-			// address/data/q names happen to match. The camelCase entries are kept in case some
-			// other backend spells them that way.
-			switch (portName) {
-			case "address":
-			case "address_a":
-			case "address_b":
-			case "rd_address":
-			case "wr_address":
-			case "addressA":
-			case "addressB":
-				return depth;
-			case "data":
-			case "data_a":
-			case "data_b":
-			case "dataA":
-			case "dataB":
-			case "q":
-			case "q_a":
-			case "q_b":
-			case "qA":
-			case "qB":
-				return width;
-			case "data_valid":
-			case "data_a_valid":
-			case "data_b_valid":
-			case "write_enable":
-			case "clock_enable":
-				return 1;
-			}
-			break;
-
-		case "SynchronousFIFO":
-		case "AsynchronousFIFO":
-			switch (portName) {
-			case "din":
-			case "dout":
-				return width;
-			case "full":
-			case "empty":
-			case "almost_full":
-			case "almost_empty":
-			case "read":
-			case "write":
-			case "valid":
-				return 1;
-			}
-			break;
-
-		case "SynchronizerMux":
-		case "SynchronizerFF":
-			switch (portName) {
-			case "din":
-			case "dout":
-				return width > 0 ? width : 1;
-			}
-			break;
-
-		case "Multiply":
-			// std.math.Multiply (Math.cg): in int<width> a, b; out int<pwidth> p; pwidth = width * 2.
-			// The IR bakes 32/32/64, so `width: 16` used to keep a 64-bit p (TRAPS T316).
-			switch (portName) {
-			case "a":
-			case "b":
-				return width > 0 ? width : 0;
-			case "p":
-				return pwidthArg > 0 ? pwidthArg : width > 0 ? 2 * width : 0;
-			}
-			break;
-
-		case "Divide":
-			// std.math.Divide (Math.cg): in int<width> a, b; out int<width> q.
-			switch (portName) {
-			case "a":
-			case "b":
-			case "q":
-				return width > 0 ? width : 0;
-			}
-			break;
-
-		case "MuxDDR":
-		case "DemuxDDR":
-			switch (portName) {
-			case "din":
-			case "dout":
-			case "rising":
-			case "falling":
-				return width > 0 ? width : 1;
-			}
-			break;
-		}
-
-		return 0;
+		// Each family of built-ins names its ports differently; an unknown port has no known width (0).
+		return BuiltinPortWidths.widthOf(simpleName, portName, depth, width, pwidthArg);
 	}
 
 	/**
@@ -413,7 +336,7 @@ public final class BuiltinPortTypeResolver {
 		// Built-in instances carry their args as JSON properties
 		// (e.g. `new std.lib.SynchronizerMux({width: 3})`), NOT as IR Arguments.
 		// Check there first so a width/size override is actually honoured.
-		com.google.gson.JsonObject props = instance.getProperties();
+		JsonObject props = instance.getProperties();
 		if (props != null && props.has(argName)) {
 			try {
 				return props.get(argName).getAsInt();
@@ -442,14 +365,18 @@ public final class BuiltinPortTypeResolver {
 	}
 
 	/**
-	 * A derived constant ({@code depth}, {@code pwidth}) as the DESIGN wrote it in the instance's
-	 * properties, or -1. Read from the properties only, never the IR Arguments: an Argument for a
-	 * derived constant can carry its default evaluated with the DEFAULT width (a Multiply of width 16
-	 * came back with pwidth 64), while the HDL printers and Fast Sim derive it from the instance's own
-	 * width unless the design set it (TRAPS T316).
+	 * Returns a derived constant ({@code depth}, {@code pwidth}) as the design wrote it in the instance's
+	 * properties, or -1. Read from the properties only, never the IR Arguments: an Argument for a derived
+	 * constant can carry its default evaluated with the default width (a Multiply of width 16 would come back
+	 * with pwidth 64), while the HDL printers and Fast Sim derive it from the instance's own width unless the
+	 * design set it.
+	 *
+	 * @param instance the instance, may be {@code null}
+	 * @param name the property name
+	 * @return the value, or -1 when the design did not set it
 	 */
 	public static int getExplicitProperty(Instance instance, String name) {
-		com.google.gson.JsonObject props = instance == null ? null : instance.getProperties();
+		JsonObject props = instance == null ? null : instance.getProperties();
 		if (props != null && props.has(name)) {
 			try {
 				return props.get(name).getAsInt();
@@ -473,7 +400,7 @@ public final class BuiltinPortTypeResolver {
 		}
 
 		// Check properties first (for built-in entities)
-		com.google.gson.JsonObject props = instance.getProperties();
+		JsonObject props = instance.getProperties();
 		if (props != null && props.has("entityType")) {
 			return props.get("entityType").getAsString();
 		}
@@ -604,7 +531,7 @@ public final class BuiltinPortTypeResolver {
 					Entity entity = (Entity) obj;
 					// Ensure properties is not null (IR files may not serialize empty properties)
 					if (entity.getProperties() == null) {
-						entity.setProperties(new com.google.gson.JsonObject());
+						entity.setProperties(new JsonObject());
 					}
 					return entity;
 				}

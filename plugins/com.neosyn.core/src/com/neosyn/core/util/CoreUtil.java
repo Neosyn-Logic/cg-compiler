@@ -18,9 +18,18 @@ import static com.neosyn.core.IProperties.PROP_FILE;
 import static com.neosyn.core.IProperties.PROP_IMPLEMENTATION;
 import static com.neosyn.core.IProperties.PROP_TYPE;
 
+import com.google.common.base.Function;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Iterables;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.neosyn.core.NeosynCore;
+import com.neosyn.models.dpn.Actor;
+import com.neosyn.models.dpn.Entity;
+import com.neosyn.models.ir.util.IrUtil;
 import java.nio.file.Paths;
 import java.util.Arrays;
-
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileStore;
 import org.eclipse.core.resources.IFile;
@@ -33,23 +42,16 @@ import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.core.runtime.Platform;
 
-import com.google.common.base.Function;
-import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Iterables;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.neosyn.core.NeosynCore;
-import com.neosyn.models.dpn.Actor;
-import com.neosyn.models.dpn.Entity;
-import com.neosyn.models.ir.util.IrUtil;
-
 /**
  * This class defines utility methods to find .ir files from qualified class names (as well as the
  * other way around).
  * 
  */
-public class CoreUtil {
+public final class CoreUtil {
+
+	private CoreUtil() {
+		// Static helpers only.
+	}
 
 	/**
 	 * Ensures that the file at the location given by path has the same case as represented by the
@@ -98,7 +100,7 @@ public class CoreUtil {
 	 * 
 	 * @param fileName
 	 *            name of an executable file
-	 * @return
+	 * @return the file name, with ".exe" appended on Windows
 	 */
 	public static String getExecutable(String fileName) {
 		return getExecutable(fileName, ".exe");
@@ -112,7 +114,7 @@ public class CoreUtil {
 	 *            name of an executable file
 	 * @param fileExt
 	 *            a Windows executable file extension like .exe or .bat
-	 * @return
+	 * @return the file name, with the extension appended on Windows
 	 */
 	public static String getExecutable(String fileName, String fileExt) {
 		if (Platform.isRunning()) {
@@ -151,10 +153,11 @@ public class CoreUtil {
 	 * implementation, the list begins with dependencies.
 	 * 
 	 * @param entity
-	 * @return
+	 *            an entity
+	 * @return the file names
 	 */
 	public static Iterable<String> getFileList(Entity entity) {
-		JsonObject implementation = CoreUtil.getImplementation(entity);
+		JsonObject implementation = getImplementation(entity);
 		Iterable<String> deps = Iterables.transform(getDependencies(implementation),
 				new Function<JsonElement, String>() {
 					@Override
@@ -275,7 +278,8 @@ public class CoreUtil {
 	 * Returns <code>true</code> if the given entity needs to be instantiated by a test DPN.
 	 * 
 	 * @param entity
-	 * @return
+	 *            an entity
+	 * @return whether a wrapper is needed
 	 */
 	public static boolean needsWrapper(Entity entity) {
 		return entity instanceof Actor || !entity.getInputs().isEmpty()

@@ -15,26 +15,26 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import org.junit.Before;
-import org.junit.Test;
-
 import com.google.gson.JsonObject;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.util.BuiltinPortTypeResolver;
+import org.junit.Before;
+import org.junit.Test;
 
 /**
- * Unit tests for built-in entity detection (std.* components).
+ * Pins built-in entity detection (std.* components): the BuiltinPortTypeResolver must identify built-in
+ * entities like:
+ * <ul>
+ * <li>std.mem.SinglePortRAM</li>
+ * <li>std.mem.DualPortRAM</li>
+ * <li>std.fifo.SynchronousFIFO</li>
+ * <li>std.fifo.AsynchronousFIFO</li>
+ * <li>std.lib.SynchronizerMux</li>
+ * </ul>
  *
- * Tests that the BuiltinPortTypeResolver correctly identifies built-in entities like:
- * - std.mem.SinglePortRAM
- * - std.mem.DualPortRAM
- * - std.fifo.SynchronousFIFO
- * - std.fifo.AsynchronousFIFO
- * - std.lib.SynchronizerMux
- *
- * This is critical for bytecode simulation to use pre-compiled Java classes
- * from the runtime library instead of trying to compile IR that cannot be resolved.
+ * <p>Bytecode simulation relies on it to use the pre-compiled Java classes of the runtime library instead of
+ * compiling IR that cannot be resolved.
  *
  * @see BuiltinPortTypeResolver#isBuiltinType(String)
  * @see BuiltinPortTypeResolver#getEntityTypeFromInstance(Instance)
@@ -42,6 +42,7 @@ import com.neosyn.models.util.BuiltinPortTypeResolver;
  */
 public class BuiltinEntityDetectionTest {
 
+	/** Starts each test with an empty built-in port type cache. */
 	@Before
 	public void setUp() {
 		// Clear the cache before each test
@@ -276,7 +277,7 @@ public class BuiltinEntityDetectionTest {
 
 	@Test
 	public void testCeilLog2_PowerOfTwo() {
-		// Minimum 1 (its javadoc, since 2026-01-13): a one-entry RAM still needs a one-bit address
+		// Minimum 1 (see its javadoc): a one-entry RAM still needs a one-bit address
 		// port -- an HDL port cannot be zero bits wide.
 		assertEquals("ceilLog2(1) should be 1 (minimum width)", 1, BuiltinPortTypeResolver.ceilLog2(1));
 		assertEquals("ceilLog2(2) should be 1", 1, BuiltinPortTypeResolver.ceilLog2(2));

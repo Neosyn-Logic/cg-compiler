@@ -15,14 +15,6 @@ import static com.neosyn.core.IProperties.IMPL_BUILTIN;
 import static com.neosyn.core.IProperties.PROP_TYPE;
 import static com.neosyn.models.ir.util.IrUtil.getFile;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.LinkedHashSet;
-import java.util.Set;
-
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.emf.ecore.resource.ResourceSet;
-
 import com.google.common.collect.ImmutableList;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -39,6 +31,16 @@ import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.dpn.Unit;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.neosynide.internal.generators.common.EntityLoader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.resource.ResourceSet;
 
 /**
  * This class defines an abstract generator that uses Xtend for templates.
@@ -52,13 +54,51 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 	/** The target vendor of this run -- see {@link ICodeGenerator#setTarget}. */
 	private String targetVendor = TARGET_GENERIC;
 
-	/** The networks a vendor rule may change: the design roots, plus multi-clock sub-networks fed the raw reset (T312). */
+	/** The networks a vendor rule may change: the design roots, plus multi-clock sub-networks fed the raw reset. */
 	private Set<String> designRoots = new LinkedHashSet<>();
 
 	@Override
 	public void setTarget(String vendor, Set<String> roots) {
 		targetVendor = vendor == null ? TARGET_GENERIC : vendor;
 		designRoots = roots == null ? new LinkedHashSet<>() : new LinkedHashSet<>(roots);
+	}
+
+	/** Whether {@link #writeModule} also writes the module's source map ({@link SourceMap}). */
+	private boolean sourceMaps;
+
+	@Override
+	public void setSourceMaps(boolean on) {
+		sourceMaps = on;
+	}
+
+	/**
+	 * Writes the module {@code printer} prints for {@code entity}. With source maps on, the printers
+	 * run with {@link SourceMap} marking, the marks are stripped from the text before it is written,
+	 * and the map goes to {@code .hdlmap/<language>/<path in <language>-gen>.map.json}.
+	 */
+	protected final void writeModule(Entity entity, java.util.function.Supplier<CharSequence> printer) {
+		String path = computePath(entity);
+		if (!sourceMaps) {
+			writer.write(path, SourceMap.collapseBlankLines(printer.get()));
+			return;
+		}
+		SourceMap map = SourceMap.start();
+		CharSequence contents;
+		try {
+			contents = printer.get();
+		} finally {
+			SourceMap.stop();
+		}
+		if (contents == null) {
+			return;
+		}
+		SourceMap.Extracted extracted = map.extract(contents).collapseBlankLines();
+		writer.write(path, extracted.text);
+		String language = getName().toLowerCase();
+		String inGen = path.substring(path.indexOf('/') + 1);
+		String fileName = inGen.substring(inGen.lastIndexOf('/') + 1);
+		writer.write(SourceMap.mapPath(language, inGen),
+				SourceMap.toJson(language, fileName, extracted.text, entity, extracted.regions));
 	}
 
 	@Override
@@ -68,9 +108,9 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 
 	/**
 	 * A reset release synchronizer goes into a DESIGN ROOT whenever a vendor is targeted -- amd, intel and
-	 * lattice alike (decision S181): asynchronous assertion, synchronous release per clock domain.
+	 * lattice alike: asynchronous assertion, synchronous release per clock domain.
 	 * {@code generic} keeps today's HDL, and testbenches never get one. Sub-networks do not either, except one the
-	 * caller adds to the set because it spans 2+ clock domains in its parent and so receives the RAW reset (T312).
+	 * caller adds to the set because it spans 2+ clock domains in its parent and so receives the RAW reset.
 	 */
 	@Override
 	public boolean synchronizesResets(Entity entity) {
@@ -159,7 +199,12 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 					writer.write(path, is);
 					debugLog("[copyBuiltinFile] Copied: " + pathName + " -> " + path);
 				} finally {
-					try { is.close(); } catch (IOException e) { /* ignore */ }
+					try {
+						// a failure to close cannot change what was already written
+						is.close();
+					} catch (IOException e) {
+						// Nothing was lost: the content has been written already.
+					}
 				}
 			}
 		}
@@ -182,9 +227,9 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 	public void copyBuiltinEntityFile(String entityTypeName) {
 		if (entityTypeName != null) {
 			// With its `implementation.dependencies`: std.fifo.AsynchronousFIFO instantiates four
-			// controller modules, and copying its own file alone gave Verilog that never built (TRAPS
-			// T133). copyBuiltinEntity copies the dependencies first, then the entity itself.
-			Entity builtin = com.neosyn.neosynide.internal.generators.common.EntityLoader
+			// controller modules, and copying its own file alone gave Verilog that never built.
+			// copyBuiltinEntity copies the dependencies first, then the entity itself.
+			Entity builtin = EntityLoader
 					.loadBuiltinEntity(entityTypeName);
 			if (builtin != null) {
 				copyBuiltinEntity(builtin);
@@ -195,9 +240,10 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 		}
 	}
 
+	/** Builds the test network of {@code entity} and marks its checker for the handshake with the DUT. */
 	protected final DPN createTestDpn(Entity entity) {
 		DPN dpn = new TestGenerator().createDpn(entity);
-		// TRAPS T156: the checker's handshake with a DUT that holds its outputs
+		// the checker's handshake with a DUT that holds its outputs
 		com.neosyn.neosynide.transformations.StreamLinkMarker.markTestbenchChecker(dpn);
 		for (Instance instance : dpn.getInstances()) {
 			if (instance.getEntity() != entity) {
@@ -228,7 +274,7 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 	public void fullBuild(Entity entity) {
 		copyLibraries();
 		prepare(entity);
-		// TRAPS T206: the root's own stream outputs face a standard valid/ready consumer
+		// the root's own stream outputs face a standard valid/ready consumer
 		prepareRoots(DpnFactory.eINSTANCE.collectEntities(entity));
 		for (Entity ent : DpnFactory.eINSTANCE.collectEntities(entity)) {
 			transform(ent);
@@ -273,15 +319,17 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 			System.getProperty("neosyn.debug.bytecode", "false"));
 
 	private void debugLog(String msg) {
-		if (!DEBUG_ENABLED) return;
+		if (!DEBUG_ENABLED) {
+			return;
+		}
+
 		try {
-			java.nio.file.Files.write(
-				java.nio.file.Paths.get(System.getProperty("user.home"), "neosyn-bytecode-debug.log"),
-				(java.time.LocalDateTime.now() + " " + msg + "\n").getBytes(),
-				java.nio.file.StandardOpenOption.CREATE,
-				java.nio.file.StandardOpenOption.APPEND
-			);
-		} catch (Exception e) { /* ignore */ }
+			Files.write(Paths.get(System.getProperty("user.home"), "neosyn-bytecode-debug.log"),
+					(LocalDateTime.now() + " " + msg + "\n").getBytes(), StandardOpenOption.CREATE,
+					StandardOpenOption.APPEND);
+		} catch (IOException e) {
+			// The debug log is optional: writing it must never break a generation run.
+		}
 	}
 
 	@Override
@@ -296,16 +344,19 @@ public abstract class AbstractGenerator implements ICodeGenerator, IPathResolver
 				debugLog("[AbstractGen] Entity is DPN with " + dpn.getInstances().size() + " instances");
 				for (Instance instance : dpn.getInstances()) {
 					Entity ent = instance.getEntity();
-					debugLog("[AbstractGen]   Instance: " + instance.getName() + " -> entity: " + (ent != null ? ent.getName() : "NULL") + " isProxy: " + (ent != null && ent.eIsProxy()));
+					debugLog("[AbstractGen]   Instance: " + instance.getName() + " -> entity: "
+							+ (ent != null ? ent.getName() : "NULL") + " isProxy: " + (ent != null && ent.eIsProxy()));
 					if (ent == null || ent.eIsProxy()) {
 						// Instance entity not resolved - this is normal for DPNs loaded
 						// from individual .ir files where cross-references aren't linked.
 						// The DpnPrinter can still generate wiring from the DPN's graph.
 						String entityType = EntityLoader.getEntityTypeFromInstance(instance);
 						if (entityType != null && EntityLoader.isBuiltinEntityType(entityType)) {
-							debugLog("[AbstractGen] Instance '" + instance.getName() + "' is a built-in entity: " + entityType);
+							debugLog("[AbstractGen] Instance '" + instance.getName() + "' is a built-in entity: "
+									+ entityType);
 						} else {
-							debugLog("[AbstractGen] Instance '" + instance.getName() + "' has unresolved entity: " + entityType + " (continuing anyway)");
+							debugLog("[AbstractGen] Instance '" + instance.getName() + "' has unresolved entity: "
+									+ entityType + " (continuing anyway)");
 						}
 					}
 				}

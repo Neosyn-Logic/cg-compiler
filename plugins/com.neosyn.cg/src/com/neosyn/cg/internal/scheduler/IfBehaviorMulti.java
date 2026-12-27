@@ -22,6 +22,9 @@ public class IfBehaviorMulti implements IfBehavior {
 
 	private State state;
 
+	/**
+	 * Creates the behaviour of an 'if' whose branches fork from state {@code fork}.
+	 */
 	public IfBehaviorMulti(ScheduleFsm schedule, State fork) {
 		this.schedule = schedule;
 		this.state = fork;

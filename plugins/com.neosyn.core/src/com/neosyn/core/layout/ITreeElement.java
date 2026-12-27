@@ -18,12 +18,32 @@ import org.eclipse.core.runtime.IAdaptable;
  */
 public interface ITreeElement extends IAdaptable {
 
+	/**
+	 * Returns the name shown in the tree.
+	 *
+	 * @return the name
+	 */
 	String getName();
 
+	/**
+	 * Returns the resource behind this element.
+	 *
+	 * @return the resource
+	 */
 	IResource getResource();
 
+	/**
+	 * Returns whether this element is a package.
+	 *
+	 * @return {@code true} for a package
+	 */
 	boolean isPackage();
 
+	/**
+	 * Returns whether this element is a source folder.
+	 *
+	 * @return {@code true} for a source folder
+	 */
 	boolean isSourceFolder();
 
 }

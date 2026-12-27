@@ -12,18 +12,6 @@ package com.neosyn.cg.internal.instantiation;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 import static com.neosyn.models.util.SwitchUtil.visit;
 
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
-import java.util.LinkedList;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-
-import org.eclipse.emf.common.notify.impl.AdapterImpl;
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.google.common.collect.Iterables;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgType;
@@ -38,6 +26,16 @@ import com.neosyn.models.graph.Graph;
 import com.neosyn.models.graph.GraphFactory;
 import com.neosyn.models.graph.Vertex;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import org.eclipse.emf.common.notify.impl.AdapterImpl;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * This class defines a solver of dependency between variables.
@@ -71,26 +69,29 @@ public class DependencySolver extends VoidCxSwitch {
 
 	}
 
-	private static VertexAdapter getVertexAdapter(EObject eObject) {
-		return (VertexAdapter) EcoreUtil.getAdapter(eObject.eAdapters(), VertexAdapter.class);
+	private static VertexAdapter getVertexAdapter(EObject object) {
+		return (VertexAdapter) EcoreUtil.getAdapter(object.eAdapters(), VertexAdapter.class);
 	}
 
 	private Vertex declaration;
 
-	private List<EObject> eObjects;
+	private List<EObject> objects;
 
 	private Graph graph;
 
+	/** Creates a solver with nothing to order yet. */
 	public DependencySolver() {
-		eObjects = new ArrayList<>();
+		objects = new ArrayList<>();
 	}
 
+	/** Adds a variable to the objects to order. */
 	public void add(Variable variable) {
-		eObjects.add(variable);
+		objects.add(variable);
 	}
 
+	/** Adds objects (such as typedefs) to the objects to order. */
 	public void addAll(Iterable<? extends EObject> iterable) {
-		Iterables.addAll(eObjects, iterable);
+		Iterables.addAll(objects, iterable);
 	}
 
 	@Override
@@ -118,25 +119,30 @@ public class DependencySolver extends VoidCxSwitch {
 		return handle(variable);
 	}
 
+	/** Builds the dependency graph of the added objects: an edge from each object to the ones that use it. */
 	public void computeOrder() {
 		graph = GraphFactory.eINSTANCE.createGraph();
-		for (EObject eObject : eObjects) {
+		for (EObject object : objects) {
 			Vertex vertex = GraphFactory.eINSTANCE.createVertex();
-			vertex.eAdapters().add(new VertexAdapter(eObject));
-			eObject.eAdapters().add(new VertexAdapter(vertex));
+			vertex.eAdapters().add(new VertexAdapter(object));
+			object.eAdapters().add(new VertexAdapter(vertex));
 			graph.add(vertex);
 		}
 
-		for (EObject eObject : eObjects) {
-			declaration = getVertexAdapter(eObject).getContent();
-			visit(this, eObject);
+		for (EObject object : objects) {
+			declaration = getVertexAdapter(object).getContent();
+			visit(this, object);
 		}
 	}
 
+	/**
+	 * Returns the added objects, each after the objects it depends on. Call {@link #computeOrder()} first. The
+	 * dependency adapters are removed from the objects.
+	 */
 	public Iterable<EObject> getObjects() {
-		Set<EObject> ordered = new LinkedHashSet<>(eObjects.size());
+		Set<EObject> ordered = new LinkedHashSet<>(objects.size());
 		// use a linked list to remove fast
-		List<EObject> workList = new LinkedList<>(eObjects);
+		List<EObject> workList = new LinkedList<>(objects);
 		while (!workList.isEmpty()) {
 			Iterator<EObject> it = workList.iterator();
 			next: while (it.hasNext()) {
@@ -156,21 +162,21 @@ public class DependencySolver extends VoidCxSwitch {
 
 		// remove adapters from objects
 		// very important in the case of bundles, whose constants are used in many places
-		for (EObject eObject : eObjects) {
-			VertexAdapter adapter = getVertexAdapter(eObject);
-			eObject.eAdapters().remove(adapter);
+		for (EObject object : objects) {
+			VertexAdapter adapter = getVertexAdapter(object);
+			object.eAdapters().remove(adapter);
 		}
 
 		return ordered;
 	}
 
-	private Void handle(EObject eObject) {
-		if (eObject == null || eObject.eIsProxy()) {
-			// unresolved reference (TRAPS T261): the linker already reported it, and a file with
-			// an error never builds -- but the IR pass still walks it, so it must not crash here
+	private Void handle(EObject object) {
+		if (object == null || object.eIsProxy()) {
+			// An unresolved reference: the linker already reported it, and a file with an error never builds, but the
+			// IR pass still walks it, so it must not crash here.
 			return DONE;
 		}
-		VertexAdapter adapter = getVertexAdapter(eObject);
+		VertexAdapter adapter = getVertexAdapter(object);
 		if (adapter == null) {
 			// type not in current entity
 			return DONE;

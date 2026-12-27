@@ -11,20 +11,6 @@ package com.neosyn.cg.internal.scheduler;
 
 import static com.neosyn.models.util.SwitchUtil.visit;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.WeakHashMap;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.Switch;
-
 import com.google.common.base.Predicate;
 import com.google.common.collect.Iterables;
 import com.google.gson.JsonArray;
@@ -36,7 +22,6 @@ import com.neosyn.cg.cg.Enter;
 import com.neosyn.cg.cg.Leave;
 import com.neosyn.cg.cg.StatementWrite;
 import com.neosyn.cg.cg.VarRef;
-import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.services.IfSimpleSwitch;
 import com.neosyn.models.dpn.Action;
@@ -44,8 +29,20 @@ import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.InterfaceType;
 import com.neosyn.models.dpn.Port;
+import com.neosyn.models.dpn.Transition;
 import com.neosyn.models.node.Node;
 import com.neosyn.models.util.Void;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.Switch;
 
 /**
  * This class tracks the reads/writes in a current task, and is used to compute the cycle-accurate
@@ -59,22 +56,21 @@ public class Schedule {
 	/** Push inputs whose reads a simple if's enclosing branches guard with available() (option C). */
 	private final Deque<List<Port>> guardedReads = new ArrayDeque<>();
 
-
 	/**
 	 * Returns <code>true</code> if the given list of objects is empty (or contains only Enter/Leave
 	 * objects).
 	 * 
-	 * @param eObjects
+	 * @param objects
 	 *            a list of objects (like <code>transition.getBody()</code> or
 	 *            <code>transition.getScheduler()</code>).
 	 * @return true if the list is assimilated to empty
 	 */
-	public static boolean isEmpty(List<EObject> eObjects) {
+	public static boolean isEmpty(List<EObject> objects) {
 		// returns true if iterable is empty or it just contains Enter/Leave instances
-		return Iterables.all(eObjects, new Predicate<EObject>() {
+		return Iterables.all(objects, new Predicate<EObject>() {
 			@Override
-			public boolean apply(EObject eObject) {
-				return eObject instanceof Enter || eObject instanceof Leave;
+			public boolean apply(EObject object) {
+				return object instanceof Enter || object instanceof Leave;
 			}
 		});
 	}
@@ -82,7 +78,7 @@ public class Schedule {
 	protected final Actor actor;
 
 	/**
-	 * TRAPS T31: a handshaked read registered in a cycle that had ALREADY written a port -- the
+	 * A handshaked read registered in a cycle that had ALREADY written a port -- the
 	 * source says "send, then wait for the answer" inside one action. Recorded per actor so the
 	 * network-level check (TransformationHandler) can see whether the answer comes from the very
 	 * instance the request goes to, which can never complete. Kept outside the model on purpose;
@@ -103,42 +99,29 @@ public class Schedule {
 	private static final Map<Actor, Set<ReadAfterWrite>> READS_AFTER_WRITE =
 			Collections.synchronizedMap(new WeakHashMap<>());
 
+	/**
+	 * Returns the handshaked reads of {@code actor} registered in a cycle that had already written a port, or an
+	 * empty set.
+	 */
 	public static Set<ReadAfterWrite> readsAfterWrite(Actor actor) {
 		Set<ReadAfterWrite> set = READS_AFTER_WRITE.get(actor);
 		return set == null ? Collections.emptySet() : set;
 	}
 
+	/**
+	 * Drops everything recorded about {@code actor}'s reads and writes, once its checks have run.
+	 */
 	public static void forgetReadsAfterWrite(Actor actor) {
 		READS_AFTER_WRITE.remove(actor);
-		WRITE_SPLITS.remove(actor);
-		BARE_REREADS.remove(actor);
-		GUARDED_READS.remove(actor);
+		ScheduleFindings.forget(actor);
 		if (actor.getProperties() != null) {
 			actor.getProperties().remove(PROP_GUARDED_STREAM_READS);
 		}
 	}
 
 	/**
-	 * T45 option C: the push inputs read only under their own {@code available()}, by the source
-	 * variable the read names. Such a read is kept out of every input pattern ({@link #read}), so a
-	 * check that asks "which states read this port?" from the patterns alone misses it
-	 * (PushInputMissedCheck, T227). Recorded per actor, not per action: the branch actions a read is
-	 * registered on are merged into others by {@code addPatterns} (IfBehaviorMono.join,
-	 * DpnFactory.copy), which carries patterns only -- the check finds the states that do the read
-	 * in the transitions' bodies instead.
-	 */
-	private static final Map<Actor, Map<Variable, Port>> GUARDED_READS =
-			Collections.synchronizedMap(new WeakHashMap<>());
-
-	/** The push inputs read under their own available() in {@code actor}, by source variable. */
-	public static Map<Variable, Port> guardedReads(Actor actor) {
-		Map<Variable, Port> map = GUARDED_READS.get(actor);
-		return map == null ? Collections.emptyMap() : map;
-	}
-
-	/**
 	 * Actor property (JSON array of port names): the stream inputs read under their own
-	 * {@code available()} and kept out of every pattern (T45 option C step 3.1). Read by
+	 * {@code available()} and kept out of every pattern. Read by
 	 * AddReadyAssignments, which drives their {@code ready} from the condition of the arm that
 	 * reads them. A property, not a side map: it travels with the actor into the HDL passes.
 	 */
@@ -167,46 +150,10 @@ public class Schedule {
 	}
 
 	/**
-	 * TRAPS T227: a write to a port the current cycle had ALREADY written -- the scheduler starts a
-	 * new cycle there, so one pass of the loop takes more than one cycle on that path. Recorded per
-	 * actor (like {@link ReadAfterWrite}) for PushInputMissedCheck: a push input read in only some
-	 * of the resulting states loses the values sent while the task is in the others.
-	 */
-	public static final class WriteSplit {
-		public final Port port;
-		public final StatementWrite write;
-
-		WriteSplit(Port port, StatementWrite write) {
-			this.port = port;
-			this.write = write;
-		}
-	}
-
-	private static final Map<Actor, Set<WriteSplit>> WRITE_SPLITS =
-			Collections.synchronizedMap(new WeakHashMap<>());
-
-	public static Set<WriteSplit> writeSplits(Actor actor) {
-		Set<WriteSplit> set = WRITE_SPLITS.get(actor);
-		return set == null ? Collections.emptySet() : set;
-	}
-
-	/**
-	 * TRAPS T282: reads of a BARE port that the same pass had already read -- the scheduler starts
-	 * a new clock there, so the read returns the port's value one clock (or more) later.
-	 */
-	private static final Map<Actor, Set<VarRef>> BARE_REREADS =
-			Collections.synchronizedMap(new WeakHashMap<>());
-
-	public static Set<VarRef> bareRereads(Actor actor) {
-		Set<VarRef> set = BARE_REREADS.get(actor);
-		return set == null ? Collections.emptySet() : set;
-	}
-
-	/**
-	 * TRAPS T288: the bare ports read EARLIER in this pass, by an action before an IMPLICIT split (a
+	 * The bare ports read EARLIER in this pass, by an action before an IMPLICIT split (a
 	 * second write, a re-read, available() after a read, ready() after a write). `if (lost.read())
 	 * { q.write(true); } q.write(lost.read());` split at the second write, so the re-read of `lost`
-	 * landed in a fresh action where hasBeenRead was false: one clock later, and no T282 warning.
+	 * landed in a fresh action where hasBeenRead was false: one clock later, and no re-read warning.
 	 * An explicit boundary (fence;, a loop, idle, setup -> loop) carries nothing.
 	 */
 	private static final class Carried {
@@ -225,32 +172,11 @@ public class Schedule {
 	private static final Map<Action, Carried> PASS_BARE_READS =
 			Collections.synchronizedMap(new WeakHashMap<>());
 
-	/** A bare read of a port read before an implicit split in the same pass, and that split (T288). */
-	public static final class CarriedReread {
-		public final VarRef read;
-		public final EObject splitAt;
-		public final String splitWhy;
-
-		CarriedReread(VarRef read, EObject splitAt, String splitWhy) {
-			this.read = read;
-			this.splitAt = splitAt;
-			this.splitWhy = splitWhy;
-		}
-	}
-
-	private static final Map<Actor, List<CarriedReread>> CARRIED_REREADS =
-			Collections.synchronizedMap(new WeakHashMap<>());
-
-	public static List<CarriedReread> carriedRereads(Actor actor) {
-		List<CarriedReread> list = CARRIED_REREADS.get(actor);
-		return list == null ? Collections.emptyList() : list;
-	}
-
 	private Carried carried() {
 		return PASS_BARE_READS.get(getAction());
 	}
 
-	/** Starts a new cycle the code did not ask for, carrying this pass's bare reads (TRAPS T288). */
+	/** Starts a new cycle the code did not ask for, carrying this pass's bare reads. */
 	private void startImplicitCycle(EObject splitAt, String splitWhy) {
 		Carried before = carried();
 		Set<Port> ports = before == null ? new LinkedHashSet<>() : new LinkedHashSet<>(before.ports);
@@ -279,19 +205,15 @@ public class Schedule {
 	 */
 	private boolean disableCycles;
 
+	/**
+	 * Creates a schedule of {@code actor}, starting from an empty action.
+	 */
 	public Schedule(IInstantiator instantiator, Actor actor) {
 		this.instantiator = instantiator;
 		this.actor = actor;
 		node = new Node(DpnFactory.eINSTANCE.createActionEmpty());
 		listeners = new ArrayList<>();
 		disableCycles = false;
-	}
-
-	/**
-	 * Disables cycle starting for this schedule. Used for combinational actors.
-	 */
-	public void setDisableCycles(boolean disableCycles) {
-		this.disableCycles = disableCycles;
 	}
 
 	/**
@@ -309,10 +231,10 @@ public class Schedule {
 		// b.write(..); } if (k == 21) { b.write(..); } ... if (w == 5) { b.write(..); }` judged the
 		// last `if` single-cycle, the write on the paths that had written `b` started a cycle inside
 		// it anyway, and those transitions were orphaned -- the write and everything after it lost
-		// on both back ends, or a compiler NPE (TRAPS T221; T135/T217 were the same blind spot for
+		// on both back ends, or a compiler NPE (the same blind spot existed for
 		// writes and reads). Copy every open path's patterns too.
 		if (schedule instanceof ScheduleFsm) {
-			for (com.neosyn.models.dpn.Transition transition : ((ScheduleFsm) schedule).getTransitions()) {
+			for (Transition transition : ((ScheduleFsm) schedule).getTransitions()) {
 				if (transition.getTarget() == null && transition.getAction() != null
 						&& transition.getAction() != schedule.getAction()) {
 					DpnFactory.eINSTANCE.addPatterns(getAction(), transition.getAction());
@@ -322,6 +244,16 @@ public class Schedule {
 		listeners.addAll(schedule.listeners);
 	}
 
+	/**
+	 * Disables cycle starting for this schedule. Used for combinational actors.
+	 */
+	public void setDisableCycles(boolean disableCycles) {
+		this.disableCycles = disableCycles;
+	}
+
+	/**
+	 * Registers {@code listener}, which is told each time a new cycle starts.
+	 */
 	public void addListener(ICycleListener listener) {
 		this.listeners.add(listener);
 	}
@@ -349,7 +281,7 @@ public class Schedule {
 	 * carries the handshake (SkeletonMaker, Tier 2.4). That field stands for the whole struct here.
 	 * Returning null for it -- as before -- left every struct read and write out of the patterns:
 	 * the reader never asserted ready nor waited on valid, and a stream struct through a task hung
-	 * in Verilog (TRAPS T169). Null still means "not a port of this actor" (a built-in's port).
+	 * In Verilog. Null still means "not a port of this actor" (a built-in's port).
 	 */
 	private Port patternPort(VarRef ref) {
 		Port port = instantiator.getPort(actor, ref);
@@ -406,6 +338,9 @@ public class Schedule {
 		return getAction().getOutputPattern().contains(port);
 	}
 
+	/**
+	 * Tells every listener that a new cycle started. A listener may add or remove listeners while it is told.
+	 */
 	protected final void newCycleStarted() {
 		int i = 0; 
 		while (i < listeners.size()) {
@@ -419,9 +354,7 @@ public class Schedule {
 	}
 
 	/**
-	 * Adds peeks to reads.
-	 * 
-	 * @param action
+	 * Adds the peeks of {@code action} to its reads.
 	 */
 	public final void promotePeeks(Action action) {
 		action.getInputPattern().add(action.getPeekPattern());
@@ -441,37 +374,34 @@ public class Schedule {
 			return;
 		}
 		if (!hasBeenRead(port) && isGuardedRead(port)) {
-			// T45 option C: a push read in a simple if's branch guarded by the port's own
+			// A push read in a simple if's branch guarded by the port's own
 			// available() never waits -- it stays out of the input pattern, and so out of the
 			// action's guard (which is the AND of the pattern's valids). The arm reads the port
 			// only in a cycle its valid is up; a push input has nothing to consume. Recorded, so
-			// the T227 check still knows this action reads the port.
+			// the split-write check still knows this action reads the port.
 			// Step 3.1: a STREAM read may be guarded too (GuardedStreamRead). It has a ready to
 			// raise, which AddReadyAssignments drives from the arm's condition; the port is
 			// marked on the actor so it knows which loads to look for.
 			if (port.getInterface() != null && port.getInterface().isSyncReady()) {
 				markGuardedStreamRead(actor, port.getName());
 			} else {
-				GUARDED_READS.computeIfAbsent(actor, a -> Collections.synchronizedMap(new LinkedHashMap<>()))
-						.put(ref.getVariable(), port);
+				ScheduleFindings.recordGuardedRead(actor, ref.getVariable(), port);
 			}
 			return;
 		}
 		Carried carried = carried();
 		if (!hasBeenRead(port) && port.getInterface() == InterfaceType.BARE && carried != null
 				&& carried.ports.contains(port)) {
-			// TRAPS T288: read before an implicit split in this same pass -- this read is already a
+			// Read before an implicit split in this same pass -- this read is already a
 			// clock (or more) later than that one; the split, not this read, added the clock.
-			CARRIED_REREADS.computeIfAbsent(actor, a -> Collections.synchronizedList(new ArrayList<>()))
-					.add(new CarriedReread(ref, carried.splitAt, carried.splitWhy));
+			ScheduleFindings.recordCarriedReread(actor, ref, carried.splitAt, carried.splitWhy);
 		}
 		if (hasBeenRead(port)) {
 			if (port.getInterface() == InterfaceType.BARE) {
-				// TRAPS T282 (decision 11-19, "warning only"): the second read is one clock after the
+				// The second read is one clock after the
 				// first and may see another value. Deliberate in places (PhyMIIMI's MDIO turnaround,
 				// a RAM's q after its latency), a surprise in others; IrPassChain warns.
-				BARE_REREADS.computeIfAbsent(actor, a -> Collections.synchronizedSet(new LinkedHashSet<>()))
-						.add(ref);
+				ScheduleFindings.recordBareReread(actor, ref);
 			}
 			startImplicitCycle(ref, "a second read of `" + port.getName() + "`");
 		} else if (!usePeek && port.isSynchronous() && !getAction().getOutputPattern().isEmpty()) {
@@ -484,7 +414,7 @@ public class Schedule {
 
 	/**
 	 * Records a read (or, in a condition, a peek) of {@code port} in the current action. ScheduleFsm
-	 * records it on the transitions still OPEN at this point instead (TRAPS T217).
+	 * Records it on the transitions still OPEN at this point instead.
 	 */
 	protected void addToInputPattern(Port port, boolean peek) {
 		if (peek) {
@@ -511,6 +441,9 @@ public class Schedule {
 		}
 	}
 
+	/**
+	 * Unregisters {@code listener}.
+	 */
 	public void removeListener(ICycleListener listener) {
 		listeners.remove(listener);
 	}
@@ -552,7 +485,7 @@ public class Schedule {
 	/**
 	 * Visits a branch of an {@code if} that is NOT developed ({@code CgUtil.isIfSimple}): as
 	 * {@link #visitBranch}, except that a read of a push input whose own {@code available()} is a
-	 * conjunct of the branch condition is not registered (T45 option C). Which reads that exempts
+	 * Conjunct of the branch condition is not registered. Which reads that exempts
 	 * is decided by {@link IfSimpleSwitch#guardedPorts}, the rule that judged the {@code if}
 	 * simple -- the two must agree, or a read would leave the guard of an {@code if} that is
 	 * developed after all.
@@ -629,18 +562,17 @@ public class Schedule {
 		// BEFORE the value is visited. Visiting the value first registered a read inside it
 		// (`packet.write(x); packet.write(body.read());`) in the PREVIOUS cycle's input pattern,
 		// while the value itself was used one cycle later: the token was taken a cycle early and
-		// the next one was used instead, on every backend (TRAPS T100).
+		// The next one was used instead, on every backend.
 		Port port = patternPort(stmt.getPort());
 		if (port != null && hasBeenWritten(port)) {
 			if (!disableCycles) {
-				WRITE_SPLITS.computeIfAbsent(actor, a -> Collections.synchronizedSet(new LinkedHashSet<>()))
-						.add(new WriteSplit(port, stmt));
+				ScheduleFindings.recordWriteSplit(actor, port, stmt);
 			}
 			startImplicitCycle(stmt, "a second write to `" + port.getName() + "`");
 		}
 
 		// only then visit the value -- and the `last` argument of `write(v, last)`, which can read
-		// ports too (TRAPS T151) -- (always visit, even if port is null)
+		// Ports too -- (always visit, even if port is null)
 		visit(voidSwitch, stmt.getValue(), stmt.getLast());
 
 		if (port == null) {
@@ -655,7 +587,7 @@ public class Schedule {
 
 	/**
 	 * Records a write of {@code port} in the current action's output pattern. ScheduleFsm records
-	 * it on EVERY open transition (TRAPS T135).
+	 * It on EVERY open transition.
 	 */
 	protected void addToOutputPattern(Port port) {
 		getAction().getOutputPattern().add(port);

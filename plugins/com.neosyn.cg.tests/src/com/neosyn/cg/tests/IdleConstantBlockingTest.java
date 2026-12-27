@@ -13,9 +13,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -25,14 +29,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T253: {@code idle(k)} with a run-time {@code k} built without a message and waited ONE
+ * {@code idle(k)} with a run-time {@code k} built without a message and waited ONE
  * cycle in the simulator and the HDL. TypeChecker.checkIdle existed but never ran (TypeChecker is
  * driven by doSwitch and had no caseStatementIdle). This pins that it runs and stops the build.
  */
@@ -47,7 +45,8 @@ public class IdleConstantBlockingTest {
 	private Injector injector;
 
 	private List<Diagnostic> idleErrors(String body) throws Exception {
-		Module module = parseHelper.parse("package t;\ntask I {\n    const u8 N = 8;\n    in u4 n; out u4 o; u4 st; u4 si = 1;\n"
+		Module module = parseHelper.parse("package t;\ntask I {\n    const u8 N = 8;\n    in u4 n; out u4 o; u4 st; "
+				+ "u4 si = 1;\n"
 				+ "    void loop() {\n" + body + "\n        o.write(1);\n    }\n}\n");
 		assertNotNull(module);
 		assertTrue("Parse errors: " + module.eResource().getErrors(), module.eResource().getErrors().isEmpty());
@@ -77,7 +76,7 @@ public class IdleConstantBlockingTest {
 	}
 
 	/**
-	 * TRAPS T256: beside a std-library instance the network's whole type check was skipped (a
+	 * Beside a std-library instance the network's whole type check was skipped (a
 	 * NullPointerException in the connectivity check ended the validation), so this built.
 	 */
 	@Test

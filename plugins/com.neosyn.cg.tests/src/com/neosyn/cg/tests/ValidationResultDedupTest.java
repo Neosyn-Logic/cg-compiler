@@ -6,15 +6,14 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static org.junit.Assert.assertEquals;
 
-import java.util.Arrays;
-
-import org.junit.Test;
-
 import com.neosyn.cg.ide.server.ValidationHelper.ValidationResult;
+import java.util.Arrays;
+import org.junit.Test;
 
 /**
  * Guards diagnostic de-duplication in {@link ValidationResult}.

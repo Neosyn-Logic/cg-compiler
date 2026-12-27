@@ -21,7 +21,7 @@ import com.neosyn.neosynide.internal.generators.BuiltinEntityHelper;
 /**
  * An output port of a task that no action writes, setup included.
  *
- * <p>TRAPS T280. The idiom `out push u8 nowrite;`, wired to the data of a RAM port that only
+ * <p>The idiom `out push u8 nowrite;`, wired to the data of a RAM port that only
  * reads, prints in the task as a register held at 0 (`nowrite_valid <= 1'b0` on reset and
  * every clock). Efinity 2026.1 (Titanium) does not see that register as a constant before it
  * infers the RAM: with the other port writing only (its q left open) it refuses the block,
@@ -55,6 +55,10 @@ public final class NeverWrittenOutput {
 	 */
 	static boolean isNeverWritten(Port port) {
 		if (port == null || port.eIsProxy() || !(port.eContainer() instanceof Actor)) {
+			return false;
+		}
+		if (port.getInitialValue() != null) {
+			// a reset value other than 0 makes the held value observable; the wire carries it
 			return false;
 		}
 		Actor actor = (Actor) port.eContainer();

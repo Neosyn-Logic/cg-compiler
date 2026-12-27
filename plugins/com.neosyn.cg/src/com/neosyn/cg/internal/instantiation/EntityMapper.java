@@ -9,25 +9,8 @@
 
 package com.neosyn.cg.internal.instantiation;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Map.Entry;
-
-import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.xtext.EcoreUtil2;
-import org.eclipse.xtext.naming.IQualifiedNameConverter;
-import org.eclipse.xtext.naming.IQualifiedNameProvider;
-import org.eclipse.xtext.naming.QualifiedName;
-import org.eclipse.xtext.resource.IEObjectDescription;
-import org.eclipse.xtext.scoping.IScope;
-import org.eclipse.xtext.scoping.IScopeProvider;
-
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
-import com.neosyn.core.util.CoreUtil;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.UriComputer;
 import com.neosyn.cg.cg.Bundle;
@@ -44,11 +27,26 @@ import com.neosyn.cg.cg.util.CgSwitch;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.TransformerUtil;
 import com.neosyn.cg.internal.instantiation.properties.PropertiesService;
+import com.neosyn.core.util.CoreUtil;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.DPN;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.dpn.Unit;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Map.Entry;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.xtext.EcoreUtil2;
+import org.eclipse.xtext.naming.IQualifiedNameConverter;
+import org.eclipse.xtext.naming.IQualifiedNameProvider;
+import org.eclipse.xtext.naming.QualifiedName;
+import org.eclipse.xtext.resource.IEObjectDescription;
+import org.eclipse.xtext.scoping.IScope;
+import org.eclipse.xtext.scoping.IScopeProvider;
 
 /**
  * This class maps Cx entities to IR URIs.
@@ -244,13 +242,12 @@ public class EntityMapper extends CgSwitch<Entity> {
 		IScope scope = scopeProvider.getScope(cxEntity, Literals.VAR_REF__OBJECTS);
 		for (Entry<String, CgExpression> entry : ctx.getProperties().entrySet()) {
 			String varName = entry.getKey();
-			QualifiedName qName = converter.toQualifiedName(varName);
-			IEObjectDescription objDesc = scope.getSingleElement(qName);
+			QualifiedName qualifiedName = converter.toQualifiedName(varName);
+			IEObjectDescription objDesc = scope.getSingleElement(qualifiedName);
 			if (objDesc != null) {
-				EObject eObject = objDesc.getEObjectOrProxy();
-				if (eObject instanceof Variable) {
+				EObject object = objDesc.getEObjectOrProxy();
+				if (object instanceof Variable variable) {
 					// saves the previous value and updates the variable's value
-					Variable variable = (Variable) eObject;
 					previous.put(variable, variable.getValue());
 					variable.setValue(EcoreUtil.copy(entry.getValue()));
 				}

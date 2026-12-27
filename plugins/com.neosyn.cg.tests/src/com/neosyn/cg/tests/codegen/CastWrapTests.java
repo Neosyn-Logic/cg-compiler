@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,12 +28,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T218: `(int<9>) (10 * r - 20)` with `u3 r`. Verilog and VHDL wrap the unsigned subtraction at
+ * `(int<9>) (10 * r - 20)` with `u3 r`. Verilog and VHDL wrap the unsigned subtraction at
  * its own width and zero-extend it (236 for r = 0); the simulator widened the unwrapped Java value and
  * showed -20. The simulator now follows the HDL. Fixture tools/qa/repro/T218 is a test NETWORK
  * (`terminate: "mon.finished"`): its testbench declares the network's own name, so the HDL legs leave
@@ -47,7 +46,8 @@ public class CastWrapTests {
 		try {
 			String sim = run(List.of("java", "-jar", requireLspJar().toString(), "simulate",
 					project.resolve("src/t218/CastLate.cg").toString()), project);
-			assertFalse("TRAPS T218: the late cast of an unsigned subtraction disagreed with the HDL in the simulator\n" + sim,
+			assertFalse("TRAPS T218: the late cast of an unsigned subtraction disagreed with the HDL in "
+					+ "the simulator\n" + sim,
 					sim.contains("Assertion failed"));
 			// two checks per value of r: a run that checked nothing must not pass
 			assertTrue("the simulator must check every vector\n" + sim, sim.contains("Checks executed: 16"));
@@ -89,7 +89,8 @@ public class CastWrapTests {
 			find(out, "CastLate.tb.vhd", log);
 			List<String> files;
 			try (Stream<Path> walk = Files.walk(out)) {
-				files = walk.map(Path::toString).filter(p -> p.endsWith(".vhd") && !(p.contains("/vhdl-gen/") && p.endsWith("/CastLate.vhd"))).sorted().collect(Collectors.toList());
+				files = walk.map(Path::toString).filter(p -> p.endsWith(".vhd") && !(p.contains("/vhdl-gen/")
+						&& p.endsWith("/CastLate.vhd"))).sorted().collect(Collectors.toList());
 			}
 			Files.createDirectories(out.resolve("w"));
 			List<String> imp = new ArrayList<>(List.of("ghdl", "-i", "--std=08", "--workdir=w"));
@@ -97,14 +98,16 @@ public class CastWrapTests {
 			String i = run(imp, out);
 			String m = run(List.of("ghdl", "-m", "--std=08", "--workdir=w", "CastLate_tb"), out);
 			assertTrue("ghdl build failed\n" + i + m, lastExit == 0);
-			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "CastLate_tb", "--stop-time=10us"), out));
+			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "CastLate_tb", "--stop-time=10us"),
+					out));
 		} finally {
 			deleteRecursive(project);
 		}
 	}
 
 	private static void check(String backend, String sim) {
-		assertFalse("TRAPS T218: the late cast of an unsigned subtraction disagreed with the HDL in " + backend + "\n" + sim,
+		assertFalse("TRAPS T218: the late cast of an unsigned subtraction disagreed with the HDL in " + backend + "\n"
+				+ sim,
 				sim.contains("Assertion failed") || sim.contains("assertion failure"));
 		// the network test ends on its monitor's flag; without it the checks never all ran
 		assertTrue("the " + backend + " testbench must reach its terminate condition\n" + sim,
@@ -118,7 +121,8 @@ public class CastWrapTests {
 		Path project = Files.createTempDirectory("t218-");
 		Files.createDirectories(project.resolve("src/t218"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t218</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t218</name></projectDescription>\n");
 		Files.copy(fixture, project.resolve("src/t218/CastLate.cg"));
 		return project;
 	}

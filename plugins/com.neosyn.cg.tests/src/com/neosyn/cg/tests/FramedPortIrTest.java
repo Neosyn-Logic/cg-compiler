@@ -17,28 +17,17 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.xtext.testing.InjectWith;
-import org.eclipse.xtext.testing.XtextRunner;
-import org.eclipse.xtext.testing.util.ParseHelper;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-
 import com.google.inject.Inject;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.Module;
 import com.neosyn.cg.cg.Task;
 import com.neosyn.cg.cg.Variable;
-import com.neosyn.cg.internal.compiler.passes.CombinationalVisitor;
-import com.neosyn.cg.internal.compiler.passes.FsmBeautifier;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.compiler.ActorTransformer;
 import com.neosyn.cg.internal.compiler.FramedLastCheck;
+import com.neosyn.cg.internal.compiler.passes.CombinationalVisitor;
+import com.neosyn.cg.internal.compiler.passes.FsmBeautifier;
 import com.neosyn.cg.internal.scheduler.CycleScheduler;
 import com.neosyn.cg.internal.scheduler.IfScheduler;
 import com.neosyn.core.transformations.PatternImplementation;
@@ -51,9 +40,18 @@ import com.neosyn.models.ir.ExprVar;
 import com.neosyn.models.ir.InstLoad;
 import com.neosyn.models.ir.InstStore;
 import com.neosyn.models.ir.Var;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.xtext.testing.InjectWith;
+import org.eclipse.xtext.testing.XtextRunner;
+import org.eclipse.xtext.testing.util.ParseHelper;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
- * TRAPS T58 slice 2b: a {@code framed} stream port carries its frame boundary into the model and the
+ * A {@code framed} stream port carries its frame boundary into the model and the
  * IR. {@code din} gets {@code din_last} beside {@code din_valid}; {@code dout.write(v, last)} stores
  * the written flag into {@code dout_last}; {@code din.last} loads {@code din_last}; and no action
  * waits on {@code last}, which is data, not a handshake.
@@ -188,7 +186,7 @@ public class FramedPortIrTest {
 		assertFalse(a.isFramed());
 	}
 
-	// --- the `.last` warning (decided 2026-10-01: keep AXI TLAST semantics, warn on misuse) ------
+	// --- the `.last` warning (keep AXI TLAST semantics, warn on misuse) ------
 
 	private List<String> lastWarnings(String loopBody) throws Exception {
 		return FramedLastCheck.lastOutsideRead(parseAndTransform("package test;\n"
@@ -229,7 +227,7 @@ public class FramedPortIrTest {
 	}
 
 	/**
-	 * The idiom first planned for T58: the loop EXIT decides on `a.last` in a cycle that reads
+	 * The idiom planned for framed ports: the loop EXIT decides on `a.last` in a cycle that reads
 	 * nothing, i.e. on a wire that need not be valid.
 	 */
 	@Test
@@ -239,7 +237,7 @@ public class FramedPortIrTest {
 		assertFalse("the exit cycle reads a.last without reading a", w.isEmpty());
 	}
 
-	/** TRAPS T236: the read is in the loop CONDITION, which the IR keeps without a line: was ":0:". */
+	/** The read is in the loop CONDITION, which the IR keeps without a line: was ":0:". */
 	@Test
 	public void whileNotLast_isReportedAtTheLoopLine() throws Exception {
 		List<String> w = lastWarnings("        while (!a.last) {\n            u8 v = a.read();\n"
@@ -255,7 +253,7 @@ public class FramedPortIrTest {
 	}
 
 	/**
-	 * TRAPS T150 (Ethernet TestFrameEcho, UDP Test_RxUdpPaced): a later `if` on state the
+	 * A later `if` on state the
 	 * reading branch changes, with a loop inside, makes every guard replay that branch,
 	 * `l = a.last` included -- also in the guard of the cycle that does not read `a`, where `l`
 	 * goes nowhere -- the copied `assert` that reads it is never run by a guard. No warning.

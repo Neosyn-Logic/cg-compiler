@@ -13,34 +13,42 @@ package com.neosyn.cg.ide.server;
  */
 public class GetFsmParams {
 
-    private String uri;
-    private String taskName;
+	private String uri;
+	private String taskName;
 
-    public GetFsmParams() {
-    }
+	/** Creates an empty instance; the JSON binding fills the fields. */
+	public GetFsmParams() {
+		// Empty on purpose: the JSON binding fills the fields.
+	}
 
-    public GetFsmParams(String uri) {
-        this.uri = uri;
-    }
+	/** Creates an instance with the given values. */
+	public GetFsmParams(String uri) {
+		this.uri = uri;
+	}
 
-    public GetFsmParams(String uri, String taskName) {
-        this.uri = uri;
-        this.taskName = taskName;
-    }
+	/** Creates an instance with the given values. */
+	public GetFsmParams(String uri, String taskName) {
+		this.uri = uri;
+		this.taskName = taskName;
+	}
 
-    public String getUri() {
-        return uri;
-    }
+	/** Returns the uri. */
+	public String getUri() {
+		return uri;
+	}
 
-    public void setUri(String uri) {
-        this.uri = uri;
-    }
+	/** Sets the uri. */
+	public void setUri(String uri) {
+		this.uri = uri;
+	}
 
-    public String getTaskName() {
-        return taskName;
-    }
+	/** Returns the task name. */
+	public String getTaskName() {
+		return taskName;
+	}
 
-    public void setTaskName(String taskName) {
-        this.taskName = taskName;
-    }
+	/** Sets the task name. */
+	public void setTaskName(String taskName) {
+		this.taskName = taskName;
+	}
 }

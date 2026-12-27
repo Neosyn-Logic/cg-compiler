@@ -10,6 +10,9 @@
 package com.neosyn.core;
 
 import com.neosyn.models.dpn.Entity;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 
 /**
  * This interface defines a code generator. A code generator can be initialized, and defines a
@@ -21,8 +24,8 @@ public interface ICodeGenerator extends IPathResolver {
 	/** The default target vendor: no vendor-specific rule, the HDL generated before target vendors existed. */
 	String TARGET_GENERIC = "generic";
 
-	/** The target vendors {@code generate --target-vendor} and {@code neosyn.cg.target} accept (S181). */
-	java.util.List<String> TARGET_VENDORS = java.util.List.of(TARGET_GENERIC, "amd", "intel", "lattice");
+	/** The target vendors {@code generate --target-vendor} and {@code neosyn.cg.target} accept. */
+	List<String> TARGET_VENDORS = List.of(TARGET_GENERIC, "amd", "intel", "lattice");
 
 	/**
 	 * Copies libraries of the given generator to the generator's output folder.
@@ -33,6 +36,7 @@ public interface ICodeGenerator extends IPathResolver {
 	 * Performs a full code generation with the given top entity.
 	 *
 	 * @param entity
+	 *            the top entity
 	 */
 	void fullBuild(Entity entity);
 
@@ -53,7 +57,7 @@ public interface ICodeGenerator extends IPathResolver {
 	/**
 	 * Hook invoked once with EVERY entity being generated, after {@link #prepare} has run on each of
 	 * them, so a backend can annotate what only the whole set shows -- which entities no network
-	 * instantiates (the design's roots, TRAPS T206). Default no-op.
+	 * instantiates (the design's roots). Default no-op.
 	 *
 	 * @param entities
 	 *            every entity being generated
@@ -64,16 +68,15 @@ public interface ICodeGenerator extends IPathResolver {
 
 	/**
 	 * Called after {@link #prepareRoots}: problems in the whole set that make the generated code
-	 * unusable, each a message for the user. Generation stops when the list is not empty. TRAPS
-	 * T224: a ring of held stream links is a combinational loop between `ready` signals. Default:
-	 * none.
+	 * unusable, each a message for the user. Generation stops when the list is not empty. Example: a
+	 * ring of held stream links is a combinational loop between `ready` signals. Default: none.
 	 *
 	 * @param entities
 	 *            every entity being generated
 	 * @return the messages, empty when generation may go on
 	 */
-	default java.util.List<String> checkRoots(Iterable<? extends Entity> entities) {
-		return java.util.Collections.emptyList();
+	default List<String> checkRoots(Iterable<? extends Entity> entities) {
+		return Collections.emptyList();
 	}
 
 	/**
@@ -138,7 +141,17 @@ public interface ICodeGenerator extends IPathResolver {
 	 * @param designRoots
 	 *            qualified names of the design roots
 	 */
-	default void setTarget(String vendor, java.util.Set<String> designRoots) {
+	default void setTarget(String vendor, Set<String> designRoots) {
+		// Only generators with vendor-specific output need the target.
+	}
+
+	/**
+	 * Whether {@link #print} also writes a source map beside each module it prints: which HDL lines
+	 * came from which C⏚ lines (VS Code "Show Generated HDL for This Line"). Off by default; the HDL
+	 * text is the same either way.
+	 */
+	default void setSourceMaps(boolean on) {
+		// Most generators have no source map to write.
 	}
 
 	/**

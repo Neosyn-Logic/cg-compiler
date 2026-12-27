@@ -9,13 +9,12 @@
 
 package com.neosyn.models.graph.visit;
 
+import com.neosyn.models.graph.Vertex;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
-
-import com.neosyn.models.graph.Vertex;
 
 /**
  * This class defines an ordering.

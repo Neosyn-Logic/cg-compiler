@@ -10,7 +10,6 @@
 package com.neosyn.cg.conversion;
 
 import java.math.BigDecimal;
-
 import org.eclipse.xtext.conversion.ValueConverterException;
 import org.eclipse.xtext.conversion.impl.AbstractLexerBasedConverter;
 import org.eclipse.xtext.nodemodel.INode;
@@ -18,13 +17,8 @@ import org.eclipse.xtext.util.Strings;
 
 /**
  * This class defines a value converter for floating point numbers.
- * 
  */
 public class BigDecimalValueConverter extends AbstractLexerBasedConverter<BigDecimal> {
-
-	public BigDecimalValueConverter() {
-		super();
-	}
 
 	@Override
 	protected String toEscapedString(BigDecimal value) {
@@ -34,8 +28,7 @@ public class BigDecimalValueConverter extends AbstractLexerBasedConverter<BigDec
 	@Override
 	public BigDecimal toValue(String string, INode node) {
 		if (Strings.isEmpty(string)) {
-			throw new ValueConverterException("Couldn't convert empty string to BigDecimal", node,
-					null);
+			throw new ValueConverterException("Couldn't convert empty string to BigDecimal", node, null);
 		}
 
 		return new BigDecimal(string);

@@ -13,10 +13,6 @@ import static com.neosyn.cg.CgUtil.isPort;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 import static com.neosyn.models.util.SwitchUtil.visit;
 
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.xtext.nodemodel.INode;
-import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
-
 import com.google.common.collect.Multimap;
 import com.google.inject.Inject;
 import com.neosyn.cg.CgUtil;
@@ -43,10 +39,14 @@ import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.TypeInt;
 import com.neosyn.models.util.BuiltinPortTypeResolver;
 import com.neosyn.models.util.Void;
+import java.util.Map;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.xtext.nodemodel.INode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 
 /**
- * This class visits and replaces references to implicit ports by actual ports.
- * 
+ * Visits the tasks of a network and replaces references to implicit ports (a port of another instance, read or
+ * written directly) by actual ports, adding the connections they stand for.
  */
 public class ImplicitConnector extends VoidCxSwitch {
 
@@ -86,7 +86,7 @@ public class ImplicitConnector extends VoidCxSwitch {
 
 	@Override
 	public Void caseStatementWrite(StatementWrite stmt) {
-		// visit value first
+		// The value is visited first: it may read a port too.
 		super.caseStatementWrite(stmt);
 
 		visitPort(stmt.getPort());
@@ -95,16 +95,19 @@ public class ImplicitConnector extends VoidCxSwitch {
 
 	@Override
 	public Void caseTask(Task task) {
-		// must implement caseTask because it is not in VoidCxSwitch
+		// VoidCxSwitch has no caseTask, so it is handled here.
 		return visit(this, CgUtil.getVariables(task));
 	}
 
 	/**
 	 * Connects the given network.
-	 * 
+	 *
 	 * @param portMap
+	 *            the ports still to be connected, by instance (inputs) or network (outputs)
 	 * @param network
+	 *            the network in the source
 	 * @param dpn
+	 *            the IR network that receives the connections
 	 */
 	public void connect(Multimap<EObject, Port> portMap, Network network, DPN dpn) {
 		this.portMap = portMap;
@@ -119,29 +122,25 @@ public class ImplicitConnector extends VoidCxSwitch {
 	/**
 	 * Creates a new port from the given parameters, and adds a connection to the DPN associated
 	 * with the network containing the instance.
-	 * 
+	 *
 	 * @param link
-	 *            link
+	 *            the reference as written (unused)
 	 * @param instance
 	 *            an instance
-	 * @param otherPort
-	 *            IR port
-	 * @param ref
-	 *            reference to the port
+	 * @param otherEndPoint
+	 *            the endpoint of the port to connect to
 	 * @return a new IR port
 	 */
 	private Port getConnectedPort(String link, Instance instance, Endpoint otherEndPoint) {
 		boolean isDpnPort = !otherEndPoint.hasInstance();
 
-		// create connection
 		DPN dpn = instance.getDPN();
 		Port otherPort = otherEndPoint.getPort();
 		boolean isOtherInput = otherPort.getDirection() == Direction.INPUT;
 
-		// compute otherEndPoint and portName
 		String portName;
 		if (isDpnPort) {
-			// this port is defined in this instance or containing netwok
+			// this port is defined in this instance or containing network
 			portName = dpn.getSimpleName() + "_" + otherPort.getName();
 		} else {
 			// this port is defined by another instance
@@ -157,18 +156,12 @@ public class ImplicitConnector extends VoidCxSwitch {
 		boolean isThisInput = isDpnPort ? isOtherInput : !isOtherInput;
 		Entity entity = instance.getEntity();
 
-		// Resolve parameterized port types for built-in entities
-		// Uses BuiltinPortTypeResolver (single source of truth)
-		//
-		// Do NOT gate this on size == -1. Built-ins do not agree on how an
-		// unresolved width is spelled: RAMs/FIFOs leave the -1 placeholder, but
-		// others bake their DEFAULT const width onto the port (e.g. 32 for
-		// `uint<width>`). Gating on -1 skipped resolution for the baked-default
-		// ports, so `new SinglePortRAM({size: 16, width: 128})` read back through
-		// `ram.q` gave a 32-bit port -- Verilog silently pruned the high 96 bits
-		// and the bytecode sim read 0. resolvePortType already returns the
-		// original type when there is nothing to resolve, so it is safe to always
-		// ask for an instance-owned port.
+		// Resolve parameterised port types for built-in entities with BuiltinPortTypeResolver, the single source of
+		// truth. Do not gate this on size == -1: built-ins do not agree on how an unresolved width is spelled. RAMs
+		// and FIFOs leave the -1 placeholder, but others bake their default const width onto the port (32 for
+		// `uint<width>`), so gating skipped them and `new SinglePortRAM({size: 16, width: 128})` read back through
+		// `ram.q` gave a 32-bit port: Verilog pruned the high 96 bits and the bytecode sim read 0.
+		// resolvePortType returns the original type when there is nothing to resolve, so it is safe to always ask.
 		Type portType = otherPort.getType();
 		if (!isDpnPort && portType instanceof TypeInt) {
 			portType = BuiltinPortTypeResolver.resolvePortType(otherEndPoint.getInstance(), otherPort);
@@ -178,7 +171,6 @@ public class ImplicitConnector extends VoidCxSwitch {
 				otherPort.getInterface(), otherPort.isFramed(),
 				isThisInput ? entity.getInputs() : entity.getOutputs());
 
-		// add connection to graph
 		Connection conn;
 		Endpoint thisEndPoint = new Endpoint(instance, thisPort);
 		if (thisPort.getDirection() == Direction.INPUT) {
@@ -194,15 +186,14 @@ public class ImplicitConnector extends VoidCxSwitch {
 	private void visitPort(VarRef ref) {
 		Variable cxPort = ref.getVariable();
 		if (cxPort == null || cxPort.eIsProxy()) {
-			// An unresolved name: `sum.write(...)` in an inline task, for a port the network
-			// never declares. The front end has already reported "sum cannot be resolved"; there
-			// is nothing to connect, and going on dereferenced null. The read path is guarded
-			// by isPort() in caseExpressionVariable; writes were not.
+			// An unresolved name: `sum.write(...)` in an inline task, for a port the network never declares. The
+			// front end has already reported "sum cannot be resolved" and there is nothing to connect. The read
+			// path is guarded by isPort() in caseExpressionVariable; writes are not.
 			return;
 		}
 
-		// Tier 2.2: a struct-typed port is flattened to N scalar field ports.
-		// Wire each field port (cross-task), or no-op if owned by this entity.
+		// A struct-typed port is flattened to scalar field ports: wire each one (cross-task), or do nothing when
+		// this entity owns the port.
 		Struct struct = IrBuilder.asStructType(cxPort);
 		if (struct != null) {
 			visitStructPort(ref, cxPort, struct);
@@ -233,7 +224,7 @@ public class ImplicitConnector extends VoidCxSwitch {
 	}
 
 	/**
-	 * Tier 2.2 — wires a reference to a struct-typed port. If the port is owned
+	 * Wires a reference to a struct-typed port. If the port is owned
 	 * by this entity it is already flattened (no-op). For a cross-task
 	 * reference ({@code processor.out_pair}) this creates one local field port
 	 * per struct field on the referencing entity, connected to the producer's
@@ -248,16 +239,14 @@ public class ImplicitConnector extends VoidCxSwitch {
 			return;
 		}
 
-		if (ref.getObjects().size() < 2 || !(ref.getObjects().get(0) instanceof Inst)) {
+		if (ref.getObjects().size() < 2 || !(ref.getObjects().get(0) instanceof Inst inst)) {
 			return;
 		}
-		Inst inst = (Inst) ref.getObjects().get(0);
 		Instance otherInstance = instantiator.getMapping(dpn, inst);
 		if (otherInstance == null) {
 			return;
 		}
-		java.util.Map<String, Port> producerFields =
-				instantiator.getStructPortFields(otherInstance.getEntity(), ref);
+		Map<String, Port> producerFields = instantiator.getStructPortFields(otherInstance.getEntity(), ref);
 		if (producerFields == null) {
 			return;
 		}

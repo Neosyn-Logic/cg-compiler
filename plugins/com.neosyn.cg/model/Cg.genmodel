@@ -198,6 +198,11 @@
     <genClasses ecoreClass="Cg.ecore#//ExpressionInteger">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Cg.ecore#//ExpressionInteger/value"/>
     </genClasses>
+    <genClasses ecoreClass="Cg.ecore#//ExpressionFile">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Cg.ecore#//ExpressionFile/function"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Cg.ecore#//ExpressionFile/path"/>
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Cg.ecore#//ExpressionFile/format"/>
+    </genClasses>
     <genClasses ecoreClass="Cg.ecore#//ExpressionString">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute Cg.ecore#//ExpressionString/value"/>
     </genClasses>

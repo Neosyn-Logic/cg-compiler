@@ -10,32 +10,36 @@
 package com.neosyn.cg.internal.services;
 
 import static com.neosyn.cg.CgConstants.PROP_AVAILABLE;
-
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
-import java.util.List;
+import static com.neosyn.models.util.SwitchUtil.check;
 
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.cg.cg.ExpressionBinary;
 import com.neosyn.cg.cg.ExpressionVariable;
+import com.neosyn.cg.cg.Statement;
+import com.neosyn.cg.cg.StatementAssign;
+import com.neosyn.cg.cg.StatementIf;
 import com.neosyn.cg.cg.StatementLoop;
+import com.neosyn.cg.cg.StatementVariable;
 import com.neosyn.cg.cg.VarRef;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.models.dpn.InterfaceType;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
 
 /**
  * Decides whether an {@code if} must be developed into one action per branch ({@link CgUtil#isIfSimple}).
- * As {@link ScheduleModifierSwitch}, except that a read of or a write to a BARE port does not count
- * (TRAPS T45 step 2b): it has no handshake -- no {@code valid} to wait on, no {@code ready} to raise --
+ * As {@link ScheduleModifierSwitch}, except that a read of or a write to a BARE port does not count:
+ * it has no handshake -- no {@code valid} to wait on, no {@code ready} to raise --
  * so the branch can stay an {@code if} inside one action. Developing such ifs multiplied a core's
  * actions for nothing: DivRegs printed its cycle 72 times for its `bready.read()` / `rready.read()` arms.
  * A write to a PUSH output does not count either (option B): it sets the port and raises its
  * {@code valid} where it runs, so it can stay inside the {@code if}.
  *
- * <p>A read of a PUSH input counts (it waits on {@code valid}; decision 10-18, T167) -- unless the
+ * <p>A read of a PUSH input counts (it waits on {@code valid}) -- unless the
  * branch it is in is guarded by that port's own {@code available()} (option C): there the read can
  * never wait, so the {@code if} stays one action and the read stays out of the action's guard
  * ({@code Schedule.visitSimpleBranch}, which uses {@link #guardedPushPorts} so the two agree).
@@ -143,14 +147,61 @@ public class IfSimpleSwitch extends ScheduleModifierSwitch {
 		}
 	}
 
+	/** {@code port.available()} on a push port, or on one whose availability is already guarded. */
+	private boolean isAvailableTestWithoutWait(ExpressionVariable expr) {
+		if (!PROP_AVAILABLE.equals(expr.getPropertyName()) || expr.getSource() == null) {
+			return false;
+		}
+		Variable port = expr.getSource().getVariable();
+		return isPush(port) || exemptAvailable.contains(port);
+	}
+
 	@Override
 	public Boolean caseExpressionVariable(ExpressionVariable expr) {
-		if (PROP_AVAILABLE.equals(expr.getPropertyName()) && expr.getSource() != null
-				&& (isPush(expr.getSource().getVariable()) || exemptAvailable.contains(expr.getSource().getVariable()))) {
+		if (isAvailableTestWithoutWait(expr)) {
 			return false; // a test of valid: no wait, no handshake
+		}
+		Variable callee = expr.getSource() == null ? null : expr.getSource().getVariable();
+		if (CgUtil.isFunctionNotConstant(callee) && isInlinable(callee) && !calling.contains(callee)) {
+			// a call to a void function that only assigns state and branches is not a
+			// schedule modifier of its own. ActorTransformer inlines it where the `if` is translated
+			// whole, so the call stays in ONE action exactly like the assignments written inline.
+			// Its arguments and its body are judged as the inline form would be.
+			if (check(this, expr.getIndexes()) || check(this, expr.getParameters())) {
+				return true;
+			}
+			calling.push(callee);
+			try {
+				return doSwitch(callee);
+			} finally {
+				calling.pop();
+			}
 		}
 		return super.caseExpressionVariable(expr);
 	}
+
+	/**
+	 * Whether {@code ActorTransformer} can inline a call to this function at the place an `if` is
+	 * translated whole: a void function whose body is only assignments, `if`s and local
+	 * declarations. A loop, a {@code return}, a port write, a fence, an assertion, a print or a
+	 * label keeps the call a schedule modifier, as before.
+	 */
+	public static boolean isInlinable(Variable function) {
+		if (function.getBody() == null || !CgUtil.isVoid(function)) {
+			return false;
+		}
+		for (java.util.Iterator<org.eclipse.emf.ecore.EObject> it = function.getBody().eAllContents(); it.hasNext();) {
+			org.eclipse.emf.ecore.EObject o = it.next();
+			if (o instanceof Statement && !(o instanceof StatementAssign || o instanceof StatementIf
+					|| o instanceof StatementVariable)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** The functions whose body is being judged: a recursive call stays a schedule modifier. */
+	private final Deque<Variable> calling = new ArrayDeque<>();
 
 	@Override
 	public Boolean caseStatementLoop(StatementLoop stmt) {
@@ -171,7 +222,7 @@ public class IfSimpleSwitch extends ScheduleModifierSwitch {
 		}
 		InterfaceType type = CgUtil.getInterface(port);
 		// a push WRITE has no handshake either: it raises its own valid where it runs (T45 step 2b
-		// option B). A push READ still counts: it waits on valid (decision 10-18, T167).
+		// option B). A push READ still counts: it waits on valid.
 		return !(type == InterfaceType.BARE || (write && type == InterfaceType.SYNC));
 	}
 

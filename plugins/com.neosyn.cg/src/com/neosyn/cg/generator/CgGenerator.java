@@ -9,26 +9,7 @@
 
 package com.neosyn.cg.generator;
 
-
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.core.resources.IFile;
-import org.eclipse.core.resources.IResource;
-import org.eclipse.core.runtime.CoreException;
-import org.eclipse.core.runtime.Path;
-import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.xtext.generator.AbstractFileSystemAccess;
-import org.eclipse.xtext.generator.IFileSystemAccess;
-import org.eclipse.xtext.generator.IGenerator;
-
 import com.google.inject.Inject;
-import com.neosyn.core.NeosynCore;
-import com.neosyn.core.util.CoreUtil;
 import com.neosyn.cg.cg.Bundle;
 import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.CgPackage;
@@ -41,6 +22,8 @@ import com.neosyn.cg.internal.compiler.CommentTranslator;
 import com.neosyn.cg.internal.compiler.passes.InstanceEntityTypes;
 import com.neosyn.cg.internal.compiler.passes.IrPassChain;
 import com.neosyn.cg.internal.services.EdgeColoring;
+import com.neosyn.core.NeosynCore;
+import com.neosyn.core.util.CoreUtil;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.DPN;
 import com.neosyn.models.dpn.Entity;
@@ -48,6 +31,20 @@ import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.dpn.Unit;
 import com.neosyn.models.util.EcoreHelper;
 import com.neosyn.models.util.Executable;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.Path;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.xtext.generator.AbstractFileSystemAccess;
+import org.eclipse.xtext.generator.IFileSystemAccess;
+import org.eclipse.xtext.generator.IGenerator;
 
 /**
  * Xtext {@code doGenerate} entry point for C⏚ resources: instantiates the design, schedules each
@@ -62,58 +59,57 @@ public class CgGenerator implements IGenerator {
 	private IInstantiator instantiator;
 
 	/**
-	 * Using the given file system access, compiles the given module and serializes the IR version
-	 * of its entities.
-	 * 
-	 * @param fsa
-	 *            file system access
-	 * @param module
-	 *            Cx module
+	 * Compiles the given module and serializes the IR version of its entities through the given file system
+	 * access.
+	 *
+	 * @param fsa file system access
+	 * @param module Cx module
 	 */
 	private void compile(final IFileSystemAccess fsa, Module module) {
-		// translate comments for this module
+		// Comments of the module are translated first, so the entities below carry them.
 		new CommentTranslator(instantiator).doSwitch(module);
 
 		for (final CgEntity cxEntity : module.getEntities()) {
 			instantiator.forEachMapping(cxEntity, new Executable<Entity>() {
 				@Override
 				public void exec(Entity entity) {
-					switch (cxEntity.eClass().getClassifierID()) {
-					case CgPackage.BUNDLE:
-						transformBundle((Bundle) cxEntity, (Unit) entity);
-						break;
-
-					case CgPackage.NETWORK:
-						// transforms and serializes all inner tasks of the network
-						DPN dpn = (DPN) entity;
-						Iterable<Actor> actors = transformNetwork((Network) cxEntity, dpn);
-						for (Actor inner : actors) {
-							serialize(fsa, inner);
-						}
-
-						// serializes built-in entities instantiated by this network
-						for (Instance instance : dpn.getInstances()) {
-							Entity subEntity = instance.getEntity();
-							if (CoreUtil.isBuiltin(subEntity)) {
-								serialize(fsa, subEntity);
-							}
-						}
-						break;
-
-					case CgPackage.TASK:
-						transformTask((Task) cxEntity, (Actor) entity);
-						break;
-					}
-
-					serialize(fsa, entity);
+					transformAndSerialize(fsa, cxEntity, entity);
 				}
 			});
 		}
 	}
 
+	/** Transforms one mapping of {@code cxEntity} by its kind, then serializes it. */
+	private void transformAndSerialize(IFileSystemAccess fsa, CgEntity cxEntity, Entity entity) {
+		switch (cxEntity.eClass().getClassifierID()) {
+			case CgPackage.BUNDLE -> transformBundle((Bundle) cxEntity, (Unit) entity);
+			case CgPackage.NETWORK -> transformAndSerializeNetwork(fsa, (Network) cxEntity, (DPN) entity);
+			case CgPackage.TASK -> transformTask((Task) cxEntity, (Actor) entity);
+			default -> {
+				// No other kind of entity is transformed.
+			}
+		}
+
+		serialize(fsa, entity);
+	}
+
+	/** Transforms and serializes the inner tasks of a network, and the built-in entities it instantiates. */
+	private void transformAndSerializeNetwork(IFileSystemAccess fsa, Network network, DPN dpn) {
+		for (Actor inner : transformNetwork(network, dpn)) {
+			serialize(fsa, inner);
+		}
+
+		for (Instance instance : dpn.getInstances()) {
+			Entity subEntity = instance.getEntity();
+			if (CoreUtil.isBuiltin(subEntity)) {
+				serialize(fsa, subEntity);
+			}
+		}
+	}
+
 	@Override
 	public void doGenerate(Resource resource, IFileSystemAccess fsa) {
-		// do nothing if the resource does not contain anything
+		// An empty resource has nothing to generate.
 		if (resource.getContents().isEmpty()) {
 			return;
 		}
@@ -127,7 +123,7 @@ public class CgGenerator implements IGenerator {
 			}
 		}
 
-		// compile module
+		// The module is the first and only root of the resource.
 		compile(fsa, (Module) resource.getContents().get(0));
 	}
 

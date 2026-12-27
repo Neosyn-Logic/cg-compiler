@@ -6,28 +6,12 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests.codegen;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
-import java.util.List;
-import java.util.SortedSet;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.xtext.EcoreUtil2;
-import org.eclipse.xtext.ide.editor.folding.FoldingRange;
-import org.eclipse.xtext.ide.editor.folding.IFoldingRangeProvider;
-import org.eclipse.xtext.nodemodel.ICompositeNode;
-import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
-import org.eclipse.xtext.resource.XtextResource;
-import org.eclipse.xtext.util.CancelIndicator;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-
-import org.eclipse.xtext.testing.InjectWith;
-import org.eclipse.xtext.testing.XtextRunner;
 
 import com.google.inject.Injector;
 import com.neosyn.cg.cg.Block;
@@ -42,11 +26,25 @@ import com.neosyn.cg.ide.CgIdeSetup;
 import com.neosyn.cg.ide.server.CgFoldingRangeProvider;
 import com.neosyn.cg.tests.AbstractCxTest;
 import com.neosyn.cg.tests.CustomCgInjectorProvider;
+import java.util.List;
+import java.util.SortedSet;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.xtext.EcoreUtil2;
+import org.eclipse.xtext.ide.editor.folding.FoldingRange;
+import org.eclipse.xtext.ide.editor.folding.IFoldingRangeProvider;
+import org.eclipse.xtext.nodemodel.ICompositeNode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
+import org.eclipse.xtext.resource.XtextResource;
+import org.eclipse.xtext.testing.InjectWith;
+import org.eclipse.xtext.testing.XtextRunner;
+import org.eclipse.xtext.util.CancelIndicator;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
  * Service-level tests for {@link CgFoldingRangeProvider} (editor polish E3).
  *
- * Parses tests/folding/FoldingFixture.cg, runs the folding provider over the
+ * <p>Parses tests/folding/FoldingFixture.cg, runs the folding provider over the
  * resource, and asserts the structural blocks fold while noise (comments,
  * non-block nodes) does not. JSON-RPC framing is upstream Xtext's concern; we
  * test the provider directly, mirroring {@link CgHoverServiceTests}.
@@ -72,7 +70,7 @@ public class CgFoldingRangeTests extends AbstractCxTest {
 		Module module = getModule("folding/FoldingFixture.cg");
 		XtextResource resource = (XtextResource) module.eResource();
 		assertTrue("fixture must parse without syntax errors: " + resource.getErrors(),
-			resource.getErrors().isEmpty());
+				resource.getErrors().isEmpty());
 		return module;
 	}
 
@@ -88,7 +86,7 @@ public class CgFoldingRangeTests extends AbstractCxTest {
 		Injector ide = new CgIdeSetup().createInjector();
 		IFoldingRangeProvider bound = ide.getInstance(IFoldingRangeProvider.class);
 		assertTrue("LSP injector should bind CgFoldingRangeProvider, got "
-			+ bound.getClass().getName(), bound instanceof CgFoldingRangeProvider);
+				+ bound.getClass().getName(), bound instanceof CgFoldingRangeProvider);
 	}
 
 	@Test
@@ -113,11 +111,11 @@ public class CgFoldingRangeTests extends AbstractCxTest {
 
 		// At least the loop body + the if-then + else blocks of Worker fold.
 		long blockFolds = EcoreUtil2.eAllOfType(module, Block.class).stream()
-			.filter(this::spansMultipleLines)
-			.filter(b -> isCoveredBy(folds, b))
-			.count();
+				.filter(this::spansMultipleLines)
+				.filter(b -> isCoveredBy(folds, b))
+				.count();
 		assertTrue("expected multi-line statement/function blocks to fold, got " + blockFolds,
-			blockFolds >= 3);
+				blockFolds >= 3);
 	}
 
 	@Test
@@ -125,16 +123,16 @@ public class CgFoldingRangeTests extends AbstractCxTest {
 		Module module = fixture();
 		SortedSet<FoldingRange> folds = fold(module);
 		String text = ((XtextResource) module.eResource()).getParseResult()
-			.getRootNode().getText();
+				.getRootNode().getText();
 		int commentStart = text.indexOf("/*");
 		int commentEnd = text.indexOf("*/") + 2;
 		assertTrue("fixture should contain a block comment", commentStart >= 0);
 
 		for (FoldingRange f : folds) {
 			boolean overlapsComment = f.getOffset() < commentEnd
-				&& (f.getOffset() + f.getLength()) > commentStart;
+					&& (f.getOffset() + f.getLength()) > commentStart;
 			assertFalse("comment region must not be folded (offset " + f.getOffset() + ")",
-				overlapsComment);
+					overlapsComment);
 		}
 	}
 

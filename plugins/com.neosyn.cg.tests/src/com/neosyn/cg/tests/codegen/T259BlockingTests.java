@@ -9,22 +9,21 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Test;
 
 /**
- * TRAPS T259 (11-10): errors that printed as WARNINGS while generate went on and said Success!
+ * Errors that printed as WARNINGS while generate went on and said Success!
  * (an unconnected network output, an illegal clock crossing, an out-of-range enum value...).
  * Each now carries a code in BlockingIssueCodes; generate must refuse with the message. Measured
  * before the change: every one of these printed "warning:" and then "Success!".
@@ -65,72 +64,87 @@ public class T259BlockingTests {
 
 	@Test
 	public void aCombinationalTaskWithSetup_isRefused() throws Exception {
-		assertRefused("package p;\ntask T {\n\tproperties { type: \"combinational\" }\n\tin u8 a; out u8 o;\n\tvoid setup() { }\n\tvoid loop() { o.write(a.read()); }\n}\n",
+		assertRefused("package p;\ntask T {\n\tproperties { type: \"combinational\" }\n\tin u8 a; out u8 o;\n"
+				+ "\tvoid setup() { }\n\tvoid loop() { o.write(a.read()); }\n}\n",
 				"A combinational task cannot have a 'setup' function");
 	}
 
 	@Test
 	public void anIllegalClockCrossing_isRefused() throws Exception {
-		assertRefused("package p;\ntask Pass { in u8 a; out u8 b; void loop() { b.write(a.read()); } }\nnetwork T {\n\tproperties { clocks: [\"clka\", \"clkb\"] }\n\tin u8 x; out u8 y;\n\tt1 = new Pass({clocks: [\"clka\"]});\n\tt2 = new Pass({clocks: [\"clkb\"]});\n\tt1.reads(x);\n\tt2.reads(t1.b);\n\tthis.reads(t2.b);\n}\n",
+		assertRefused("package p;\ntask Pass { in u8 a; out u8 b; void loop() { b.write(a.read()); } }\n"
+				+ "network T {\n\tproperties { clocks: [\"clka\", \"clkb\"] }\n\tin u8 x; out u8 y;\n"
+				+ "\tt1 = new Pass({clocks: [\"clka\"]});\n\tt2 = new Pass({clocks: [\"clkb\"]});\n"
+				+ "\tt1.reads(x);\n\tt2.reads(t1.b);\n\tthis.reads(t2.b);\n}\n",
 				"Clock domain: illegal crossing");
 	}
 
 	@Test
 	public void anUnconnectedNetworkOutput_isRefused() throws Exception {
-		assertRefused("package p;\ntask Pass { in u8 a; out u8 b; void loop() { b.write(a.read()); } }\nnetwork T {\n\tin u8 x; out u8 y, z;\n\tt = new Pass();\n\tt.reads(x);\n\tthis.reads(t.b);\n}\n",
+		assertRefused("package p;\ntask Pass { in u8 a; out u8 b; void loop() { b.write(a.read()); } }\n"
+				+ "network T {\n\tin u8 x; out u8 y, z;\n\tt = new Pass();\n\tt.reads(x);\n"
+				+ "\tthis.reads(t.b);\n}\n",
 				"unconnected output port 'z'");
 	}
 
 	@Test
 	public void tooManyPortsGivenToWrites_isRefused() throws Exception {
-		assertRefused("package p;\ntask Pass { in u8 a; out u8 b; void loop() { b.write(a.read()); } }\nnetwork T {\n\tin u8 x; out u8 y, z;\n\tt = new Pass();\n\tt.reads(x);\n\tt.writes(y, z);\n}\n",
+		assertRefused("package p;\ntask Pass { in u8 a; out u8 b; void loop() { b.write(a.read()); } }\n"
+				+ "network T {\n\tin u8 x; out u8 y, z;\n\tt = new Pass();\n\tt.reads(x);\n"
+				+ "\tt.writes(y, z);\n}\n",
 				"too many ports given to 't.writes'");
 	}
 
 	@Test
 	public void aReadsLineWithNoFreeInput_isRefused() throws Exception {
-		// T259 part 3: the shape of the 11 deleted census lines -- a checker task with no input
-		assertRefused("package p;\ntask Src { out u8 y; void loop() { y.write(1); } }\nnetwork T {\n\tout u8 o;\n\ts = new Src();\n"
-				+ "\tchk = new task { out u8 z; void loop() { z.write(s.y.read()); } };\n\tchk.writes(o);\n\tchk.reads(s.y);\n}\n",
+		// The shape of the 11 deleted census lines -- a checker task with no input
+		assertRefused("package p;\ntask Src { out u8 y; void loop() { y.write(1); } }\nnetwork T {\n\tout u8 o;\n"
+				+ "\ts = new Src();\n\tchk = new task { out u8 z; void loop() { z.write(s.y.read()); } };\n"
+				+ "\tchk.writes(o);\n\tchk.reads(s.y);\n}\n",
 				"no more ports available, all input ports of 'chk' are already connected");
 	}
 
 	@Test
 	public void anUnconnectedInputInADesign_isRefused() throws Exception {
-		// T259 part 3, decision 11-11 (a test network only warns: UnconnectedInputValidationTest)
-		assertRefused("package p;\ntask Child { in u8 a; out u8 y; void loop() { y.write(a.read()); } }\nnetwork T {\n\tout u8 o;\n\tc = new Child();\n\tc.writes(o);\n}\n",
+		// A test network only warns about this: see UnconnectedInputValidationTest.
+		assertRefused("package p;\ntask Child { in u8 a; out u8 y; void loop() { y.write(a.read()); } }\n"
+				+ "network T {\n\tout u8 o;\n\tc = new Child();\n\tc.writes(o);\n}\n",
 				"input port 'a' of 'c' is not connected; the generated HDL ties it to 0");
 	}
 
 	@Test
 	public void anEnumLiteralOutOfRange_isRefused() throws Exception {
-		assertRefused("package p;\ntask T {\n\tenum E : u2 { A = 0, B = 7 }\n\tin u8 a; out u8 o;\n\tvoid loop() { o.write(a.read()); }\n}\n",
+		assertRefused("package p;\ntask T {\n\tenum E : u2 { A = 0, B = 7 }\n\tin u8 a; out u8 o;\n"
+				+ "\tvoid loop() { o.write(a.read()); }\n}\n",
 				"is out of range for the underlying type");
 	}
 
 	@Test
 	public void aDuplicateEnumValue_isRefused() throws Exception {
-		assertRefused("package p;\ntask T {\n\tenum E { A = 1, B = 1 }\n\tin u8 a; out u8 o;\n\tvoid loop() { o.write(a.read()); }\n}\n",
+		assertRefused("package p;\ntask T {\n\tenum E { A = 1, B = 1 }\n\tin u8 a; out u8 o;\n"
+				+ "\tvoid loop() { o.write(a.read()); }\n}\n",
 				"duplicates the effective value 1");
 	}
 
 	@Test
 	public void aRecursiveStruct_isRefused() throws Exception {
-		assertRefused("package p;\nstruct S { u8 a; S b; }\ntask T {\n\tin u8 a; out u8 o;\n\tvoid loop() { o.write(a.read()); }\n}\n",
+		assertRefused("package p;\nstruct S { u8 a; S b; }\ntask T {\n\tin u8 a; out u8 o;\n"
+				+ "\tvoid loop() { o.write(a.read()); }\n}\n",
 				"Recursive struct definition");
 	}
 
-	// T259 part 2 (decision 11-10): `=` on a PUSH output sends no value -> refused; on a BARE output it
+	// `=` on a PUSH output sends no value -> refused; on a BARE output it
 	// is the write (BareAssignTest.cg checks the values on the three backends).
 	@Test
 	public void aPushPortAssignedWithEquals_isRefused() throws Exception {
-		assertRefused("package p;\ntask T {\n\tin u8 a; out push bool o;\n\tvoid loop() { o = a.read() == 1; }\n}\n",
+		assertRefused("package p;\ntask T {\n\tin u8 a; out push bool o;\n\tvoid loop() { o = a.read() == 1; }\n"
+				+ "}\n",
 				"on a push/stream/confirm port `=` sends no value");
 	}
 
 	@Test
 	public void aBarePortAssignedWithEquals_generates() throws Exception {
-		String log = generate("package p;\ntask T {\n\tin u8 a; out bool o;\n\tvoid loop() { o = a.read() == 1; }\n}\n");
+		String log = generate(
+				"package p;\ntask T {\n\tin u8 a; out bool o;\n\tvoid loop() { o = a.read() == 1; }\n}\n");
 		assertTrue("`o = v;` on a bare output must generate\n" + log, log.contains("Success!"));
 		assertFalse("...without a port warning\n" + log, log.contains("Port error"));
 	}

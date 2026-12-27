@@ -49,11 +49,7 @@ public class EntityLoader {
 		}
 
 		Entity entity = instance.getEntity();
-		if (entity != null && entity.getName() != null && BuiltinPortTypeResolver.isBuiltinType(entity.getName())) {
-			return true;
-		}
-
-		return false;
+		return entity != null && entity.getName() != null && BuiltinPortTypeResolver.isBuiltinType(entity.getName());
 	}
 
 	/**
@@ -113,7 +109,7 @@ public class EntityLoader {
 					+ "' for instance '" + instance.getName() + "'");
 		}
 		throw new IllegalArgumentException("Instance '" + instance.getName()
-				+ "' has null entity and no entityType in properties");
+						+ "' has null entity and no entityType in properties");
 	}
 
 	/**

@@ -7,5 +7,4 @@
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
 
-
 package com.neosyn.models.dpn;

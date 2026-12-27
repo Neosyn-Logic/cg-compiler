@@ -15,9 +15,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.AssertableDiagnostics;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
@@ -29,13 +32,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T10: the deprecated interface spellings are reported by the COMPILER (a non-blocking warning),
+ * The deprecated interface spellings are reported by the COMPILER (a non-blocking warning),
  * so the CLI and the agent kit see them -- only the VS Code extension used to, and `sync { }` was read
  * as the grouped form of a bare port.
  */
@@ -51,6 +49,7 @@ public class DeprecatedInterfaceWarningTest {
 
 	private ValidatorTester<CgValidator> validatorTester;
 
+	/** Creates the validator tester that checks sources against the compiler's validator. */
 	@Before
 	public void setUp() {
 		validatorTester = new ValidatorTester<>(injector.getInstance(CgValidator.class), injector);
@@ -102,14 +101,16 @@ public class DeprecatedInterfaceWarningTest {
 
 	@Test
 	public void modernSpellings_doNotWarn() throws Exception {
-		List<String> diags = diagnostics(task("    in push u8 a; in stream u8 b; stream { in u8 c; } push { out u8 y; }",
+		List<String> diags = diagnostics(task("    in push u8 a; in stream u8 b; stream { in u8 c; } push { out u8 y; "
+				+ "}",
 				"        y.write(a.read() + b.read() + c.read());"));
 		assertEquals(diags.toString(), 0, count(diags, WARN));
 	}
 
 	@Test
 	public void syncCombinational_hasNoModernSpelling_soNoWarning() throws Exception {
-		List<String> diags = diagnostics(task("    in u8 x; out u8 y (sync combinational);", "        y.write(x.read());"));
+		List<String> diags = diagnostics(task("    in u8 x; out u8 y (sync combinational);", "        "
+				+ "y.write(x.read());"));
 		assertEquals(diags.toString(), 0, count(diags, WARN));
 	}
 

@@ -6,12 +6,13 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.internal.compiler;
 
 /**
  * A warning from a check {@link com.neosyn.cg.internal.compiler.passes.IrPassChain} runs on the
  * scheduled actor, with what the editor needs to show it in place: the 1-based line, a code naming
- * the check (its TRAPS number), and an optional quick fix. {@link #text} is the line every other
+ * the check (its check number), and an optional quick fix. {@link #text} is the line every other
  * reader (CLI, output channel, agent kit) gets: {@code File.cg:line: message}.
  */
 public final class IrFinding {
@@ -21,6 +22,9 @@ public final class IrFinding {
 	public final String code;
 	public final PushWriteOnceFix.Fix fix;
 
+	/**
+	 * Creates a finding whose {@link #line} is read from the {@code file:line:} prefix of {@code text}.
+	 */
 	public IrFinding(String text, String code, PushWriteOnceFix.Fix fix) {
 		this.text = text;
 		this.code = code;

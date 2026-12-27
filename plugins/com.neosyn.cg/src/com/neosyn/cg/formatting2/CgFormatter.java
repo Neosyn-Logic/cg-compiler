@@ -13,19 +13,15 @@ import org.eclipse.xtext.formatting2.AbstractFormatter2;
 import org.eclipse.xtext.formatting2.IFormattableDocument;
 
 /**
- * This class contains custom formatting description.
- * 
- * see : http://www.eclipse.org/Xtext/documentation/latest/xtext.html#formatting on how and when to
- * use it
- * 
- * Also see {@link org.eclipse.xtext.xtext.XtextFormattingTokenSerializer} as an example
+ * Formatting description for the language: nothing is formatted yet.
+ *
+ * <p>See <a href="http://www.eclipse.org/Xtext/documentation/latest/xtext.html#formatting">the Xtext
+ * documentation</a> on how and when to use it.
  */
 public class CgFormatter extends AbstractFormatter2 {
 
 	@Override
 	public void format(Object obj, IFormattableDocument document) {
-		// TODO Auto-generated method stub
-		
+		// Left as is: the editor formats through the default whitespace rules.
 	}
-
 }

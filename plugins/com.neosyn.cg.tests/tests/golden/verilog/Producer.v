@@ -1,6 +1,7 @@
 /**
  * Title      : Generated from com.neosyn.test.golden.Producer by Neosyn IDE
  * File       : com.neosyn.test.golden.Producer.v
+ * Source     : GoldenNetworks.cg
  * Standard   : Verilog-2001
  */
 
@@ -20,28 +21,19 @@ module Producer(
   output reg [7 : 0] data
 );
 
-
-  /**
-   * State variables
-   */
+  // State variables
   reg [7 : 0] value;
-  
-  
-  
-  
-  
-  /**
-   * Synchronous process
-   */
+
+  // Synchronous process
   always @(negedge reset_n or posedge clock) begin // body of Producer
     if (~reset_n) begin
       value <= 8'h0;
       data <= 8'b0;
     end else begin
-      
+
       // line 18
       data <= value;
-      value <= (value + 8'h1);
+      value <= value + 8'h1;
     end
   end
 

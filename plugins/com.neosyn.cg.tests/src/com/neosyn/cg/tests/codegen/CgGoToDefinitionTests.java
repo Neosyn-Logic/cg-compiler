@@ -14,12 +14,19 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.neosyn.cg.cg.CgEntity;
+import com.neosyn.cg.cg.Inst;
+import com.neosyn.cg.cg.Instantiable;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.cg.Network;
+import com.neosyn.cg.cg.Task;
+import com.neosyn.cg.tests.AbstractCxTest;
+import com.neosyn.cg.tests.CustomCgInjectorProvider;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
@@ -30,19 +37,10 @@ import org.eclipse.xtext.testing.XtextRunner;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.neosyn.cg.cg.CgEntity;
-import com.neosyn.cg.cg.Inst;
-import com.neosyn.cg.cg.Instantiable;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.cg.Network;
-import com.neosyn.cg.cg.Task;
-import com.neosyn.cg.tests.AbstractCxTest;
-import com.neosyn.cg.tests.CustomCgInjectorProvider;
-
 /**
  * Cross-file go-to-definition and find-references tests (Track C step C3).
  *
- * The LSP advertises both capabilities (see
+ * <p>The LSP advertises both capabilities (see
  * {@code memory/project_lsp_capabilities.md}) via Xtext's default services.
  * These tests exercise the underlying cross-reference resolution and the
  * resource-set-wide reference scan that the LSP handlers ultimately call,
@@ -50,7 +48,7 @@ import com.neosyn.cg.tests.CustomCgInjectorProvider;
  * {@code RefDefProducer.cg} (defining task) and {@code RefDefConsumer.cg}
  * (importing + instantiating it).
  *
- * Definition is verified by following the {@code Inst.entity} cross-reference
+ * <p>Definition is verified by following the {@code Inst.entity} cross-reference
  * and asserting the resolved target sits in the producer file. References
  * are verified by walking the resource set and collecting every
  * {@link EObject} whose features point at the target — both inbound

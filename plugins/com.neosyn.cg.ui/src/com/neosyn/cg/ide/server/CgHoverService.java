@@ -8,13 +8,6 @@
  */
 package com.neosyn.cg.ide.server;
 
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.lsp4j.MarkupKind;
-import org.eclipse.xtext.ide.server.hover.HoverContext;
-import org.eclipse.xtext.ide.server.hover.HoverService;
-import org.eclipse.xtext.nodemodel.ICompositeNode;
-import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
-
 import com.neosyn.cg.cg.Bundle;
 import com.neosyn.cg.cg.CgType;
 import com.neosyn.cg.cg.Inst;
@@ -26,9 +19,17 @@ import com.neosyn.cg.cg.SinglePortDecl;
 import com.neosyn.cg.cg.Task;
 import com.neosyn.cg.cg.VarDecl;
 import com.neosyn.cg.cg.Variable;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.lsp4j.MarkupKind;
+import org.eclipse.xtext.ide.server.hover.HoverContext;
+import org.eclipse.xtext.ide.server.hover.HoverService;
+import org.eclipse.xtext.nodemodel.ICompositeNode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 
 /**
- * Produces rich markdown hover content for C⏚ source elements:
+ * Produces rich markdown hover content for C⏚ source elements.
+ *
+ * <p>It describes:
  * <ul>
  *   <li>Ports — direction, protocol (push/stream/confirm/bare), type.</li>
  *   <li>Variables — type, initial value if any.</li>
@@ -36,7 +37,7 @@ import com.neosyn.cg.cg.Variable;
  *   <li>Inst — instance name + instantiated entity.</li>
  * </ul>
  *
- * The dispatch is text-only; offset / range plumbing is delegated to the base
+ * <p>The dispatch is text-only; offset / range plumbing is delegated to the base
  * {@link HoverService}. Tests call {@link #getContents(EObject)} directly to
  * exercise the markdown output without spinning up the LSP transport.
  */
@@ -264,7 +265,7 @@ public class CgHoverService extends HoverService {
 		return "bare";
 	}
 
-	private static String typeText(CgType type) {
+	static String typeText(CgType type) {
 		if (type == null) {
 			return "void";
 		}

@@ -34,12 +34,12 @@ public class NeosynIde implements BundleActivator {
 
 	@Override
 	public void start(BundleContext bundleContext) throws Exception {
-		NeosynIde.context = bundleContext;
+		context = bundleContext;
 	}
 
 	@Override
 	public void stop(BundleContext bundleContext) throws Exception {
-		NeosynIde.context = null;
+		context = null;
 	}
 
 }

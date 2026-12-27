@@ -19,14 +19,16 @@ import org.eclipse.emf.ecore.resource.impl.ResourceFactoryImpl;
  */
 public class IrResourceFactoryImpl extends ResourceFactoryImpl {
 	
+	/**
+	 * Creates the factory of IR resources.
+	 */
 	public IrResourceFactoryImpl() {
 		super();
 	}
 
 	@Override
 	public Resource createResource(URI uri) {
-		IrResourceImpl result = new IrResourceImpl(uri);
-		return result;
+		return new IrResourceImpl(uri);
 	}
 
 }

@@ -9,13 +9,16 @@
 
 package com.neosyn.cg.tests;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,16 +26,10 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.junit.Test;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
-import com.google.gson.JsonObject;
-
 /**
- * TRAPS T78 (S182): concurrent language-server requests corrupted each other's compile.
+ * Concurrent language-server requests corrupted each other's compile.
  *
  * <p>The instantiator is a {@code @Singleton} whose mappings every compile replaces, and the server ran its
  * custom requests on pool threads with no lock. The IDE's FSM view requests {@code neosyn/getFsm} whenever an
@@ -59,12 +56,7 @@ public class LspConcurrentCompileTests {
 		try {
 			writeFixture(projectDir);
 			lsp = new LspClient(lspJar, projectDir);
-			JsonObject init = new JsonObject();
-			init.add("processId", JsonNull.INSTANCE);
-			init.addProperty("rootUri", projectDir.toUri().toString());
-			init.add("capabilities", new JsonObject());
-			lsp.request("initialize", init, 180);
-			lsp.notify("initialized", new JsonObject());
+			lsp.initialize(projectDir);
 
 			JsonObject generateIr = new JsonObject();
 			generateIr.addProperty("projectUri", projectDir.toUri().toString());
@@ -79,46 +71,19 @@ public class LspConcurrentCompileTests {
 			JsonObject getFsm = new JsonObject();
 			getFsm.addProperty("uri", projectDir.resolve(PKG + "Gcd.cg").toUri().toString());
 
+			// Each round generates while the FSM view keeps asking, as an editor being edited does.
 			StringBuilder failures = new StringBuilder();
-			int fsmRequests = 0;
+			AtomicInteger fsmRequests = new AtomicInteger();
 			for (int round = 1; round <= ROUNDS; round++) {
-				AtomicBoolean generating = new AtomicBoolean(true);
-				AtomicInteger requests = new AtomicInteger();
-				final LspClient client = lsp;
-				Thread fsmView = new Thread(() -> {
-					while (generating.get()) {
-						try {
-							client.request("neosyn/getFsm", getFsm, 120);
-							requests.incrementAndGet();
-						} catch (Exception e) {
-							return;
-						}
-					}
-				}, "fsm-view");
-				fsmView.start();
-				Thread.sleep(50); // the first getFsm is in flight before generateIR starts
-				JsonObject result = lsp.request("neosyn/generateIR", generateIr, 300);
-				generating.set(false);
-				fsmView.join(130_000);
-				fsmRequests += requests.get();
-
-				JsonArray errs = errors(result);
-				int roundFiles = distinctFiles(result);
-				if (errs.size() != 0 || roundFiles != files) {
-					failures.append("- round ").append(round).append(": ").append(errs.size()).append(" error(s), ")
-							.append(roundFiles).append(" distinct IR file(s) (alone: ").append(files).append(')');
-					for (int i = 0; i < Math.min(3, errs.size()); i++) {
-						String e = errs.get(i).getAsString();
-						failures.append("\n    ").append(e.length() > 160 ? e.substring(0, 160) : e);
-					}
-					failures.append('\n');
-				}
+				JsonObject result = generateWhileFsmRequestsRun(lsp, generateIr, getFsm, fsmRequests);
+				failures.append(roundFailure(round, result, files));
 			}
+
 			assertTrue("no neosyn/getFsm request completed during the rounds -- the test proves nothing",
-					fsmRequests > 0);
+					fsmRequests.get() > 0);
 			if (failures.length() > 0) {
-				fail("TRAPS T78: neosyn/generateIR was corrupted by concurrent neosyn/getFsm requests (" + fsmRequests
-						+ " getFsm)\n" + failures);
+				fail("TRAPS T78: neosyn/generateIR was corrupted by concurrent neosyn/getFsm requests ("
+						+ fsmRequests.get() + " getFsm)\n" + failures);
 			}
 		} finally {
 			if (lsp != null) {
@@ -126,6 +91,49 @@ public class LspConcurrentCompileTests {
 			}
 			deleteRecursive(projectDir);
 		}
+	}
+
+	/** One round: generateIR while another thread requests the FSM view in a loop; counts those requests. */
+	private static JsonObject generateWhileFsmRequestsRun(LspClient client, JsonObject generateIr, JsonObject getFsm,
+			AtomicInteger fsmRequests) throws Exception {
+		AtomicBoolean generating = new AtomicBoolean(true);
+		AtomicInteger requests = new AtomicInteger();
+		Thread fsmView = new Thread(() -> {
+			while (generating.get()) {
+				try {
+					client.request("neosyn/getFsm", getFsm, 120);
+					requests.incrementAndGet();
+				} catch (Exception e) {
+					return;
+				}
+			}
+		}, "fsm-view");
+		fsmView.start();
+		Thread.sleep(50); // the first getFsm is in flight before generateIR starts
+		JsonObject result = client.request("neosyn/generateIR", generateIr, 300);
+		generating.set(false);
+		fsmView.join(130_000);
+		fsmRequests.addAndGet(requests.get());
+		return result;
+	}
+
+	/** The failure text of a round whose result differs from the control run, or an empty string. */
+	private static String roundFailure(int round, JsonObject result, int files) {
+		JsonArray errs = errors(result);
+		int roundFiles = distinctFiles(result);
+		if (errs.size() == 0 && roundFiles == files) {
+			return "";
+		}
+
+		StringBuilder failure = new StringBuilder();
+		failure.append("- round ").append(round).append(": ").append(errs.size()).append(" error(s), ")
+				.append(roundFiles).append(" distinct IR file(s) (alone: ").append(files).append(')');
+		for (int i = 0; i < Math.min(3, errs.size()); i++) {
+			String e = errs.get(i).getAsString();
+			failure.append("\n    ").append(e.length() > 160 ? e.substring(0, 160) : e);
+		}
+		failure.append('\n');
+		return failure.toString();
 	}
 
 	private static JsonArray errors(JsonObject result) {
@@ -171,6 +179,29 @@ public class LspConcurrentCompileTests {
 				+ "\t\tsum.write(total);\n"
 				+ "\t}\n"
 				+ "}\n");
+		writeNetworks(pkg);
+		writeUtf8(pkg.resolve("Gcd.cg"),
+				"package com.neosyn.lspconcurrent;\n"
+				+ "task Gcd {\n"
+				+ "\tin u8 a, b;\n"
+				+ "\tout u8 result;\n"
+				+ "\tvoid loop() {\n"
+				+ "\t\tu8 x = a.read();\n"
+				+ "\t\tu8 y = b.read();\n"
+				+ "\t\twhile (x != y) {\n"
+				+ "\t\t\tif (x > y) {\n"
+				+ "\t\t\t\tx = (u8)(x - y);\n"
+				+ "\t\t\t} else {\n"
+				+ "\t\t\t\ty = (u8)(y - x);\n"
+				+ "\t\t\t}\n"
+				+ "\t\t}\n"
+				+ "\t\tresult.write(x);\n"
+				+ "\t}\n"
+				+ "}\n");
+	}
+
+	/** NETWORKS copies of the golden InlineTaskNetwork, named Net01, Net02, ... */
+	private static void writeNetworks(Path pkg) throws IOException {
 		for (int i = 1; i <= NETWORKS; i++) {
 			String name = String.format("Net%02d", i);
 			writeUtf8(pkg.resolve(name + ".cg"),
@@ -190,23 +221,5 @@ public class LspConcurrentCompileTests {
 					+ "\tsink.reads(doubler.output);\n"
 					+ "}\n");
 		}
-		writeUtf8(pkg.resolve("Gcd.cg"),
-				"package com.neosyn.lspconcurrent;\n"
-				+ "task Gcd {\n"
-				+ "\tin u8 a, b;\n"
-				+ "\tout u8 result;\n"
-				+ "\tvoid loop() {\n"
-				+ "\t\tu8 x = a.read();\n"
-				+ "\t\tu8 y = b.read();\n"
-				+ "\t\twhile (x != y) {\n"
-				+ "\t\t\tif (x > y) {\n"
-				+ "\t\t\t\tx = (u8)(x - y);\n"
-				+ "\t\t\t} else {\n"
-				+ "\t\t\t\ty = (u8)(y - x);\n"
-				+ "\t\t\t}\n"
-				+ "\t\t}\n"
-				+ "\t\tresult.write(x);\n"
-				+ "\t}\n"
-				+ "}\n");
 	}
 }

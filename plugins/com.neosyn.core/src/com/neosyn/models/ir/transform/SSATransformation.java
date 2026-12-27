@@ -9,14 +9,6 @@
 
 package com.neosyn.models.ir.transform;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.neosyn.models.ir.Block;
 import com.neosyn.models.ir.BlockBasic;
 import com.neosyn.models.ir.BlockIf;
@@ -37,6 +29,12 @@ import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.util.EcoreHelper;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * This class converts the given actor to SSA form.
@@ -45,27 +43,33 @@ import com.neosyn.models.util.Void;
 public class SSATransformation extends AbstractIrVisitor {
 
 	/**
-	 * ith branch (or 0 if we are not in a branch)
+	 * Branch, join block and loop of the enclosing statement, saved while a nested statement is visited.
+	 */
+	private record Enclosing(int branch, BlockBasic join, BlockWhile loop) {
+	}
+
+	/**
+	 * Index of the branch being visited (0 outside a branch).
 	 */
 	private int branch;
 
 	/**
-	 * maps a variable name to a local variable (used when creating new definitions)
+	 * Maps a variable name to a local variable (used when creating new definitions).
 	 */
 	private Map<String, Var> definitions;
 
 	/**
-	 * join block (if any)
+	 * Join block (if any).
 	 */
 	private BlockBasic join;
 
 	/**
-	 * contains the current while block being treated (if any)
+	 * Contains the current while block being treated (if any).
 	 */
 	private BlockWhile loop;
 
 	/**
-	 * maps a variable name to a local variable (used when replacing uses)
+	 * Maps a variable name to a local variable (used when replacing uses).
 	 */
 	private Map<String, Var> uses;
 
@@ -110,44 +114,64 @@ public class SSATransformation extends AbstractIrVisitor {
 	 *            new variable
 	 */
 	private void insertPhi(Var oldVar, Var newVar) {
-		String name = oldVar.getName();
-		InstPhi phi = null;
-		for (Instruction instruction : join.getInstructions()) {
-			if (instruction.isInstPhi()) {
-				InstPhi tempPhi = (InstPhi) instruction;
-				if (tempPhi.getTarget().getVariable().getName().equals(name)) {
-					phi = tempPhi;
-					break;
-				}
-			}
-		}
-
+		// Reuse the phi that already merges this variable in the join block, else create one.
+		InstPhi phi = findPhi(oldVar.getName());
 		if (phi == null) {
-			Var target = newDefinition(oldVar);
-			List<Expression> values = new ArrayList<Expression>(2);
-			values.add(IrFactory.eINSTANCE.createExprVar(oldVar));
-			values.add(IrFactory.eINSTANCE.createExprVar(oldVar));
-
-			phi = IrFactory.eINSTANCE.createInstPhi(target, values);
-			phi.setOldVariable(oldVar);
-			join.add(phi);
-
-			if (loop != null) {
-				List<Use> uses = new ArrayList<Use>(oldVar.getUses());
-				for (Use use : uses) {
-					Block block = EcoreHelper.getContainerOfType(use, Block.class);
-
-					// only changes uses that are in the loop
-					if (block != join && EcoreUtil.isAncestor(loop, block)) {
-						use.setVariable(target);
-					}
-				}
-			}
+			phi = createPhi(oldVar);
 		}
 
-		// replace use
+		// The value coming from the current branch is the new definition.
 		IrUtil.removeUses(phi.getValues().get(branch - 1));
 		phi.getValues().set(branch - 1, IrFactory.eINSTANCE.createExprVar(newVar));
+	}
+
+	/**
+	 * Returns the phi of the join block that merges the variable of the given name, or {@code null}.
+	 */
+	private InstPhi findPhi(String name) {
+		for (Instruction instruction : join.getInstructions()) {
+			if (instruction.isInstPhi()) {
+				InstPhi candidate = (InstPhi) instruction;
+				if (candidate.getTarget().getVariable().getName().equals(name)) {
+					return candidate;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Creates the phi that merges the given variable in the join block; inside a loop the uses of the variable
+	 * in the loop now read the phi.
+	 */
+	private InstPhi createPhi(Var oldVar) {
+		Var target = newDefinition(oldVar);
+		List<Expression> values = new ArrayList<Expression>(2);
+		values.add(IrFactory.eINSTANCE.createExprVar(oldVar));
+		values.add(IrFactory.eINSTANCE.createExprVar(oldVar));
+
+		InstPhi phi = IrFactory.eINSTANCE.createInstPhi(target, values);
+		phi.setOldVariable(oldVar);
+		join.add(phi);
+
+		if (loop != null) {
+			redirectLoopUses(oldVar, target);
+		}
+		return phi;
+	}
+
+	/**
+	 * Makes the uses of the old variable inside the current loop read the loop's phi instead.
+	 */
+	private void redirectLoopUses(Var oldVar, Var target) {
+		for (Use use : new ArrayList<Use>(oldVar.getUses())) {
+			Block block = EcoreHelper.getContainerOfType(use, Block.class);
+
+			// Only the uses that are in the loop change.
+			if (block != join && EcoreUtil.isAncestor(loop, block)) {
+				use.setVariable(target);
+			}
+		}
 	}
 
 	/**
@@ -219,8 +243,8 @@ public class SSATransformation extends AbstractIrVisitor {
 	 * @param object
 	 *            an object
 	 */
-	protected void replaceUses(EObject eObject) {
-		for (Use use : EcoreHelper.getObjects(eObject, Use.class)) {
+	protected void replaceUses(EObject object) {
+		for (Use use : EcoreHelper.getObjects(object, Use.class)) {
 			Var oldVar = use.getVariable();
 			if (oldVar.isLocal()) {
 				Var newVar = uses.get(oldVar.getName());
@@ -239,9 +263,9 @@ public class SSATransformation extends AbstractIrVisitor {
 	 * @param objects
 	 *            a list of objects
 	 */
-	private void replaceUses(List<? extends EObject> eObjects) {
-		for (EObject eObject : eObjects) {
-			replaceUses(eObject);
+	private void replaceUses(List<? extends EObject> objects) {
+		for (EObject object : objects) {
+			replaceUses(object);
 		}
 	}
 
@@ -272,31 +296,42 @@ public class SSATransformation extends AbstractIrVisitor {
 
 	@Override
 	public Void caseBlockIf(BlockIf blockIf) {
-		int outerBranch = branch;
-		BlockBasic outerJoin = join;
-		BlockWhile outerLoop = loop;
+		// The enclosing statement's state comes back once this one is done.
+		Enclosing enclosing = enter();
 
 		replaceUses(blockIf.getCondition());
 
 		join = blockIf.getJoinBlock();
 		loop = null;
 
+		// The then branch starts from the values defined before the statement.
 		branch = 1;
 		visit(blockIf.getThenBlocks());
-
-		// restore variables used in phi assignments
 		restoreVariables();
 
 		branch = 2;
 		visit(blockIf.getElseBlocks());
 
-		// commit phi
-		BlockBasic innerJoin = join;
-		branch = outerBranch;
-		join = outerJoin;
-		loop = outerLoop;
-		commitPhi(innerJoin);
+		leave(enclosing);
 		return null;
+	}
+
+	/**
+	 * Saves the state of the enclosing statement before a nested one changes it.
+	 */
+	private Enclosing enter() {
+		return new Enclosing(branch, join, loop);
+	}
+
+	/**
+	 * Restores the state of the enclosing statement and commits the phi assignments of the statement just left.
+	 */
+	private void leave(Enclosing enclosing) {
+		BlockBasic innerJoin = join;
+		branch = enclosing.branch();
+		join = enclosing.join();
+		loop = enclosing.loop();
+		commitPhi(innerJoin);
 	}
 
 	@Override
@@ -332,9 +367,8 @@ public class SSATransformation extends AbstractIrVisitor {
 
 	@Override
 	public Void caseBlockWhile(BlockWhile blockWhile) {
-		int outerBranch = branch;
-		BlockBasic outerJoin = join;
-		BlockWhile outerLoop = loop;
+		// The enclosing statement's state comes back once this one is done.
+		Enclosing enclosing = enter();
 
 		replaceUses(blockWhile.getCondition());
 
@@ -344,12 +378,7 @@ public class SSATransformation extends AbstractIrVisitor {
 
 		visit(blockWhile.getBlocks());
 
-		// commit phi
-		BlockBasic innerJoin = join;
-		branch = outerBranch;
-		join = outerJoin;
-		loop = outerLoop;
-		commitPhi(innerJoin);
+		leave(enclosing);
 		return null;
 	}
 

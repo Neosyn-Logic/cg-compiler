@@ -12,19 +12,17 @@ package com.neosyn.cg.tests;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.junit.Test;
-
 import com.google.gson.JsonObject;
 import com.neosyn.core.util.SimTargetSelector;
 import com.neosyn.core.util.SimTargetSelector.Selection;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.Entity;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.Test;
 
 /**
- * Guards which entity "Simulate" runs for a source file -- TRAPS T87.
+ * Guards which entity "Simulate" runs for a source file.
  *
  * <p>The simulate handler loads EVERY entity of the project, but its auto-select
  * priority was written for one file. Simulating {@code TestFullStack.cg}, a network

@@ -9,36 +9,33 @@
 
 package com.neosyn.cg.internal.instantiation;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-
-import org.eclipse.emf.ecore.EObject;
-
 import com.google.common.base.Joiner;
 import com.google.common.collect.Lists;
+import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgExpression;
-import com.neosyn.cg.cg.Element;
 import com.neosyn.cg.cg.Inst;
 import com.neosyn.cg.cg.Null;
 import com.neosyn.cg.cg.Obj;
 import com.neosyn.cg.cg.Pair;
 import com.neosyn.cg.cg.Primitive;
+import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.node.Node;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.eclipse.emf.ecore.EObject;
 
 /**
- * This class defines an instantiation context as the path and properties obtained throughout the
- * hierarchy.
- * 
+ * An instantiation context: the path and the properties obtained throughout the hierarchy.
  */
 public class InstantiationContext extends Node {
 
 	private static boolean isReservedProperty(String key) {
-		return com.neosyn.cg.CgUtil.RESERVED_INSTANTIATION_KEYS.contains(key);
+		return CgUtil.RESERVED_INSTANTIATION_KEYS.contains(key);
 	}
 
 	private final Inst inst;
@@ -49,11 +46,15 @@ public class InstantiationContext extends Node {
 
 	/**
 	 * Creates a new instantiation context using the given parent context and the given name.
-	 * 
+	 *
+	 * @param instantiator
+	 *            evaluates the arguments of the instance
 	 * @param parent
 	 *            parent context
-	 * @param name
-	 *            name of an instance
+	 * @param inst
+	 *            the instance declaration, which gives the name and the arguments
+	 * @param instance
+	 *            the IR instance
 	 */
 	public InstantiationContext(IInstantiator instantiator, InstantiationContext parent, Inst inst,
 			Instance instance) {
@@ -61,58 +62,20 @@ public class InstantiationContext extends Node {
 		this.inst = inst;
 		this.instance = instance;
 
-		// first add properties from parent context
+		// The properties of the parent context come first.
 		properties = new LinkedHashMap<>();
 		if (parent != null) {
 			properties.putAll(parent.properties);
 		}
 
-		// L3 Generics iter #2: positional type arguments `new Foo<8, 16>()`. Zip
-		// each against the target entity's formal params (by declaration order)
-		// to recover the named property the engine consumes. Processed before the
-		// named-argument Obj below so an explicit `{K: v}` wins on any overlap.
-		List<CgExpression> typeArgs = inst.getTypeArgs();
-		if (!typeArgs.isEmpty() && inst.getEntity() != null) {
-			List<com.neosyn.cg.cg.Variable> formals = inst.getEntity().getParams();
-			int n = Math.min(typeArgs.size(), formals.size());
-			for (int i = 0; i < n; i++) {
-				String key = formals.get(i).getName();
-				if (key == null || isReservedProperty(key)) {
-					continue;
-				}
-				Object val = instantiator.evaluate(instance.getDPN(), typeArgs.get(i));
-				properties.put(key, Evaluator.getCxExpression(val));
-			}
-		}
-
-		// then add inst's properties (may override parent's)
-		Obj obj = inst.getArguments();
-		if (obj != null) {
-			for (Pair pair : obj.getMembers()) {
-				String key = pair.getKey();
-				if (isReservedProperty(key)) {
-					continue;
-				}
-				Element element = pair.getValue();
-
-				// only support primitive values for now
-				if (element instanceof Primitive) {
-					Primitive primitive = (Primitive) element;
-					EObject value = primitive.getValue();
-					if (value instanceof CgExpression) {
-						Object val = instantiator.evaluate(instance.getDPN(), value);
-						properties.put(key, Evaluator.getCxExpression(val));
-					} else if (value instanceof Null) {
-						properties.put(key, null);
-					}
-				}
-			}
-		}
+		// Positional type arguments are processed before the named ones, so an explicit `{K: v}` wins on overlap.
+		addTypeArguments(instantiator, inst, instance);
+		addNamedArguments(instantiator, inst, instance);
 	}
 
 	/**
 	 * Creates a new instantiation context using the given root name.
-	 * 
+	 *
 	 * @param name
 	 *            name of the entity at the root of the hierarchy
 	 */
@@ -123,17 +86,67 @@ public class InstantiationContext extends Node {
 		instance = null;
 	}
 
+	/**
+	 * Adds the positional type arguments `new Foo<8, 16>()`, zipped against the formal parameters of the target
+	 * entity (by declaration order) to recover the named property the engine consumes.
+	 */
+	private void addTypeArguments(IInstantiator instantiator, Inst inst, Instance instance) {
+		List<CgExpression> typeArgs = inst.getTypeArgs();
+		if (typeArgs.isEmpty() || inst.getEntity() == null) {
+			return;
+		}
+
+		List<Variable> formals = inst.getEntity().getParams();
+		int n = Math.min(typeArgs.size(), formals.size());
+		for (int i = 0; i < n; i++) {
+			String key = formals.get(i).getName();
+			if (key == null || isReservedProperty(key)) {
+				continue;
+			}
+			Object val = instantiator.evaluate(instance.getDPN(), typeArgs.get(i));
+			properties.put(key, Evaluator.getCxExpression(val));
+		}
+	}
+
+	/** Adds the instance's own properties, which may override the parent's. */
+	private void addNamedArguments(IInstantiator instantiator, Inst inst, Instance instance) {
+		Obj obj = inst.getArguments();
+		if (obj == null) {
+			return;
+		}
+
+		for (Pair pair : obj.getMembers()) {
+			String key = pair.getKey();
+			if (isReservedProperty(key)) {
+				continue;
+			}
+
+			// Only primitive values are supported for now.
+			if (pair.getValue() instanceof Primitive primitive) {
+				EObject value = primitive.getValue();
+				if (value instanceof CgExpression) {
+					Object val = instantiator.evaluate(instance.getDPN(), value);
+					properties.put(key, Evaluator.getCxExpression(val));
+				} else if (value instanceof Null) {
+					properties.put(key, null);
+				}
+			}
+		}
+	}
+
+	/** Returns the instance declaration of this context, or null for the root. */
 	public Inst getInst() {
 		return inst;
 	}
 
+	/** Returns the IR instance of this context, or null for the root. */
 	public Instance getInstance() {
 		return instance;
 	}
 
 	/**
 	 * Returns the full name as an underscore-separated list of names.
-	 * 
+	 *
 	 * @return a string
 	 */
 	public String getName() {
@@ -149,7 +162,7 @@ public class InstantiationContext extends Node {
 
 	/**
 	 * Returns an unmodifiable map of the properties of this instantiation context.
-	 * 
+	 *
 	 * @return a map
 	 */
 	public Map<String, CgExpression> getProperties() {

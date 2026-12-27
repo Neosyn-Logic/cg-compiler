@@ -14,9 +14,6 @@ import static com.neosyn.cg.internal.AstUtil.expr;
 import static com.neosyn.cg.internal.AstUtil.gotoState;
 import static com.neosyn.cg.internal.AstUtil.not;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.neosyn.cg.cg.Block;
 import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.CgExpression;
@@ -32,13 +29,14 @@ import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.State;
 import com.neosyn.models.dpn.Transition;
 import com.neosyn.models.node.Node;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * An opt-in FSM scheduler: {@code IrPassChain} selects it only for a task whose properties say
- * {@code scheduler: "experimental"}, and no design does (checked 2026-11-01 over the studio, the
+ * {@code scheduler: "experimental"}, and no design does (checked over the studio, the
  * cores and the examples) -- every task is scheduled by {@link CycleScheduler} + {@code IfScheduler}.
- * This comment called it "the scheduler actually used in production" until REFACTOR 3.3. It
- * extends {@link CycleScheduler} and refines how a
+ * It extends {@link CycleScheduler} and refines how a
  * multi-cycle {@code if} is lowered ({@link #translateMultiCycleIf}): each branch forks a
  * sub-schedule and, via a {@link CycleListener}, injects the {@code goto}s that re-join the
  * branches once the fork's transitions are known.
@@ -72,24 +70,27 @@ public class ExperimentalScheduler extends CycleScheduler {
 
 	}
 
+	/**
+	 * Creates the scheduler for {@code actor}.
+	 */
 	public ExperimentalScheduler(IInstantiator instantiator, Actor actor) {
 		super(instantiator, actor);
 	}
 
 	private void addGoto(Transition transition, State target, CgExpression condition) {
-		StatementIf _if = getIfWithGotos(transition.getBody());
-		if (_if == null) {
-			_if = CgFactory.eINSTANCE.createStatementIf();
-			transition.getBody().add(_if);
+		StatementIf ifStmt = getIfWithGotos(transition.getBody());
+		if (ifStmt == null) {
+			ifStmt = CgFactory.eINSTANCE.createStatementIf();
+			transition.getBody().add(ifStmt);
 		}
 
 		Block block = CgFactory.eINSTANCE.createBlock();
 		block.getStmts().add(gotoState(target));
 
-		Branch _branch = CgFactory.eINSTANCE.createBranch();
-		_branch.setCondition(AstUtil.copy(condition));
-		_branch.setBody(block);
-		_if.getBranches().add(_branch);
+		Branch newBranch = CgFactory.eINSTANCE.createBranch();
+		newBranch.setCondition(AstUtil.copy(condition));
+		newBranch.setBody(block);
+		ifStmt.getBranches().add(newBranch);
 	}
 
 	/**

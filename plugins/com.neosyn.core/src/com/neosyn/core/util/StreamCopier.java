@@ -9,11 +9,10 @@
 
 package com.neosyn.core.util;
 
+import com.neosyn.core.NeosynCore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-
-import com.neosyn.core.NeosynCore;
 
 /**
  * This class defines a thread that copies an input stream to an output stream. This is intended to
@@ -26,6 +25,12 @@ public class StreamCopier extends Thread {
 
 	private OutputStream target;
 
+	/**
+	 * Creates a copier from one stream to another.
+	 *
+	 * @param source the stream to read
+	 * @param target the stream to write
+	 */
 	public StreamCopier(InputStream source, OutputStream target) {
 		this.source = source;
 		this.target = target;

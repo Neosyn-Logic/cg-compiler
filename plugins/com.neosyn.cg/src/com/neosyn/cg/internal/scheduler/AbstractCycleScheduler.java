@@ -16,14 +16,6 @@ import static com.neosyn.cg.internal.AstUtil.not;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 import static com.neosyn.models.util.SwitchUtil.visit;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
-import java.util.List;
-
-import org.eclipse.emf.common.util.EList;
-import org.eclipse.emf.ecore.EObject;
-
 import com.google.common.base.Joiner;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgExpression;
@@ -53,6 +45,12 @@ import com.neosyn.models.dpn.Transition;
 import com.neosyn.models.graph.Edge;
 import com.neosyn.models.util.SwitchUtil;
 import com.neosyn.models.util.Void;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This class defines a cycle scheduler.
@@ -63,8 +61,8 @@ public abstract class AbstractCycleScheduler extends VoidCxSwitch {
 	private Deque<String> callChain = new ArrayDeque<>();
 
 	/**
-	 * The transitions that entered a loop header when it was created, in visiting order (TRAPS
-	 * T77). Only {@link CycleScheduler} uses them, after the whole FSM is built.
+	 * The transitions that entered a loop header when it was created, in visiting order.
+	 * Only {@link CycleScheduler} uses them, after the whole FSM is built.
 	 */
 	protected final List<Transition> loopEntries = new ArrayList<>();
 
@@ -73,8 +71,8 @@ public abstract class AbstractCycleScheduler extends VoidCxSwitch {
 	/**
 	 * Creates a new cycle scheduler that will schedule cycles in the given actor.
 	 * 
-	 * @param mapper
-	 *            mapper
+	 * @param instantiator
+	 *            evaluates the constants of the task
 	 * @param actor
 	 *            an actor
 	 */
@@ -85,11 +83,11 @@ public abstract class AbstractCycleScheduler extends VoidCxSwitch {
 	/**
 	 * Associates the given object to the current transition(s).
 	 * 
-	 * @param eObject
+	 * @param object
 	 *            a statement or an expression
 	 * @return DONE
 	 */
-	protected Void associate(EObject eObject) {
+	protected Void associate(EObject object) {
 		for (Transition transition : schedule.getTransitions()) {
 			// A transition whose target is already set has been routed by a
 			// break/continue (it jumps to the loop exit/header). Statements that
@@ -100,7 +98,7 @@ public abstract class AbstractCycleScheduler extends VoidCxSwitch {
 			if (transition.getTarget() != null) {
 				continue;
 			}
-			transition.getBody().add(eObject);
+			transition.getBody().add(object);
 		}
 		return DONE;
 	}
@@ -222,7 +220,7 @@ public abstract class AbstractCycleScheduler extends VoidCxSwitch {
 		// save 'fork' state
 		State fork = transition.getSource();
 
-		// TRAPS T77: remember how this loop is entered, so CycleScheduler can fold an init-only
+		// Remember how this loop is entered, so CycleScheduler can fold an init-only
 		// entry cycle onto the edges that reach it (see CycleScheduler.foldLoopEntries)
 		for (Edge edge : fork.getIncoming()) {
 			loopEntries.add((Transition) edge);
@@ -333,11 +331,6 @@ public abstract class AbstractCycleScheduler extends VoidCxSwitch {
 		return loopControlPresent(loop, false, true);
 	}
 
-	/** True if the loop body contains a `break` or `continue` binding to it. */
-	private static boolean loopBodyHasLoopControl(StatementLoop loop) {
-		return loopControlPresent(loop, true, true);
-	}
-
 	/**
 	 * True if any branch of the given `if` carries a `break`/`continue` that binds
 	 * to the enclosing loop (does not descend into nested loops). Used by the
@@ -350,7 +343,7 @@ public abstract class AbstractCycleScheduler extends VoidCxSwitch {
 	}
 
 	private static boolean loopControlPresent(EObject scope, boolean wantBreak, boolean wantContinue) {
-		for (org.eclipse.emf.ecore.EObject child : scope.eContents()) {
+		for (EObject child : scope.eContents()) {
 			if (child instanceof StatementLoop) {
 				continue; // nested loop owns its own break/continue
 			}

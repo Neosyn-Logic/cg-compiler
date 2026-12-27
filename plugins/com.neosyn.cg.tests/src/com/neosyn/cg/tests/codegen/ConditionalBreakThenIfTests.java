@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,12 +26,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T136: an `if` AFTER an `if` in which only some branches break the cycle
+ * An `if` AFTER an `if` in which only some branches break the cycle
  * ({@code if (cnt == 4) { idle(3); }} or {@code { fence; }}) vanished from the design, with
  * everything after it and the post-break path's way back to the loop start: the scheduler's
  * single-cycle `if` cleared the open paths it was given. Both back ends delivered 0 for every
@@ -51,7 +50,7 @@ public class ConditionalBreakThenIfTests {
 	}
 
 	/**
-	 * TRAPS T137: a reader that pauses inside `if (a.available() && frames < 3) { ... if (last) {
+	 * A reader that pauses inside `if (a.available() && frames < 3) { ... if (last) {
 	 * frames++; } if (n == 8) { idle(4); } }`. The read's guard tested `frames < 3` AFTER the body
 	 * had counted the frame, so the read completing the third frame was refused while the
 	 * not-available action saw the old value: no action could fire and both back ends hung.
@@ -62,7 +61,7 @@ public class ConditionalBreakThenIfTests {
 	}
 
 	/**
-	 * TRAPS T203: `if (flag) { run++; } else { if (flag) { v.write(run); } run = 100; flag = true; }`
+	 * `if (flag) { run++; } else { if (flag) { v.write(run); } run = 100; flag = true; }`
 	 * then `if (x == 5) { v.write(run); flag = false; }`. The second `if` is multi-cycle, so the
 	 * statements before it (the whole outer if/else) went into its scheduler, and the IfDeveloper
 	 * appended the developed outer `if` after them: its condition read `flag` after the else had

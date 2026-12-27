@@ -9,23 +9,24 @@
 
 package com.neosyn.core.layout;
 
+import com.neosyn.core.NeosynCore;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 
-import com.neosyn.core.NeosynCore;
-
 /**
- * 
- * This class defines a source folder in the project tree.
- * 
+ * A source folder in the project tree.
  */
 public class SourceFolder extends AbstractTreeElement {
 
+	/**
+	 * Creates the tree element of a source folder.
+	 *
+	 * @param resource the folder
+	 */
 	public SourceFolder(IResource resource) {
 		super(resource);
 	}

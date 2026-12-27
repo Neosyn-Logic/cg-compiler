@@ -9,24 +9,22 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Test;
 
 /**
- * TRAPS T130: validating a network with a STRUCT port threw NoClassDefFoundError inside the
+ * Validating a network with a STRUCT port threw NoClassDefFoundError inside the
  * validator. A struct port flattens to one IR port per field, so the Typer found no single port
  * for {@code req.write(z)} and called its Eclipse-workspace marker API, absent from the
  * standalone jar. The user saw only "warning: Error executing EValidator" -- and every check
@@ -65,22 +63,6 @@ public class StructPortValidationTests {
 		} finally {
 			deleteRecursive(projectDir);
 		}
-	}
-
-	private static int lastExit;
-
-	private static String run(List<String> command, Path cwd) throws IOException, InterruptedException {
-		ProcessBuilder pb = new ProcessBuilder(command);
-		pb.environment().put("NEOSYN_CG_DEV", "1");
-		pb.directory(cwd.toFile());
-		pb.redirectErrorStream(true);
-		Process p = pb.start();
-		if (!p.waitFor(120, TimeUnit.SECONDS)) {
-			p.destroyForcibly();
-			fail("timed out: " + command);
-		}
-		lastExit = p.exitValue();
-		return new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 	}
 
 	// --- helpers ---

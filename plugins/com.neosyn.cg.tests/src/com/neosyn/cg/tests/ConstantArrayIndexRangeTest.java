@@ -13,9 +13,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -25,14 +29,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T238: a compile-time constant array index past the end ({@code arr[4]} on {@code u8 arr[4]})
+ * A compile-time constant array index past the end ({@code arr[4]} on {@code u8 arr[4]})
  * read arr[0] on every back end with no message. It is now a blocking error at the index; a run-time
  * index (a {@code for} index) is not checked.
  */
@@ -70,8 +68,8 @@ public class ConstantArrayIndexRangeTest {
 	public void readPastTheEnd_isAnError() throws Exception {
 		List<String> d = t238("  void loop() { u8 v = arr[4]; y.write((u8) (v + x.read())); }");
 		assertEquals(d.toString(), 1, d.size());
-		assertTrue(d.get(0), d.get(0).startsWith("ERROR: Index 4 is outside the array"));
-		assertTrue(d.get(0), d.get(0).contains("indexes are 0 to 3"));
+		assertTrue(d.get(0), d.get(0).startsWith("ERROR: index 4 is out of range for 'arr' (4 entries, 0..3)"));
+		assertTrue(d.get(0), d.get(0).contains("index it the way the generator wrote it"));
 	}
 
 	@Test
@@ -88,12 +86,45 @@ public class ConstantArrayIndexRangeTest {
 	public void secondDimension_isChecked() throws Exception {
 		List<String> d = t238("  void loop() { m[1][3] = x.read(); y.write(m[1][2]); }");
 		assertEquals(d.toString(), 1, d.size());
-		assertTrue(d.get(0), d.get(0).contains("indexes are 0 to 2"));
+		assertTrue(d.get(0), d.get(0).contains("(3 entries, 0..2)"));
 	}
 
 	@Test
 	public void lastIndex_loopIndex_andBitSelect_areFine() throws Exception {
 		assertEquals(List.of(), t238("  void loop() { u8 s = arr[3]; for (u8 i = 0; i < 4; i++) { s += arr[i]; }"
 				+ " y.write((u8) (s + (arr[3][7] ? 1 : 0) + x.read())); }"));
+	}
+
+	// A for loop with constant bounds is a range, not a single value.
+	@Test
+	public void loopPastTheEnd_isAnErrorWithTheRange() throws Exception {
+		List<String> d = t238("  void loop() { u8 s = 0; for (u8 i = 0; i < 8; i++) { s += arr[i]; } y.write(s); }");
+		assertEquals(d.toString(), 1, d.size());
+		assertEquals("ERROR: index 0..7 is out of range for 'arr' (4 entries, 0..3); a vector array has one entry per"
+				+ " value written by its generator, so index it the way the generator wrote it", d.get(0));
+	}
+
+	@Test
+	public void loopWithOffset_isChecked() throws Exception {
+		assertEquals(1, t238("  void loop() { u8 s = 0; for (u8 i = 0; i < 4; i++) { s += arr[i + 1]; } y.write(s); "
+				+ "}").size());
+		assertEquals(1, t238("  void loop() { u8 s = 0; for (u8 i = 0; i <= 4; i++) { s += arr[i]; } y.write(s); "
+				+ "}").size());
+	}
+
+	@Test
+	public void loopInsideTheArray_orWithRuntimeBound_isFine() throws Exception {
+		assertEquals(List.of(), t238("  void loop() { u8 s = 0; for (u8 i = 0; i < 4; i++) { s += arr[i]; }"
+				+ " for (u8 j = 1; j <= 3; j++) { s += arr[j]; } for (u8 k = 0; k < x.read(); k++) { s += arr[k]; }"
+				+ " for (u8 m2 = 0; m2 < 4; m2++) { s += arr[m2 - 1 + 1]; } y.write(s); }"));
+	}
+
+	/** SHA256_step1.cg: `if (t < 63) { hw = g + W[t + 1]; }` in a 0..63 loop never reads W[64]. */
+	@Test
+	public void guardedOrJumpingLoop_isNotClaimed() throws Exception {
+		assertEquals(List.of(), t238("  void loop() { u8 s = 0; for (u8 i = 0; i < 4; i++) { if (i < 3) { s += arr[i "
+				+ "+ 1]; } }"
+				+ " for (u8 j = 0; j < 4; j++) { s += (j < 3) ? arr[j + 1] : 0; }"
+				+ " for (u8 k = 0; k < 4; k++) { if (k == 3) { continue; } s += arr[k + 1]; } y.write(s); }"));
 	}
 }

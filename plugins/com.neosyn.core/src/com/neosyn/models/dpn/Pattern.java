@@ -27,6 +27,11 @@ public interface Pattern extends EObject {
 	 */
 	void add(Pattern pattern);
 
+	/**
+	 * Adds a port to this pattern.
+	 *
+	 * @param port the port to add
+	 */
 	void add(Port port);
 
 	/**

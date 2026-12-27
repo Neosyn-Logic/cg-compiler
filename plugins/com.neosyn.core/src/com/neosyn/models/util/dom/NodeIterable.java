@@ -9,12 +9,10 @@
 
 package com.neosyn.models.util.dom;
 
+import com.google.common.collect.UnmodifiableIterator;
 import java.util.Iterator;
-
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
-import com.google.common.collect.UnmodifiableIterator;
 
 /**
  * This class defines an iterable over DOM Nodes.
@@ -24,26 +22,31 @@ public class NodeIterable implements Iterable<Node> {
 
 	private class NodeIterator extends UnmodifiableIterator<Node> {
 
-		private int i;
+		private int index;
 
 		public NodeIterator() {
-			i = 0;
+			index = 0;
 		}
 
 		@Override
 		public boolean hasNext() {
-			return i < nodes.getLength();
+			return index < nodes.getLength();
 		}
 
 		@Override
 		public Node next() {
-			return nodes.item(i++);
+			return nodes.item(index++);
 		}
 
 	}
 
 	private NodeList nodes;
 
+	/**
+	 * Creates an iterable over a DOM node list.
+	 *
+	 * @param nodes the node list
+	 */
 	public NodeIterable(NodeList nodes) {
 		this.nodes = nodes;
 	}

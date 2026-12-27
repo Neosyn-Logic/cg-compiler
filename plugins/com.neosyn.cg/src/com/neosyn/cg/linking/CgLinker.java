@@ -9,6 +9,12 @@
 
 package com.neosyn.cg.linking;
 
+import com.neosyn.cg.cg.Branch;
+import com.neosyn.cg.cg.CgExpression;
+import com.neosyn.cg.cg.CgFactory;
+import com.neosyn.cg.cg.ExpressionBinary;
+import com.neosyn.cg.cg.ExpressionVariable;
+import com.neosyn.cg.cg.StatementIf;
 import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
@@ -16,16 +22,9 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.xtext.diagnostics.IDiagnosticConsumer;
 import org.eclipse.xtext.linking.lazy.LazyLinker;
 
-import com.neosyn.cg.cg.Branch;
-import com.neosyn.cg.cg.CgExpression;
-import com.neosyn.cg.cg.CgFactory;
-import com.neosyn.cg.cg.ExpressionBinary;
-import com.neosyn.cg.cg.ExpressionVariable;
-import com.neosyn.cg.cg.StatementIf;
-
 /**
  * This class extends the lazy linker to clear the property variables in ExpressionVariable, and to
- * lower a `switch` (Redesign #4): each case's condition, `selector == label || ...`, is built after
+ * lower a `switch`: each case's condition, `selector == label || ...`, is built after
  * linking from copies of the selector and the labels, and dropped before the next linking.
  *
  * <p>After linking, because a copy keeps the cross-reference PROXIES of what it copies, and a proxy
@@ -44,14 +43,14 @@ public class CgLinker extends LazyLinker {
 		Resource resource = model.eResource();
 		TreeIterator<EObject> it = EcoreUtil.getAllContents(resource, false);
 		while (it.hasNext()) {
-			EObject eObject = it.next();
-			if (eObject instanceof ExpressionVariable) {
-				ExpressionVariable expr = (ExpressionVariable) eObject;
+			EObject object = it.next();
+			if (object instanceof ExpressionVariable) {
+				ExpressionVariable expr = (ExpressionVariable) object;
 				if (expr.getProperty() != null) {
 					expr.setProperty(null);
 				}
-			} else if (eObject instanceof StatementIf && ((StatementIf) eObject).getSelector() != null) {
-				for (Branch branch : ((StatementIf) eObject).getBranches()) {
+			} else if (object instanceof StatementIf && ((StatementIf) object).getSelector() != null) {
+				for (Branch branch : ((StatementIf) object).getBranches()) {
 					branch.setCondition(null); // rebuilt in afterModelLinked
 				}
 			}
@@ -63,9 +62,9 @@ public class CgLinker extends LazyLinker {
 		super.afterModelLinked(model, diagnosticsConsumer);
 		TreeIterator<EObject> it = EcoreUtil.getAllContents(model.eResource(), false);
 		while (it.hasNext()) {
-			EObject eObject = it.next();
-			if (eObject instanceof StatementIf && ((StatementIf) eObject).getSelector() != null) {
-				lowerSwitch((StatementIf) eObject);
+			EObject object = it.next();
+			if (object instanceof StatementIf && ((StatementIf) object).getSelector() != null) {
+				lowerSwitch((StatementIf) object);
 			}
 		}
 	}

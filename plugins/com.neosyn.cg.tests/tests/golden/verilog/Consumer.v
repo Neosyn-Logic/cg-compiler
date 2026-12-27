@@ -1,6 +1,7 @@
 /**
  * Title      : Generated from com.neosyn.test.golden.Consumer by Neosyn IDE
  * File       : com.neosyn.test.golden.Consumer.v
+ * Source     : GoldenNetworks.cg
  * Standard   : Verilog-2001
  */
 
@@ -21,28 +22,19 @@ module Consumer(
   output reg [15 : 0] sum
 );
 
-
-  /**
-   * State variables
-   */
+  // State variables
   reg [15 : 0] total;
-  
-  
-  
-  
-  
-  /**
-   * Synchronous process
-   */
+
+  // Synchronous process
   always @(negedge reset_n or posedge clock) begin // body of Consumer
     if (~reset_n) begin
       total <= 16'h0;
       sum <= 16'b0;
     end else begin
-      
+
       // line 33
-      sum <= (total + data);
-      total <= (total + data);
+      sum <= total + data;
+      total <= total + data;
     end
   end
 

@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,13 +28,12 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T223 (and the VHDL half of T9): `while (i < N) { k = arr[i]; if (k == ...) ... }`. The
- * scheduler evaluates the array read before the `i < N` around it; the VHDL function then read
+ * In `while (i < N) { k = arr[i]; if (k == ...) ... }` the
+ * scheduler evaluated the array read before the `i < N` around it; the VHDL function then read
  * past the end (GHDL: "index (6) out of bounds (0 to 5)") and the simulator died on a 2-D array's
  * outer index. Fixture tools/qa/repro/T223 is a test NETWORK (`terminate: "t.finished"`): its
  * testbench declares the network's own name, so the HDL legs leave the generated network module
@@ -90,7 +89,8 @@ public class IndexPastEndTests {
 			find(out, "IndexPastEnd.tb.vhd", log);
 			List<String> files;
 			try (Stream<Path> walk = Files.walk(out)) {
-				files = walk.map(Path::toString).filter(p -> p.endsWith(".vhd") && !(p.contains("/vhdl-gen/") && p.endsWith("/IndexPastEnd.vhd"))).sorted().collect(Collectors.toList());
+				files = walk.map(Path::toString).filter(p -> p.endsWith(".vhd") && !(p.contains("/vhdl-gen/")
+						&& p.endsWith("/IndexPastEnd.vhd"))).sorted().collect(Collectors.toList());
 			}
 			Files.createDirectories(out.resolve("w"));
 			List<String> imp = new ArrayList<>(List.of("ghdl", "-i", "--std=08", "--workdir=w"));
@@ -98,7 +98,8 @@ public class IndexPastEndTests {
 			String i = run(imp, out);
 			String m = run(List.of("ghdl", "-m", "--std=08", "--workdir=w", "IndexPastEnd_tb"), out);
 			assertTrue("ghdl build failed\n" + i + m, lastExit == 0);
-			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "IndexPastEnd_tb", "--stop-time=10us"), out));
+			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "IndexPastEnd_tb", "--stop-time=10us"),
+					out));
 		} finally {
 			deleteRecursive(project);
 		}
@@ -119,7 +120,8 @@ public class IndexPastEndTests {
 		Path project = Files.createTempDirectory("t223-");
 		Files.createDirectories(project.resolve("src/t223"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t223</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t223</name></projectDescription>\n");
 		Files.copy(fixture, project.resolve("src/t223/IndexPastEnd.cg"));
 		return project;
 	}

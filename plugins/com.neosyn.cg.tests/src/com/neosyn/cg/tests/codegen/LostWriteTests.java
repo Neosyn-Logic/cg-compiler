@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,12 +28,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T221: several conditional writes of one output in loop(), in an `if` block and then in a
+ * Several conditional writes of one output in loop(), in an `if` block and then in a
  * second, independent `if` after it. The cycle detector checked the tail against the first state's
  * output pattern only, missed that the output had already been written on some paths, and kept the
  * tail in the same cycle: one write was lost in the simulator and the Verilog, or the compiler threw
@@ -91,7 +90,8 @@ public class LostWriteTests {
 			find(out, "LostWrite.tb.vhd", log);
 			List<String> files;
 			try (Stream<Path> walk = Files.walk(out)) {
-				files = walk.map(Path::toString).filter(p -> p.endsWith(".vhd") && !(p.contains("/vhdl-gen/") && p.endsWith("/LostWrite.vhd"))).sorted().collect(Collectors.toList());
+				files = walk.map(Path::toString).filter(p -> p.endsWith(".vhd") && !(p.contains("/vhdl-gen/")
+						&& p.endsWith("/LostWrite.vhd"))).sorted().collect(Collectors.toList());
 			}
 			Files.createDirectories(out.resolve("w"));
 			List<String> imp = new ArrayList<>(List.of("ghdl", "-i", "--std=08", "--workdir=w"));
@@ -99,7 +99,8 @@ public class LostWriteTests {
 			String i = run(imp, out);
 			String m = run(List.of("ghdl", "-m", "--std=08", "--workdir=w", "LostWrite_tb"), out);
 			assertTrue("ghdl build failed\n" + i + m, lastExit == 0);
-			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "LostWrite_tb", "--stop-time=10us"), out));
+			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "LostWrite_tb", "--stop-time=10us"),
+					out));
 		} finally {
 			deleteRecursive(project);
 		}
@@ -120,7 +121,8 @@ public class LostWriteTests {
 		Path project = Files.createTempDirectory("t221-");
 		Files.createDirectories(project.resolve("src/t221"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t221</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t221</name></projectDescription>\n");
 		Files.copy(fixture, project.resolve("src/t221/LostWrite.cg"));
 		return project;
 	}

@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -27,12 +27,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T224: a request/answer pair between two tasks over `stream` ports in both directions.
+ * A request/answer pair between two tasks over `stream` ports in both directions.
  * Each task's input ready follows its own output's ready, so the two ready signals form a
  * combinational loop: the simulator passed, the generated Verilog never advanced time in iverilog,
  * and synthesis would reject it. `generate` now refuses the ring and names the fix; the same pair
@@ -91,6 +90,56 @@ public class StreamReadyLoopTests {
 		}
 	}
 
+	/**
+	 * Two rings through ONE driver task (driver -> tile A -> driver and driver -> tile B -> driver):
+	 * the driver's ready logic is one combinational block, so the two rings close a loop together.
+	 * iverilog never advances time on it; generate must refuse it and name the links.
+	 */
+	@Test
+	public void twoRingsThroughOneTaskAreRefused() throws Exception {
+		Path project = setUpTiles("TileChain_rings");
+		try {
+			Path out = project.resolve("out");
+			String log = run(List.of("java", "-jar", requireLspJar().toString(), "generate", project.toString(),
+					"--target", "verilog", "--output", out.toString()), project);
+			assertTrue("generate must fail on the two rings\n" + log, lastExit != 0);
+			assertTrue("the message must name the links of the rings\n" + log,
+					log.contains("Combinational loop between stream links") && log.contains("driver.toB -> tileB.h")
+							&& log.contains("tileB.y -> driver.fromB"));
+			assertTrue("the message must give the fix\n" + log, log.contains("std.fifo.SynchronousFIFO"));
+		} finally {
+			deleteRecursive(project);
+		}
+	}
+
+	@Test
+	public void twoRingsWithOneFifoOnEachWayBackGenerate() throws Exception {
+		Path project = setUpTiles("TileChain_fifo");
+		try {
+			Path out = project.resolve("out");
+			String log = run(List.of("java", "-jar", requireLspJar().toString(), "generate", project.toString(),
+					"--target", "verilog", "--output", out.toString()), project);
+			assertTrue("the FIFO version must generate\n" + log, lastExit == 0);
+			assertFalse("no loop is reported once a FIFO breaks each ring\n" + log,
+					log.contains("Combinational loop"));
+		} finally {
+			deleteRecursive(project);
+		}
+	}
+
+	private static Path setUpTiles(String file) throws IOException {
+		requireLspJar();
+		Path fixtures = findWorkspaceRoot().resolve("tools/qa/repro/T385");
+		Assume.assumeTrue("fixture missing: " + fixtures, Files.isRegularFile(fixtures.resolve(file + ".cg")));
+		Path project = Files.createTempDirectory("t385-");
+		Files.createDirectories(project.resolve("src/com/example"));
+		writeUtf8(project.resolve(".project"),
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t385</name></projectDescription>\n");
+		Files.copy(fixtures.resolve(file + ".cg"), project.resolve("src/com/example/" + file + ".cg"));
+		return project;
+	}
+
 	private static void refused(String target) throws Exception {
 		Path project = setUp("Ring_test");
 		try {
@@ -98,8 +147,9 @@ public class StreamReadyLoopTests {
 			String log = run(List.of("java", "-jar", requireLspJar().toString(), "generate", project.toString(),
 					"--target", target, "--output", out.toString()), project);
 			assertTrue("TRAPS T224: generate must fail on the ring (" + target + ")\n" + log, lastExit != 0);
-			assertTrue("the message must name both links\n" + log, log.contains("Combinational loop between stream links")
-					&& log.contains("core.addr -> rom.addr") && log.contains("rom.data -> core.data"));
+			boolean namesBothLinks = log.contains("Combinational loop between stream links")
+					&& log.contains("core.addr -> rom.addr") && log.contains("rom.data -> core.data");
+			assertTrue("the message must name both links\n" + log, namesBothLinks);
 			assertTrue("the message must give the fix\n" + log, log.contains("std.fifo.SynchronousFIFO"));
 			try (Stream<Path> walk = Files.exists(out) ? Files.walk(out) : Stream.empty()) {
 				assertFalse("nothing may be written for a refused design",
@@ -117,7 +167,8 @@ public class StreamReadyLoopTests {
 		Path project = Files.createTempDirectory("t224-");
 		Files.createDirectories(project.resolve("src/t224"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t224</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t224</name></projectDescription>\n");
 		for (String name : List.of("Core", "Rom", network)) {
 			Files.copy(fixtures.resolve(name + ".cg"), project.resolve("src/t224/" + name + ".cg"));
 		}

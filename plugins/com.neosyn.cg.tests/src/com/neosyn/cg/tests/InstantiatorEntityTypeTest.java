@@ -10,13 +10,7 @@
 package com.neosyn.cg.tests;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
-import org.eclipse.xtext.testing.InjectWith;
-import org.eclipse.xtext.testing.XtextRunner;
-import org.junit.Test;
-import org.junit.runner.RunWith;
 
 import com.google.gson.JsonObject;
 import com.google.inject.Inject;
@@ -24,205 +18,154 @@ import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.models.dpn.DPN;
 import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.dpn.Instance;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.xtext.testing.InjectWith;
+import org.eclipse.xtext.testing.XtextRunner;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
- * Tests for entityType property storage in InstantiatorImpl.
- *
- * These tests verify that:
- * 1. Networks with std.mem.SinglePortRAM store entityType correctly
- * 2. Networks with std.fifo.SynchronousFIFO store entityType correctly
- * 3. Networks with external task references store entityType correctly
- * 4. Nested networks properly propagate entityType
+ * Pins that the instantiator stores the {@code entityType} property of the instances the bytecode simulation
+ * needs to find again: built-in RAM and FIFO instances, external task references, and nested networks.
  */
 @InjectWith(CgInjectorProvider.class)
 @RunWith(XtextRunner.class)
 public class InstantiatorEntityTypeTest extends AbstractCxTest {
 
-    @Inject
-    private IInstantiator instantiator;
+	@Inject
+	private IInstantiator instantiator;
 
-    /**
-     * Test that SinglePortRAM instances have entityType property set.
-     */
-    @Test
-    public void testSinglePortRAMEntityType() throws Exception {
-        String fileName = "com/neosyn/test/app/RAMs.cg";
-        System.out.println("Testing entityType for SinglePortRAM in " + fileName);
+	/** SinglePortRAM instances have the entityType property set. */
+	@Test
+	public void testSinglePortRAMEntityType() throws Exception {
+		List<String> entityTypes = entityTypesOf("com/neosyn/test/app/RAMs.cg", dpn -> true);
 
-        Iterable<Entity> entities = compileFile(fileName);
+		assertTrue("Expected to find at least one SinglePortRAM instance with entityType property",
+				entityTypes.contains("std.mem.SinglePortRAM"));
+	}
 
-        boolean foundSinglePortRAM = false;
-        for (Entity entity : entities) {
-            if (entity instanceof DPN) {
-                DPN dpn = (DPN) entity;
-                for (Instance instance : dpn.getInstances()) {
-                    JsonObject props = instance.getProperties();
-                    if (props != null && props.has("entityType")) {
-                        String entityType = props.get("entityType").getAsString();
-                        if (entityType.equals("std.mem.SinglePortRAM")) {
-                            foundSinglePortRAM = true;
-                            System.out.println("  Found SinglePortRAM instance: " + instance.getName() +
-                                " with entityType: " + entityType);
-                        }
-                    }
-                }
-            }
-        }
+	/** SynchronousFIFO instances have the entityType property set. */
+	@Test
+	public void testSynchronousFIFOEntityType() throws Exception {
+		List<String> entityTypes = entityTypesOf("com/neosyn/test/app/FIFOs.cg", dpn -> true);
 
-        assertTrue("Expected to find at least one SinglePortRAM instance with entityType property",
-            foundSinglePortRAM);
-    }
+		assertTrue("Expected to find at least one SynchronousFIFO instance with entityType property",
+				entityTypes.contains("std.fifo.SynchronousFIFO"));
+	}
 
-    /**
-     * Test that SynchronousFIFO instances have entityType property set.
-     */
-    @Test
-    public void testSynchronousFIFOEntityType() throws Exception {
-        String fileName = "com/neosyn/test/app/FIFOs.cg";
-        System.out.println("Testing entityType for SynchronousFIFO in " + fileName);
+	/** External task references have the entityType property set. */
+	@Test
+	public void testExternalTaskEntityType() throws Exception {
+		List<String> entityTypes = entityTypesOf("com/neosyn/test/app/Networks.cg",
+				dpn -> dpn.getName().contains("TestNetworkWithExternalTasks"));
 
-        Iterable<Entity> entities = compileFile(fileName);
+		int externalTaskCount = 0;
+		for (String entityType : entityTypes) {
+			if (entityType.contains("ExternalCounter") || entityType.contains("ExternalChecker")) {
+				externalTaskCount++;
+			}
+		}
 
-        boolean foundFIFO = false;
-        for (Entity entity : entities) {
-            if (entity instanceof DPN) {
-                DPN dpn = (DPN) entity;
-                for (Instance instance : dpn.getInstances()) {
-                    JsonObject props = instance.getProperties();
-                    if (props != null && props.has("entityType")) {
-                        String entityType = props.get("entityType").getAsString();
-                        if (entityType.equals("std.fifo.SynchronousFIFO")) {
-                            foundFIFO = true;
-                            System.out.println("  Found SynchronousFIFO instance: " + instance.getName() +
-                                " with entityType: " + entityType);
-                        }
-                    }
-                }
-            }
-        }
+		assertTrue("Expected to find external task instances with entityType property",
+				externalTaskCount >= 2);
+	}
 
-        assertTrue("Expected to find at least one SynchronousFIFO instance with entityType property",
-            foundFIFO);
-    }
+	/** Nested network references have the entityType property set. */
+	@Test
+	public void testNestedNetworkEntityType() throws Exception {
+		List<String> entityTypes = entityTypesOf("com/neosyn/test/app/Networks.cg",
+				dpn -> dpn.getName().contains("TestNestedNetworkWithRAM")
+						|| dpn.getName().contains("TestDeepNestedNetworks"));
 
-    /**
-     * Test that external task references have entityType property set.
-     */
-    @Test
-    public void testExternalTaskEntityType() throws Exception {
-        String fileName = "com/neosyn/test/app/Networks.cg";
-        System.out.println("Testing entityType for external tasks in " + fileName);
+		boolean foundNestedNetwork = false;
+		for (String entityType : entityTypes) {
+			if (entityType.contains("InnerNetwork") || entityType.contains("Level")) {
+				foundNestedNetwork = true;
+			}
+		}
 
-        Iterable<Entity> entities = compileFile(fileName);
+		assertTrue("Expected to find nested network instances with entityType property",
+				foundNestedNetwork);
+	}
 
-        int externalTaskCount = 0;
-        for (Entity entity : entities) {
-            if (entity instanceof DPN) {
-                DPN dpn = (DPN) entity;
-                if (dpn.getName().contains("TestNetworkWithExternalTasks")) {
-                    for (Instance instance : dpn.getInstances()) {
-                        JsonObject props = instance.getProperties();
-                        if (props != null && props.has("entityType")) {
-                            String entityType = props.get("entityType").getAsString();
-                            if (entityType.contains("ExternalCounter") || entityType.contains("ExternalChecker")) {
-                                externalTaskCount++;
-                                System.out.println("  Found external task instance: " + instance.getName() +
-                                    " with entityType: " + entityType);
-                            }
-                        }
-                    }
-                }
-            }
-        }
+	/** Every instance of a built-in entity (std.mem.*, std.fifo.*) names that entity in its entityType property. */
+	@Test
+	public void testAllBuiltinEntitiesHaveEntityType() throws Exception {
+		String[] testFiles = {
+			"com/neosyn/test/app/RAMs.cg",
+			"com/neosyn/test/app/FIFOs.cg",
+			"com/neosyn/test/app/Networks.cg"
+		};
 
-        assertTrue("Expected to find external task instances with entityType property",
-            externalTaskCount >= 2);
-    }
+		for (String fileName : testFiles) {
+			// Each file declares built-ins, so finding none means the check below looked at nothing.
+			assertTrue("No built-in instance found in " + fileName, checkBuiltinInstances(fileName) > 0);
+		}
+	}
 
-    /**
-     * Test that nested network references have entityType property set.
-     */
-    @Test
-    public void testNestedNetworkEntityType() throws Exception {
-        String fileName = "com/neosyn/test/app/Networks.cg";
-        System.out.println("Testing entityType for nested networks in " + fileName);
+	/**
+	 * Compiles the file and collects the entityType of every instance, in the networks the filter accepts, that
+	 * has one.
+	 */
+	private List<String> entityTypesOf(String fileName, Predicate<DPN> network) throws Exception {
+		List<String> entityTypes = new ArrayList<>();
+		for (Entity entity : compileFile(fileName)) {
+			if (entity instanceof DPN dpn && network.test(dpn)) {
+				for (Instance instance : dpn.getInstances()) {
+					String entityType = entityTypeOf(instance);
+					if (entityType != null) {
+						entityTypes.add(entityType);
+					}
+				}
+			}
+		}
+		return entityTypes;
+	}
 
-        Iterable<Entity> entities = compileFile(fileName);
+	/** Compiles the file, checks the entityType of each built-in instance and returns how many there were. */
+	private int checkBuiltinInstances(String fileName) throws Exception {
+		int count = 0;
+		for (Entity entity : compileFile(fileName)) {
+			if (!(entity instanceof DPN dpn)) {
+				continue;
+			}
+			for (Instance instance : dpn.getInstances()) {
+				String builtinName = builtinNameOf(instance);
+				if (builtinName != null) {
+					assertEquals(dpn.getName() + "." + instance.getName(), builtinName, entityTypeOf(instance));
+					count++;
+				}
+			}
+		}
+		return count;
+	}
 
-        boolean foundNestedNetwork = false;
-        for (Entity entity : entities) {
-            if (entity instanceof DPN) {
-                DPN dpn = (DPN) entity;
-                if (dpn.getName().contains("TestNestedNetworkWithRAM") ||
-                    dpn.getName().contains("TestDeepNestedNetworks")) {
-                    for (Instance instance : dpn.getInstances()) {
-                        JsonObject props = instance.getProperties();
-                        if (props != null && props.has("entityType")) {
-                            String entityType = props.get("entityType").getAsString();
-                            if (entityType.contains("InnerNetwork") || entityType.contains("Level")) {
-                                foundNestedNetwork = true;
-                                System.out.println("  Found nested network instance: " + instance.getName() +
-                                    " with entityType: " + entityType);
-                            }
-                        }
-                    }
-                }
-            }
-        }
+	/**
+	 * The qualified name of the built-in entity the instance refers to, or null when it is not a built-in. It is
+	 * read from where the entity's IR lives, so it does not depend on the property under test.
+	 */
+	private static String builtinNameOf(Instance instance) {
+		if (instance.getEntity() == null) {
+			return null;
+		}
+		URI uri = EcoreUtil.getURI(instance.getEntity());
+		if (!"classpath".equals(uri.scheme()) || !"builtin-ir".equals(uri.segment(0))) {
+			return null;
+		}
+		List<String> segments = uri.trimFragment().trimFileExtension().segmentsList();
+		return String.join(".", segments.subList(1, segments.size()));
+	}
 
-        assertTrue("Expected to find nested network instances with entityType property",
-            foundNestedNetwork);
-    }
-
-    /**
-     * Test that all built-in entity instances (std.mem.*, std.fifo.*) have entityType set.
-     */
-    @Test
-    public void testAllBuiltinEntitiesHaveEntityType() throws Exception {
-        String[] testFiles = {
-            "com/neosyn/test/app/RAMs.cg",
-            "com/neosyn/test/app/FIFOs.cg",
-            "com/neosyn/test/app/Networks.cg"
-        };
-
-        int builtinCount = 0;
-        int missingEntityType = 0;
-
-        for (String fileName : testFiles) {
-            try {
-                Iterable<Entity> entities = compileFile(fileName);
-
-                for (Entity entity : entities) {
-                    if (entity instanceof DPN) {
-                        DPN dpn = (DPN) entity;
-                        for (Instance instance : dpn.getInstances()) {
-                            // Check if this is a built-in entity (entity reference, not inline task)
-                            Entity subEntity = instance.getEntity();
-                            if (subEntity == null) {
-                                // Could be a built-in entity - check properties
-                                JsonObject props = instance.getProperties();
-                                if (props != null && props.has("entityType")) {
-                                    String entityType = props.get("entityType").getAsString();
-                                    if (entityType.startsWith("std.mem.") || entityType.startsWith("std.fifo.")) {
-                                        builtinCount++;
-                                        System.out.println("  Built-in: " + instance.getName() + " -> " + entityType);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                System.err.println("Error compiling " + fileName + ": " + e.getMessage());
-            }
-        }
-
-        System.out.println("Found " + builtinCount + " built-in entity instances with entityType");
-        // In standalone test mode, entityType may not be set by the instantiator
-        // (it's set in the LSP/IDE path via InstantiatorImpl.updateDirect).
-        // Verify no inconsistency: if any were found, none should be missing.
-        if (builtinCount > 0) {
-            assertEquals("All built-in entities should have entityType set", 0, missingEntityType);
-        }
-    }
+	/** The entityType property of the instance, or null when it has none. */
+	private static String entityTypeOf(Instance instance) {
+		JsonObject props = instance.getProperties();
+		if (props == null || !props.has("entityType")) {
+			return null;
+		}
+		return props.get("entityType").getAsString();
+	}
 }

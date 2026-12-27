@@ -11,8 +11,6 @@ package com.neosyn.cg.internal.compiler.passes;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.Iterator;
-
 import com.google.common.collect.HashMultiset;
 import com.google.common.collect.Multiset;
 import com.neosyn.models.dpn.Action;
@@ -28,6 +26,7 @@ import com.neosyn.models.ir.Instruction;
 import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.transform.AbstractIrVisitor;
 import com.neosyn.models.util.Void;
+import java.util.Iterator;
 
 /**
  * This class defines a beautifier that renames actions/states of the actor's
@@ -50,7 +49,7 @@ public class FsmBeautifier {
 
 	private static final int FIRST = 97;
 
-	private static final int RANGE = (122 - FIRST) + 1;
+	private static final int RANGE = 122 - FIRST + 1;
 
 	/**
 	 * Generates a new identifier.
@@ -129,7 +128,7 @@ public class FsmBeautifier {
 	}
 
 	/**
-	 * Visits the given actor
+	 * Visits the given actor.
 	 * 
 	 * @param actor
 	 *            an actor

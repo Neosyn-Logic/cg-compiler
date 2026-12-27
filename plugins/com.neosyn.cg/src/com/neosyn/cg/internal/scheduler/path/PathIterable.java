@@ -9,38 +9,37 @@
 
 package com.neosyn.cg.internal.scheduler.path;
 
+import com.neosyn.cg.cg.Branch;
+import com.neosyn.models.node.Node;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-
-import com.neosyn.cg.cg.Branch;
-import com.neosyn.models.node.Node;
 
 /**
  * This class defines an iterable over the code paths of a tree built by IfAnalyzer: the root and
  * every Branch node hold, as children, the non-simple 'if' statements they contain IN ORDER; an
  * 'if' node holds its branches (an artificial 'else' included) as children.
  *
- * <p>
- * A path is one branch per non-simple 'if' that runs, in the order IfDeveloper meets them: the
+ * <p>A path is one branch per non-simple 'if' that runs, in the order IfDeveloper meets them: the
  * paths of a sequence of 'if's are the product of each 'if''s paths; the paths of an 'if' are, for
  * each of its branches, that branch followed by each path of the 'if's inside it. Enumerated
  * first 'if' outermost, branches in source order.
  * </p>
  *
- * <p>
- * TRAPS T232: this replaces a stateful odometer (PathIterator) that, after a first 'if' whose
- * branch held a nested 'if', stopped varying that nested 'if' once the first 'if' moved on to
- * its next branch: with `if (b.available) {..}` then `if (a.available) { if (!l) { o.write(..);
- * s = true; } }` then `if (s) {..}`, no path took `!b, a, !l`, so `a` was consumed and nothing
- * was written -- in the simulator and in the generated Verilog/VHDL. It had already been patched
- * once for a deleted else-if branch (S159).
+ * <p>The paths are built whole rather than stepped through with a stateful odometer: an odometer that
+ * moved to the next branch of a first 'if' stopped varying a nested 'if' in the branch it left. With
+ * `if (b.available) {..}` then `if (a.available) { if (!l) { o.write(..); s = true; } }` then
+ * `if (s) {..}`, no path took `!b, a, !l`, so `a` was consumed and nothing was written -- in the simulator
+ * and in the generated Verilog/VHDL.
  * </p>
  */
 public class PathIterable implements Iterable<Path> {
 
 	private final Node node;
 
+	/**
+	 * Creates the iterable over the paths that start at {@code node}.
+	 */
 	public PathIterable(Node node) {
 		this.node = node;
 	}

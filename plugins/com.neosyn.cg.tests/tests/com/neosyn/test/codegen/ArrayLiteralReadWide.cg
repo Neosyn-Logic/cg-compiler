@@ -1,0 +1,34 @@
+package com.neosyn.test.codegen;
+
+// Regression fixture, TRAPS T347 (see ArrayWritePortTest): a RAM-ported array (64 cells, 6-bit
+// address) read at an index that is a constant narrower than the address -- SHA-256 step 1's
+// `W[0]`, whose 1-bit literal the Verilog backend widens. Printed as a bare literal
+// (`cells[6'h0]`) Vivado builds 64 x 32 flip-flops instead of LUT RAM (3314 LUT / 2975 FF
+// against 1542 / 888 + 308 LUTRAM). `tab` is a local that holds 0, `tab2` a cast constant.
+network ArrayLiteralReadWide {
+	out push u32 t;
+	out push u32 t2;
+
+	tab = new task {
+		u32 cells[64];
+		u6 n;
+		void loop() {
+			u2 z = 0;
+			u32 v = cells[z];
+			cells[n] = v + 1;
+			n++;
+			t.write(v);
+		}
+	};
+
+	tab2 = new task {
+		u32 cells[64];
+		u6 n;
+		void loop() {
+			u32 v = cells[(u3) 1];
+			cells[n] = v + 1;
+			n++;
+			t2.write(v);
+		}
+	};
+}

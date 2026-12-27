@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,12 +28,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T217: a `while` loop that reads a stream and holds a conditional `break`. The read after the
+ * A `while` loop that reads a stream and holds a conditional `break`. The read after the
  * multi-cycle `if` that carries the break was also recorded on the loop header's transition, so the
  * header consumed an item it never stored: two items per iteration, wrong values in the simulator,
  * the Verilog AND the VHDL, even when the break is not taken. Fixture tools/qa/repro/T217 decodes a
@@ -94,7 +93,8 @@ public class UnaryBreakTests {
 			String i = run(imp, out);
 			String m = run(List.of("ghdl", "-m", "--std=08", "--workdir=w", "UnaryBreak_tb"), out);
 			assertTrue("ghdl build failed\n" + i + m, lastExit == 0);
-			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "UnaryBreak_tb", "--stop-time=10us"), out));
+			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "UnaryBreak_tb", "--stop-time=10us"),
+					out));
 		} finally {
 			deleteRecursive(project);
 		}
@@ -116,7 +116,8 @@ public class UnaryBreakTests {
 		Path project = Files.createTempDirectory("t217-");
 		Files.createDirectories(project.resolve("src/t217"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t217</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t217</name></projectDescription>\n");
 		Files.copy(fixture, project.resolve("src/t217/UnaryBreak.cg"));
 		return project;
 	}

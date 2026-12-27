@@ -9,11 +9,9 @@
 
 package com.neosyn.models.dpn;
 
-import java.util.List;
-
-import org.eclipse.emf.common.util.EList;
-
 import com.neosyn.models.graph.Graph;
+import java.util.List;
+import org.eclipse.emf.common.util.EList;
 
 /**
  * This class defines a Finite State Machine (FSM). A FSM is a directed multi-graph, where a vertex

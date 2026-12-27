@@ -13,6 +13,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.name.Named;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.core.ICodeGenerator;
+import com.neosyn.models.dpn.DpnFactory;
+import com.neosyn.models.dpn.Entity;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -20,7 +26,6 @@ import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.xtext.generator.IGenerator;
 import org.eclipse.xtext.testing.InjectWith;
@@ -29,15 +34,8 @@ import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.name.Named;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.core.ICodeGenerator;
-import com.neosyn.models.dpn.DpnFactory;
-import com.neosyn.models.dpn.Entity;
-
 /**
- * TRAPS T45 step 2a. The if-scheduler develops a cycle into one action per combination of the arms of
+ * The if-scheduler develops a cycle into one action per combination of the arms of
  * its port-touching {@code if}s; an if/else that sets a flag in one arm, followed by {@code if (flag)},
  * gives two combinations that cannot happen. Their guards fold to false, and Verilog and VHDL printed
  * their whole bodies behind {@code if (1'b0)} / {@code elsif false} (Rv32iCpu: 11 of 23 actions, 5332
@@ -56,7 +54,8 @@ public class DeadActionTest extends AbstractVerilogCodegenTest {
 		String dut = read(DIR + "DeadAction_dut.v");
 		assertFalse("no action behind a constant-false guard:\n" + dut, dut.contains("(1'b0)) begin")
 				|| dut.contains("if (1'b0) begin"));
-		assertEquals("the two live actions, and only them:\n" + dut, 2, count(dut, "// line 26"));
+		// one guard each: `k >= 128` and `k < 128` (an else on the same source line repeats no `// line 28`)
+		assertEquals("the two live actions, and only them:\n" + dut, 2, count(dut, "(src_op_valid && (src_op "));
 		assertTrue("each port still written:\n" + dut,
 				dut.contains("hi_valid <=") && dut.contains("lo_valid <=") && dut.contains("tag_valid <="));
 	}

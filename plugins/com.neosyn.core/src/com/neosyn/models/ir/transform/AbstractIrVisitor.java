@@ -11,10 +11,6 @@ package com.neosyn.models.ir.transform;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import org.eclipse.emf.common.util.EList;
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EPackage;
-
 import com.neosyn.models.ir.BlockBasic;
 import com.neosyn.models.ir.BlockIf;
 import com.neosyn.models.ir.BlockWhile;
@@ -25,6 +21,9 @@ import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.util.IrSwitch;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.util.Void;
+import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EPackage;
 
 /**
  * This abstract class implements a no-op visitor on IR procedures, blocks,
@@ -37,7 +36,7 @@ import com.neosyn.models.util.Void;
 public abstract class AbstractIrVisitor extends IrSwitch<Void> {
 	
 	/**
-	 * current procedure being visited
+	 * Current procedure being visited.
 	 */
 	protected Procedure procedure;
 
@@ -80,36 +79,53 @@ public abstract class AbstractIrVisitor extends IrSwitch<Void> {
 		return visit(procedure.getBlocks());
 	}
 
-	protected void delete(EObject eObject) {
-		IrUtil.delete(eObject);
+	/**
+	 * Deletes the object and updates the def/use chains.
+	 *
+	 * @param object the object to delete
+	 */
+	protected void delete(EObject object) {
+		IrUtil.delete(object);
 	}
 
 	@Override
-	public final Void doSwitch(EObject eObject) {
-		if (eObject == null) {
+	public final Void doSwitch(EObject object) {
+		if (object == null) {
 			return null;
 		}
-		return doSwitch(eObject.eClass(), eObject);
+		return doSwitch(object.eClass(), object);
 	}
 
 	@Override
-	public Void doSwitch(int classifierID, EObject eObject) {
+	public Void doSwitch(int classifierID, EObject object) {
 		// just so we can use it in DfVisitor
-		return super.doSwitch(classifierID, eObject);
+		return super.doSwitch(classifierID, object);
 	}
 
 	@Override
-	public boolean isSwitchFor(EPackage ePackage) {
+	public boolean isSwitchFor(EPackage ecorePackage) {
 		// just so we can use it in DfVisitor
-		return super.isSwitchFor(ePackage);
+		return super.isSwitchFor(ecorePackage);
 	}
 
+	/**
+	 * Replaces an instruction with another one in its block.
+	 *
+	 * @param instr the instruction to replace
+	 * @param by the replacement
+	 */
 	protected void replace(Instruction instr, Instruction by) {
 		BlockBasic block = (BlockBasic) instr.eContainer();
 		int index = block.indexOf(instr);
 		block.getInstructions().set(index, by);
 	}
 
+	/**
+	 * Visits every object of a list, tolerating changes to the list while visiting.
+	 *
+	 * @param objects the objects to visit
+	 * @return {@code null}
+	 */
 	protected <T extends EObject> Void visit(EList<T> objects) {
 		int i = 0; 
 		while (i < objects.size()) {

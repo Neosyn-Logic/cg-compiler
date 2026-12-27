@@ -16,77 +16,94 @@ import java.util.List;
  */
 public class GenerateResult {
 
-    private boolean success;
-    private String message;
-    private List<String> generatedFiles = new ArrayList<>();
-    private List<String> errors = new ArrayList<>();
-    private List<String> warnings = new ArrayList<>();
-    /** Warnings of the IR pass chain with their position and quick fix (generateIR only, TRAPS T227). */
-    private List<IrWarning> irWarnings = new ArrayList<>();
-    /** What a tool reading the HDL must be told: include folders, VHDL analysis order (TRAPS T28). */
-    private List<String> notes = new ArrayList<>();
+	private boolean success;
+	private String message;
+	private List<String> generatedFiles = new ArrayList<>();
+	private List<String> errors = new ArrayList<>();
+	private List<String> warnings = new ArrayList<>();
+	/** Warnings of the IR pass chain with their position and quick fix (generateIR only). */
+	private List<IrWarning> irWarnings = new ArrayList<>();
+	/** What a tool reading the HDL must be told: include folders, VHDL analysis order. */
+	private List<String> notes = new ArrayList<>();
 
-    public GenerateResult() {
-    }
+	/** Creates an empty instance; the JSON binding fills the fields. */
+	public GenerateResult() {
+		// Empty on purpose: the JSON binding fills the fields.
+	}
 
-    public GenerateResult(boolean success, String message) {
-        this.success = success;
-        this.message = message;
-    }
+	/** Creates an instance with the given values. */
+	public GenerateResult(boolean success, String message) {
+		this.success = success;
+		this.message = message;
+	}
 
-    public boolean isSuccess() {
-        return success;
-    }
+	/** Returns whether success. */
+	public boolean isSuccess() {
+		return success;
+	}
 
-    public void setSuccess(boolean success) {
-        this.success = success;
-    }
+	/** Sets the success. */
+	public void setSuccess(boolean success) {
+		this.success = success;
+	}
 
-    public String getMessage() {
-        return message;
-    }
+	/** Returns the message. */
+	public String getMessage() {
+		return message;
+	}
 
-    public void setMessage(String message) {
-        this.message = message;
-    }
+	/** Sets the message. */
+	public void setMessage(String message) {
+		this.message = message;
+	}
 
-    public List<String> getGeneratedFiles() {
-        return generatedFiles;
-    }
+	/** Returns the generated files. */
+	public List<String> getGeneratedFiles() {
+		return generatedFiles;
+	}
 
-    public void setGeneratedFiles(List<String> generatedFiles) {
-        this.generatedFiles = generatedFiles;
-    }
+	/** Sets the generated files. */
+	public void setGeneratedFiles(List<String> generatedFiles) {
+		this.generatedFiles = generatedFiles;
+	}
 
-    public List<String> getErrors() {
-        return errors;
-    }
+	/** Returns the errors. */
+	public List<String> getErrors() {
+		return errors;
+	}
 
-    public void setErrors(List<String> errors) {
-        this.errors = errors;
-    }
+	/** Sets the errors. */
+	public void setErrors(List<String> errors) {
+		this.errors = errors;
+	}
 
-    public List<String> getWarnings() {
-        return warnings;
-    }
+	/** Returns the warnings. */
+	public List<String> getWarnings() {
+		return warnings;
+	}
 
-    public void setWarnings(List<String> warnings) {
-        this.warnings = warnings;
-    }
+	/** Sets the warnings. */
+	public void setWarnings(List<String> warnings) {
+		this.warnings = warnings;
+	}
 
-    public List<String> getNotes() {
-        return notes;
-    }
+	/** Returns the notes. */
+	public List<String> getNotes() {
+		return notes;
+	}
 
-    public void setNotes(List<String> notes) {
-        this.notes = notes;
-    }
+	/** Sets the notes. */
+	public void setNotes(List<String> notes) {
+		this.notes = notes;
+	}
 
-    public List<IrWarning> getIrWarnings() {
-        return irWarnings;
-    }
+	/** Returns the ir warnings. */
+	public List<IrWarning> getIrWarnings() {
+		return irWarnings;
+	}
 
-    public void setIrWarnings(List<IrWarning> irWarnings) {
-        this.irWarnings = irWarnings;
-    }
+	/** Sets the ir warnings. */
+	public void setIrWarnings(List<IrWarning> irWarnings) {
+		this.irWarnings = irWarnings;
+	}
 }

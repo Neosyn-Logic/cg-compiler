@@ -111,6 +111,8 @@ repository/
 hdl-gen/
 verilog-gen/
 vhdl-gen/
+# HDL source maps beside them (generate --hdl-map; VS Code "Show Generated HDL for This Line")
+.hdlmap/
 
 # =============================================================================
 # Java

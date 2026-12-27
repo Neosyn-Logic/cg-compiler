@@ -12,11 +12,6 @@ package com.neosyn.cg.internal.compiler.passes;
 import static com.google.common.collect.Iterables.all;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.cg.internal.compiler.TaskShape;
 import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Actor;
@@ -27,6 +22,9 @@ import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.transform.StoreOnceTransformation;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This class splits code between combinational and body procedures depending on the type of ports
@@ -44,10 +42,10 @@ public class CombinationalVisitor {
 		}
 
 		@Override
-		protected void delete(EObject eObject) {
+		protected void delete(EObject object) {
 			if (combinational) {
 				// only deletes prints, gotos, etc. in combinational procedure
-				IrUtil.delete(eObject);
+				IrUtil.delete(object);
 			}
 		}
 
@@ -78,6 +76,10 @@ public class CombinationalVisitor {
 
 	}
 
+	/**
+	 * Splits the code that drives combinational ports out of {@code actor}'s actions into their combinational
+	 * procedures.
+	 */
 	public void visit(Actor actor) {
 		boolean combinational = TaskShape.isCombinational(actor);
 		if (combinational) {

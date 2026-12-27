@@ -9,23 +9,25 @@
 
 package com.neosyn.core.layout;
 
+import com.neosyn.core.ICoreConstants;
+import com.neosyn.core.NeosynCore;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 
-import com.neosyn.core.ICoreConstants;
-import com.neosyn.core.NeosynCore;
-
 /**
  * This class defines helper methods to get the layout of a project.
  * 
  */
-public class ProjectLayout {
+public final class ProjectLayout {
+
+	private ProjectLayout() {
+		// Static helpers only.
+	}
 
 	public static final String FOLDER_SRC = "src";
 
@@ -34,6 +36,7 @@ public class ProjectLayout {
 	 * or resources.
 	 * 
 	 * @param project
+	 *            a project
 	 * @return an array of objects
 	 */
 	public static Object[] getChildren(IProject project) {
@@ -83,6 +86,7 @@ public class ProjectLayout {
 	 * Returns a tree element for the given resource.
 	 * 
 	 * @param resource
+	 *            a resource
 	 * @return a tree element; may be <code>null</code>
 	 */
 	public static ITreeElement getTreeElement(IResource resource) {

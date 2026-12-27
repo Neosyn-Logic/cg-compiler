@@ -6,17 +6,24 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests.codegen;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Guice;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.CgPackage;
+import com.neosyn.cg.ide.CgIdeModule;
+import com.neosyn.cg.ide.server.CgContentAssistService;
+import com.neosyn.cg.ide.server.CgContentProposalProvider;
+import com.neosyn.cg.tests.CgInjectorProvider;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.lsp4j.CompletionItem;
@@ -36,14 +43,6 @@ import org.eclipse.xtext.util.Modules2;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import com.google.inject.Guice;
-import com.google.inject.Injector;
-import com.neosyn.cg.tests.CgInjectorProvider;
-import com.neosyn.cg.cg.CgPackage;
-import com.neosyn.cg.ide.CgIdeModule;
-import com.neosyn.cg.ide.server.CgContentAssistService;
-import com.neosyn.cg.ide.server.CgContentProposalProvider;
-
 /**
  * Completion ({@code textDocument/completion}) through the IDE injector, as the language server runs it:
  * {@link CgContentProposalProvider} + {@link CgContentAssistService}.
@@ -59,6 +58,7 @@ public class CgCompletionTests {
 
 	private static Injector injector;
 
+	/** Builds the Xtext injector once; the completion provider is resolved from it. */
 	@BeforeClass
 	public static void setUp() {
 		injector = new CgInjectorProvider() {
@@ -104,14 +104,16 @@ public class CgCompletionTests {
 	private List<CompletionItem> at(String source) throws Exception {
 		int cursor = source.indexOf('|');
 		assertTrue("fixture has no | cursor", cursor >= 0);
-		String text = source.substring(0, cursor) + source.substring(cursor + 1);
 		XtextResourceSet rs = injector.getInstance(XtextResourceSet.class);
 		rs.getPackageRegistry().put(CgPackage.eNS_URI, CgPackage.eINSTANCE);
 		// resources of THIS injector: the content-assist parser maps the grammar elements of its own
 		// grammar instance, and the global registry would hand out the runtime injector's resources
 		rs.getResourceFactoryRegistry().getExtensionToFactoryMap().put("cg",
 				injector.getInstance(IResourceFactory.class));
-		XtextResource resource = load(rs, "Net" + (counter++) + ".cg", text);
+		String text = source.substring(0, cursor) + source.substring(cursor + 1);
+		String fileName = "Net" + counter + ".cg";
+		counter++;
+		XtextResource resource = load(rs, fileName, text);
 		Document doc = new Document(1, text);
 		Position pos = doc.getPosition(cursor);
 		CompletionParams params = new CompletionParams(
@@ -241,7 +243,7 @@ public class CgCompletionTests {
 		List<String> top = labels(at("package compl;\nimport |\ntask T { }\n"));
 		assertTrue(top.toString(), top.contains("std"));
 		for (String l : top) {
-			assertFalse("not a package: " + l + " in " + top, l.contains(".") || l.equals("Adder"));
+			assertFalse("not a package: " + l + " in " + top, l.contains(".") || "Adder".equals(l));
 		}
 		assertEquals(List.of("fifo", "lib", "math", "mem"), labels(at("package compl;\nimport std.|\ntask T { }\n")));
 		assertEquals(List.of("DualPortRAM", "PseudoDualPortRAM", "SinglePortRAM", "*"),

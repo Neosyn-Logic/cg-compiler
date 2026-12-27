@@ -29,10 +29,12 @@ import com.neosyn.models.ir.util.IrUtil;
  */
 public class ConstantFolder extends IrSwitch<Expression> {
 
+	/** Whether the expression is the boolean literal {@code false}. */
 	public static boolean isFalse(Expression expr) {
 		return expr.isExprBool() && !((ExprBool) expr).isValue();
 	}
 
+	/** Whether the expression is the boolean literal {@code true}. */
 	public static boolean isTrue(Expression expr) {
 		return expr.isExprBool() && ((ExprBool) expr).isValue();
 	}
@@ -104,7 +106,7 @@ public class ConstantFolder extends IrSwitch<Expression> {
 	 * nested under an `&&` folds to `!we`, and the dropped `!(!we && false)` kept its use of
 	 * `we` registered on the variable. CodeCleaner then inlined `we` into that detached tree
 	 * and folded it, and its other operand had already moved out: NullPointerException in
-	 * simulate and generate (TRAPS T222). The top level was always fine, because
+	 * simulate and generate. The top level was always fine, because
 	 * CodeCleaner.tryFoldExpression deletes what it replaces; this does the same one level down.
 	 */
 	private static void dropReplaced(Expression old, Expression folded) {

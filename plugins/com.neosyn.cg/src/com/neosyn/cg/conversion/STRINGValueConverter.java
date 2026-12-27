@@ -16,7 +16,6 @@ import org.eclipse.xtext.util.Strings;
 
 /**
  * This class defines a value converter for strings.
- * 
  */
 public class STRINGValueConverter extends AbstractLexerBasedConverter<String> {
 
@@ -40,10 +39,9 @@ public class STRINGValueConverter extends AbstractLexerBasedConverter<String> {
 		StringBuilder builder = new StringBuilder();
 		while (lexer.hasMoreChars()) {
 			int c = lexer.getNextChar();
+			// A code point that is not valid is skipped.
 			if (Character.isValidCodePoint(c)) {
 				builder.appendCodePoint(c);
-			} else {
-				// ignore for now
 			}
 		}
 		return builder.toString();

@@ -17,8 +17,6 @@ import static com.neosyn.cg.internal.AstUtil.notZero;
 import static com.neosyn.cg.internal.AstUtil.type;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.cg.cg.CgFactory;
 import com.neosyn.cg.cg.ExpressionBinary;
 import com.neosyn.cg.cg.StatementIdle;
@@ -31,6 +29,7 @@ import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.transform.UniqueNameComputer;
 import com.neosyn.models.ir.util.TypeUtil;
 import com.neosyn.models.util.Void;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This class defines how to schedule a idle statement.
@@ -42,6 +41,9 @@ public class IdleScheduler {
 
 	private ScheduleFsm schedule;
 
+	/**
+	 * Creates a scheduler of {@code idle()} calls that fills {@code schedule}.
+	 */
 	public IdleScheduler(ScheduleFsm schedule) {
 		this.schedule = schedule;
 	}
@@ -49,13 +51,13 @@ public class IdleScheduler {
 	/**
 	 * Associates the given object to the current transition(s).
 	 * 
-	 * @param eObject
+	 * @param object
 	 *            a statement or an expression
 	 * @return DONE
 	 */
-	protected Void associate(EObject eObject) {
+	protected Void associate(EObject object) {
 		for (Transition transition : schedule.openTransitions()) {
-			transition.getBody().add(eObject);
+			transition.getBody().add(object);
 		}
 		return DONE;
 	}
@@ -77,7 +79,7 @@ public class IdleScheduler {
 		// add mapping
 		schedule.instantiator.putMapping(schedule.actor, cntIdle, irCntIdle);
 
-		// add assign to cntIdle, on every transition still open (TRAPS T299). After a multi-cycle
+		// Add assign to cntIdle, on every transition still open. After a multi-cycle
 		// `if` the node's own transition is the pre-`if` one CycleScheduler REMOVED from the FSM, and
 		// the open paths are its children: the assign on the node's own transition was lost, the
 		// counter started at 0 and `idle(n)` lasted no time at all, on every pass.
@@ -116,7 +118,7 @@ public class IdleScheduler {
 	}
 
 	/**
-	 * Schedules the given idle statement
+	 * Schedules the given idle statement.
 	 * 
 	 * @param idle
 	 *            a 'idle' statement
@@ -124,8 +126,8 @@ public class IdleScheduler {
 	public void scheduleIdle(StatementIdle idle) {
 		int numCycles = schedule.instantiator.evaluateInt(schedule.actor, idle.getNumCycles());
 
-		// check whether we can start idling in this transition or we need a fence first. TRAPS T303: on
-		// the OPEN transitions only (as T302). After an `if` with a `break`, the set still holds the
+		// Check whether we can start idling in this transition or we need a fence first, on
+		// the OPEN transitions only. After an `if` with a `break`, the set still holds the
 		// pre-`if` transition the fence closed; its body is not empty, so `while (true) { x++;
 		// q.write(x); if (s) { break; } idle(2); }` fenced again before idling: 4 clocks a pass, 3
 		// without the `if`. associate() likewise appends the idle to open transitions only.

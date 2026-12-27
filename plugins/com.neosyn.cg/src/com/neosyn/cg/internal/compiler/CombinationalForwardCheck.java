@@ -9,15 +9,6 @@
 
 package com.neosyn.cg.internal.compiler;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
-
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.Port;
@@ -25,13 +16,20 @@ import com.neosyn.models.ir.Def;
 import com.neosyn.models.ir.Instruction;
 import com.neosyn.models.ir.Use;
 import com.neosyn.models.ir.Var;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import org.eclipse.emf.ecore.EObject;
 
 /**
- * TRAPS T160. A {@code combinational} task's actions fire EVERY cycle, so
+ * A {@code combinational} task's actions fire EVERY cycle, so
  * {@code out.write(in.read)} presents {@code out} as valid every cycle -- the idle ones too,
  * repeating whatever {@code in} last held -- unless the read is guarded by {@code in.available}.
  * The language says so, nothing warned, and that one unguarded forward in the Ethernet MAC's
- * ReceiveData made its receive path reject every frame for years (T158).
+ * ReceiveData made its receive path reject every frame for years.
  *
  * <p>Warned per action: it reads the VALUE of a handshaked input (push, stream, confirm), writes a
  * handshaked output, and looks at no input's valid signal. An action that tests any input's

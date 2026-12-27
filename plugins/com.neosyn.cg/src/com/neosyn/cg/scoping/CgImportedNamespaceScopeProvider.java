@@ -11,9 +11,21 @@ package com.neosyn.cg.scoping;
 
 import static org.eclipse.xtext.nodemodel.util.NodeModelUtils.findNodesForFeature;
 
+import com.google.common.collect.Lists;
+import com.neosyn.cg.CgUtil;
+import com.neosyn.cg.cg.Bundle;
+import com.neosyn.cg.cg.CgEntity;
+import com.neosyn.cg.cg.CgPackage;
+import com.neosyn.cg.cg.CgPackage.Literals;
+import com.neosyn.cg.cg.Import;
+import com.neosyn.cg.cg.Imported;
+import com.neosyn.cg.cg.Inst;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.cg.Network;
+import com.neosyn.cg.cg.VarDecl;
+import com.neosyn.cg.cg.Variable;
 import java.util.Collections;
 import java.util.List;
-
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
@@ -25,23 +37,8 @@ import org.eclipse.xtext.scoping.Scopes;
 import org.eclipse.xtext.scoping.impl.ImportNormalizer;
 import org.eclipse.xtext.scoping.impl.ImportedNamespaceAwareLocalScopeProvider;
 
-import com.google.common.collect.Lists;
-import com.neosyn.cg.CgUtil;
-import com.neosyn.cg.cg.CgEntity;
-import com.neosyn.cg.cg.CgPackage;
-import com.neosyn.cg.cg.VarDecl;
-import com.neosyn.cg.cg.Bundle;
-import com.neosyn.cg.cg.CgPackage.Literals;
-import com.neosyn.cg.cg.Import;
-import com.neosyn.cg.cg.Imported;
-import com.neosyn.cg.cg.Inst;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.cg.Network;
-import com.neosyn.cg.cg.Variable;
-
 /**
  * This class defines a simple namespace aware scope provider for Java-like imports in Cx.
- * 
  */
 public class CgImportedNamespaceScopeProvider extends ImportedNamespaceAwareLocalScopeProvider {
 
@@ -71,8 +68,9 @@ public class CgImportedNamespaceScopeProvider extends ImportedNamespaceAwareLoca
 
 	@Override
 	public IScope getScope(EObject context, EReference reference) {
-		if (context == null)
+		if (context == null) {
 			throw new NullPointerException("context");
+		}
 
 		IScope result = null;
 		if (context.eContainer() != null) {
@@ -97,22 +95,22 @@ public class CgImportedNamespaceScopeProvider extends ImportedNamespaceAwareLoca
 	/**
 	 * Puts a file's TOP-LEVEL declarations in scope, unqualified, for everything in that
 	 * file.
-	 * <p>
-	 * `const int N = 4;` written straight after `package` parses into an unnamed Bundle
+	 *
+	 * <p>`const int N = 4;` written straight after `package` parses into an unnamed Bundle
 	 * (grammar rule ImplicitBundle) rather than into the module itself, so that nothing
 	 * downstream needs a new concept -- a bundle already holds exactly these members. The
 	 * cost is that its members would otherwise need qualifying like any other bundle's,
 	 * which would defeat the point: the whole reason to write a declaration at file scope
 	 * is to use it as `N`, not `SomeName.N`.
-	 * <p>
-	 * They go in here rather than as a wildcard ImportNormalizer because a normalizer
+	 *
+	 * <p>They go in here rather than as a wildcard ImportNormalizer because a normalizer
 	 * resolves through the global index by QUALIFIED NAME, and this bundle deliberately
 	 * has none. Entity scopes chain up through their containing Module, so adding them at
 	 * this level makes them visible inside every task and network in the file.
-	 * <p>
-	 * A file-scope enum's literals go in too, bare (Plane #206): a task's own enum puts `IDLE`
+	 *
+	 * <p>A file-scope enum's literals go in too, bare: a task's own enum puts `IDLE`
 	 * in scope beside `state_t.IDLE` (CgScopeProvider.getEnumLiterals) and so does a wildcard-
-	 * imported bundle's since T225, so `Mode n = HIGH;` failing with "HIGH cannot be resolved"
+	 * imported bundle's since then, so `Mode n = HIGH;` failing with "HIGH cannot be resolved"
 	 * only for the file-scope case was the odd one out. They sit at module level, below every
 	 * entity scope, so a name a task declares itself -- a local, a port, its own enum's literal
 	 * -- still wins, as it does over a file-scope const. A literal name that two file-scope enums
@@ -158,7 +156,6 @@ public class CgImportedNamespaceScopeProvider extends ImportedNamespaceAwareLoca
 	 *            a list of import directives
 	 * @param ignoreCase
 	 *            case (in)sensitive flag
-	 * @return
 	 */
 	private List<ImportNormalizer> getImportNormalizers(EList<Import> imports, boolean ignoreCase) {
 		List<ImportNormalizer> resolvers = Lists.newArrayList();

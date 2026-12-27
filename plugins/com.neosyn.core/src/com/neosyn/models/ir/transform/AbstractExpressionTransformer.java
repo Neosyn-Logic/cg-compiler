@@ -9,10 +9,6 @@
 
 package com.neosyn.models.ir.transform;
 
-import java.util.Iterator;
-
-import org.eclipse.emf.common.util.EList;
-
 import com.google.common.base.Function;
 import com.google.common.base.Functions;
 import com.neosyn.models.ir.ExprBinary;
@@ -27,6 +23,8 @@ import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.util.IrSwitch;
 import com.neosyn.models.ir.util.TypeUtil;
+import java.util.Iterator;
+import org.eclipse.emf.common.util.EList;
 
 /**
  * This interface defines an abstract expression transformer.
@@ -65,12 +63,12 @@ public abstract class AbstractExpressionTransformer extends IrSwitch<Expression>
 	}
 
 	/**
-	 * TRAPS T305: there was no ternary case, so no expression pass looked inside one -- the type
-	 * adapters left its literals untyped and the HDL printers threw a NullPointerException on them.
-	 * Source ternaries are lowered to an if before the HDL passes; the ternaries here are the ones
-	 * passes build: GuardedStreamReady's {@code ready = armCond ? 1 : !valid} (BEFORE the type
-	 * adapter, its armCond a copy of the user's guard, e.g. {@code cnt != 0 && din_valid}) and
-	 * AddBufferedInputs' buffered-value select. The condition is a bool, the arms take the target.
+	 * Types the operands of a ternary: without this case no expression pass looks inside one, the type
+	 * adapters leave its literals untyped and the HDL printers fail on them. Source ternaries are lowered to
+	 * an if before the HDL passes; the ternaries here are the ones passes build:
+	 * GuardedStreamReady's {@code ready = armCond ? 1 : !valid} (BEFORE the type adapter, its armCond a copy of
+	 * the user's guard, e.g. {@code cnt != 0 && din_valid}) and AddBufferedInputs' buffered-value select.
+	 * The condition is a bool, the arms take the target.
 	 */
 	@Override
 	public Expression caseExprTernary(ExprTernary expr) {
@@ -143,13 +141,14 @@ public abstract class AbstractExpressionTransformer extends IrSwitch<Expression>
 			final Expression expr = expressions.get(i);
 			final Expression res = visitExpr(fun.apply(null), expr);
 			if (res != expr) {
-				// remove expr (expr may already have been removed if it is contained in res)
-				expressions.remove(expr);
-
-				// add res to the list
-				// we need to use "add" and not "set" because "expr" was removed from the list
-				// so the list might not be big enough
-				expressions.add(i, res);
+				if (i < expressions.size() && expressions.get(i) == expr) {
+					// Still in place: replace it by index, because remove(expr) searches the whole list for
+					// each element, which is quadratic on an array of hundreds of thousands of constants.
+					expressions.set(i, res);
+				} else {
+					// expr was removed from the list because res contains it: add res where it was
+					expressions.add(i, res);
+				}
 			}
 			i++;
 		}

@@ -6,15 +6,16 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,12 +27,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T210: a sign extension of a ternary is printed ONCE around the ternary, not once per
+ * A sign extension of a ternary is printed ONCE around the ternary, not once per
  * branch. `(int<32>) (x * y)` on two int<16> stream inputs reads each operand through its skid
  * register (`x_valid ? internal_x : x`); with the extension pushed into both branches Yosys could
  * not see that the top bits are copies of the sign and kept a 32x32 multiplier (MulFixed on ECP5:
@@ -44,7 +44,8 @@ public class MulSextTernaryTests {
 	/** `c ? $signed({{16{...` = one extension per ternary branch (the old shape). */
 	private static final Pattern PER_BRANCH = Pattern.compile("\\?\\s*\\$signed\\(\\{\\{16\\{");
 	/** `$signed({{16{(c ? x[15] : y[15])}}, (c ? x : y)})` = one extension around the ternary. */
-	private static final Pattern AROUND = Pattern.compile("\\$signed\\(\\{\\{16\\{\\(\\w+ \\? \\w+\\[15\\] : \\w+\\[15\\]\\)\\}\\}, \\(\\w+ \\? \\w+ : \\w+\\)\\}\\)");
+	private static final Pattern AROUND = Pattern.compile("\\$signed\\(\\{\\{16\\{\\(\\w+ \\? \\w+\\[15\\] : "
+			+ "\\w+\\[15\\]\\)\\}\\}, \\(\\w+ \\? \\w+ : \\w+\\)\\}\\)");
 
 	@Test
 	public void signExtensionWrapsTheTernaryOnce() throws Exception {
@@ -56,14 +57,15 @@ public class MulSextTernaryTests {
 		try {
 			Files.createDirectories(project.resolve("src/com/neosyn/test/bytecode"));
 			writeUtf8(project.resolve(".project"),
-					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t210</name></projectDescription>\n");
+					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+							+ "<projectDescription><name>t210</name></projectDescription>\n");
 			Files.copy(fixture, project.resolve("src/com/neosyn/test/bytecode/MulSextTernaryTest.cg"));
 			Path out = project.resolve("out");
 			String log = run(List.of("java", "-jar", requireLspJar().toString(), "generate", project.toString(),
 					"--target", "verilog", "--output", out.toString()), project);
 			Path v;
 			try (Stream<Path> walk = Files.walk(out)) {
-				v = walk.filter(p -> p.getFileName().toString().equals("MulSextQ.v")).findFirst()
+				v = walk.filter(p -> "MulSextQ.v".equals(p.getFileName().toString())).findFirst()
 						.orElseThrow(() -> new AssertionError("MulSextQ.v not generated\n" + log));
 			}
 			String text = new String(Files.readAllBytes(v), StandardCharsets.UTF_8);

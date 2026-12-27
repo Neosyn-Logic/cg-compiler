@@ -20,7 +20,7 @@ import java.util.function.Supplier;
  * workspace resource set, and the code generators are singletons with per-run fields. The language
  * server runs its custom requests -- IR generation, HDL generation, simulation, the FSM and Graph views
  * -- on pool threads, so without this lock a view refresh could wipe the mappings of a compile in
- * progress: TRAPS T78, AES failing IR generation in the IDE with "Port not found" while the CLI stayed
+ * progress: AES failing IR generation in the IDE with "Port not found" while the CLI stayed
  * clean, reproduced 8/8 by requesting {@code neosyn/getFsm} during {@code neosyn/generateIR}.
  *
  * <p>Taken in ONE layer: the server's handlers ({@code IrGenerationHandler}, {@code HdlGenerationHandler},
@@ -48,10 +48,12 @@ public final class CompilerLock {
 		}
 	}
 
+	/** Takes the lock; pair it with {@link #unlock()} in a {@code finally}. */
 	public static void lock() {
 		LOCK.lock();
 	}
 
+	/** Releases one hold of the lock. */
 	public static void unlock() {
 		LOCK.unlock();
 	}

@@ -113,6 +113,24 @@ public class ArrayWritePortTest extends AbstractVerilogCodegenTest {
 		assertTrue("Verilog: a write port:\n" + v, v.contains("cells[cells_waddr] <= cells_wdata;"));
 	}
 
+	/**
+	 * TRAPS T347: Vivado maps a ported array to LUT RAM only if no read has a literal address;
+	 * `cells[6'h0]` made SHA-256 step 1's 64-word W flip-flops (3314 LUT against 1542). The widened
+	 * literal index of a ported array stays a read through a temporary.
+	 */
+	@Test
+	public void ramReadAtAWidenedLiteralIndexIsNotALiteralInVerilog() throws Exception {
+		generateNetworks("com/neosyn/test/codegen/ArrayLiteralReadWide.cg",
+				"com.neosyn.test.codegen.ArrayLiteralReadWide");
+		for (String task : new String[] { "tab", "tab2" }) {
+			String v = read(DIR + "ArrayLiteralReadWide_" + task + ".v");
+			assertTrue(task + ": a write port:\n" + v, v.contains("cells[cells_waddr] <= cells_wdata;"));
+			assertTrue(task + ": the read exists:\n" + v, v.matches("(?s).*= cells\\[.*"));
+			assertFalse(task + ": the RAM is not read at a bare literal address:\n" + v,
+					v.matches("(?s).*= cells\\[\\d+'h[0-9a-f]+\\].*"));
+		}
+	}
+
 	private void generate() throws Exception {
 		generateNetworks("com/neosyn/test/codegen/ArrayWritePort.cg", "com.neosyn.test.codegen.ArrayWritePort");
 	}

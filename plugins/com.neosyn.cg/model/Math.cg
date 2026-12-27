@@ -43,6 +43,8 @@ task Divide {
  * but a product of two wide operands is one combinational multiplier that can cap
  * Fmax. This primitive REGISTERS the product (1-cycle latency), breaking that path
  * so the tool can place/retime it into the DSP pipeline registers.
+ * It takes ONE pair every 3 clocks and has no input FIFO: feed it from `in stream` ports
+ * (back-pressure) or a std.fifo.SynchronousFIFO, never from bare push inputs (T352).
  *
  * `p = a * b`, signed, full-width (`p` is 2*width bits, so no product bit is lost).
  * `stream` handshake: p is held until the consumer takes it, and the producers

@@ -9,23 +9,6 @@
 
 package com.neosyn.cg.resource;
 
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.Map;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.xtext.EcoreUtil2;
-import org.eclipse.xtext.AbstractRule;
-import org.eclipse.xtext.GrammarUtil;
-import org.eclipse.xtext.RuleCall;
-import org.eclipse.xtext.naming.QualifiedName;
-import org.eclipse.xtext.nodemodel.ICompositeNode;
-import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
-import org.eclipse.xtext.resource.EObjectDescription;
-import org.eclipse.xtext.resource.IEObjectDescription;
-import org.eclipse.xtext.resource.impl.DefaultResourceDescriptionStrategy;
-import org.eclipse.xtext.util.IAcceptor;
-
 import com.google.common.collect.ImmutableMap;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Bundle;
@@ -37,29 +20,43 @@ import com.neosyn.cg.cg.Typedef;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.services.CgPrinter;
 import com.neosyn.models.dpn.InterfaceType;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.xtext.AbstractRule;
+import org.eclipse.xtext.EcoreUtil2;
+import org.eclipse.xtext.GrammarUtil;
+import org.eclipse.xtext.RuleCall;
+import org.eclipse.xtext.naming.QualifiedName;
+import org.eclipse.xtext.nodemodel.ICompositeNode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
+import org.eclipse.xtext.resource.EObjectDescription;
+import org.eclipse.xtext.resource.IEObjectDescription;
+import org.eclipse.xtext.resource.impl.DefaultResourceDescriptionStrategy;
+import org.eclipse.xtext.util.IAcceptor;
 
 /**
  * This class describes a strategy that exports ports and bundle variables. It creates object
  * descriptions with user data that describes the type and value (if any) of variables.
- * 
  */
 public class CgResourceStrategy extends DefaultResourceDescriptionStrategy {
 
 	@Override
-	public boolean createEObjectDescriptions(EObject eObject,
+	public boolean createEObjectDescriptions(EObject object,
 			IAcceptor<IEObjectDescription> acceptor) {
-		if (isInImplicitBundle(eObject)) {
+		if (isInImplicitBundle(object)) {
 			// File-scope declarations are private to their file: the scope provider puts them
 			// in scope for that file only (CgImportedNamespaceScopeProvider
 			// .scopeForFileDeclarations). Exported, a member of the unnamed bundle got the name
 			// `<package>.<member>`, and the implicit same-package import made it resolve from
 			// EVERY file of the package -- depending on load order -- where the back end cannot
 			// compile it: a NullPointerException, "no compiled body" or "Unresolved reference",
-			// instead of "twice cannot be resolved" at the use (user report, 2026-09-28).
+			// instead of "twice cannot be resolved" at the use.
 			return false;
 		}
-		if (eObject instanceof Variable) {
-			Variable variable = (Variable) eObject;
+		if (object instanceof Variable) {
+			Variable variable = (Variable) object;
 			if (CgUtil.isPort(variable)) {
 				createVariable(variable, acceptor);
 			} else {
@@ -70,18 +67,18 @@ public class CgResourceStrategy extends DefaultResourceDescriptionStrategy {
 					createBareEnumLiteral(bundle, variable, acceptor);
 				}
 			}
-		} else if (eObject instanceof Typedef) {
-			Typedef typedef = (Typedef) eObject;
+		} else if (object instanceof Typedef) {
+			Typedef typedef = (Typedef) object;
 			Bundle bundle = EcoreUtil2.getContainerOfType(typedef, Bundle.class);
 			if (bundle != null) {
 				// only bundles export typedefs
 				createTypedef(typedef, acceptor);
 			}
-		} else if (eObject instanceof Inst) {
-			Inst inst = (Inst) eObject;
+		} else if (object instanceof Inst) {
+			Inst inst = (Inst) object;
 			createInst(inst, acceptor);
 		} else {
-			return super.createEObjectDescriptions(eObject, acceptor);
+			return super.createEObjectDescriptions(object, acceptor);
 		}
 
 		// no need to visit contents of variable or typedef
@@ -89,15 +86,15 @@ public class CgResourceStrategy extends DefaultResourceDescriptionStrategy {
 	}
 
 	/**
-	 * Is this object the implicit (file-scope) bundle, or inside it? Recognised by the grammar
+	 * Tells whether this object is the implicit (file-scope) bundle, or inside it. Recognised by the grammar
 	 * rule that parsed it, not by a null name: TopEntitiesLoader names the bundle
 	 * `<file>_pkg` when it instantiates it.
 	 */
-	private static boolean isInImplicitBundle(EObject eObject) {
-		return isImplicitBundle(EcoreUtil2.getContainerOfType(eObject, Bundle.class));
+	private static boolean isInImplicitBundle(EObject object) {
+		return isImplicitBundle(EcoreUtil2.getContainerOfType(object, Bundle.class));
 	}
 
-	/** Is this the implicit (file-scope) bundle of its file? */
+	/** Tells whether this is the implicit (file-scope) bundle of its file. */
 	public static boolean isImplicitBundle(Bundle bundle) {
 		if (bundle == null) {
 			return false;
@@ -138,7 +135,7 @@ public class CgResourceStrategy extends DefaultResourceDescriptionStrategy {
 	}
 
 	/**
-	 * TRAPS T225: a literal of an enum declared in a bundle is exported as `pkg.Bundle.Enum.LIT`,
+	 * A literal of an enum declared in a bundle is exported as `pkg.Bundle.Enum.LIT`,
 	 * so `import pkg.Bundle.*;` reached `Enum.LIT` but not the bare `LIT` -- while a task's own enum
 	 * puts its bare literals in scope (CgScopeProvider.getEnumLiterals) and the docs say both forms
 	 * work. Export the literal a second time as `pkg.Bundle.LIT`, the name a wildcard import of the

@@ -9,10 +9,9 @@
 
 package com.neosyn.cg.internal.compiler;
 
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.models.ir.Expression;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This interface defines a method for a class that can transform a Cx expression into an IR
@@ -21,7 +20,10 @@ import com.neosyn.models.ir.Expression;
  */
 public interface Transformer {
 
-	EObject doSwitch(EObject eObject);
+	/**
+	 * Transforms {@code object} (a statement, expression or declaration) into IR, and returns it.
+	 */
+	EObject doSwitch(EObject object);
 
 	/**
 	 * Transforms the given expression without assigning to a particular target.

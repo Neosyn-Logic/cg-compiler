@@ -9,12 +9,12 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -22,12 +22,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T228: the simulator's std.fifo.SynchronousFIFO model stopped accepting at size - 2 and
+ * The simulator's std.fifo.SynchronousFIFO model stopped accepting at size - 2 and
  * only wrapped correctly for a power-of-two size, so a FIFO of size 1, 2 or 3 hung the simulation
  * ("timed out after 10000000 cycles") while the generated HDL, which holds exactly `size` values,
  * ran. Fixture tools/qa/repro/T228/SmallFifo.cg (size 2), run here with size 1, 2 and 3. The
@@ -60,7 +59,8 @@ public class SmallFifoTests {
 		try {
 			Files.createDirectories(project.resolve("src/t228"));
 			writeUtf8(project.resolve(".project"),
-					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t228</name></projectDescription>\n");
+					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+							+ "<projectDescription><name>t228</name></projectDescription>\n");
 			Path file = project.resolve("src/t228/SmallFifo.cg");
 			writeUtf8(file, source.replace("{size: 2, width: 8}", "{size: " + size + ", width: 8}"));
 			ProcessBuilder pb = new ProcessBuilder(List.of("java", "-jar", requireLspJar().toString(), "simulate",

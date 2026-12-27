@@ -1,0 +1,546 @@
+package com.neosyn.test.golden;
+
+/*
+ * Fixture for the HDL readability tests (VerilogReadabilityTest): each task holds one shape the
+ * printers used to spell with noise.
+ */
+
+// parentheses around a whole value or condition
+task WholeExpr {
+	in u8 a;
+	out u8 o;
+	out bool done;
+	u4 i;
+
+	void loop() {
+		u8 v = a.read();
+		if (v != 0 && i < 8) {
+			i = i + 1;
+		}
+		o.write(v ^ 0x5A);
+		done.write(i == 8);
+	}
+}
+
+// truncations that are part-selects of a variable
+task SliceTrunc {
+	in u16 a;
+	out u8 hi;
+	out u8 lo;
+	out u8 q;
+	u16 size;
+	u4 count;
+	u8 mem[8];
+
+	void loop() {
+		hi.write((u8) (size >> 8));
+		lo.write((u8) (size >> 4));
+		size = a.read();
+		mem[(u3) count] = (u8) size;
+		count = count + 1;
+		q.write(mem[(u3) (count + 1)]);
+	}
+}
+
+// an array indexed by a wider counter: the index is the counter's low bits
+task IndexTrunc {
+	in u8 a;
+	out u8 o;
+	u4 j;
+	u8 w[8];
+
+	void loop() {
+		w[j] = a.read();
+		o.write(w[j]);
+		j++;
+	}
+}
+
+// constant arithmetic left in the code by loop unrolling
+task ConstFold {
+	in u8 a;
+	out u8 o;
+	u8 q[4];
+
+	void loop() {
+		for (u3 i = 0; i < 3; i++) {
+			q[i + 1] = q[i];
+		}
+		q[0] = a.read();
+		o.write(q[3]);
+	}
+}
+
+// a state variable updated on several branches: one next_<var>, no chain of copies
+task NextValue {
+	in bool up;
+	in bool down;
+	out bool full;
+	u3 level;
+
+	void loop() {
+		if (up.read() && level != 7) {
+			level++;
+		} else if (down.read() && level != 0) {
+			level--;
+		} else if (level == 7) {
+			full.write(true);
+		} else if (level == 0) {
+			full.write(false);
+		}
+	}
+}
+
+// a next value read again in the same cycle (`lvl.write(level)` sees the updated level): it
+// keeps one next_<var> temporary, written in each branch
+task NextValueRead {
+	in bool up;
+	in bool down;
+	out u3 lvl;
+	u3 level;
+
+	void loop() {
+		if (up.read() && level != 7) {
+			level++;
+		} else if (down.read() && level != 0) {
+			level--;
+		}
+		lvl.write(level);
+	}
+}
+
+// bits of a variable tested: the bit itself, not a one-bit mask compared to zero
+task BitTest {
+	in u8 a;
+	out bool hi;
+	out bool lo;
+	u12 acc;
+
+	void loop() {
+		acc = acc + a.read();
+		hi.write(acc[11]);
+		if (!acc[3]) {
+			lo.write(true);
+		}
+	}
+}
+
+// a word cut into bytes through a local shifted step by step: each byte is a part-select
+task SplitBytes {
+	properties { type : "combinational" }
+	in u32 din;
+	out u8 b0, b1, b2, b3;
+
+	void loop() {
+		u32 d = din.read;
+		b0.write((u8) (d));
+		d >>= 8; b1.write((u8) (d));
+		d >>= 8; b2.write((u8) (d));
+		d >>= 8; b3.write((u8) (d));
+	}
+}
+
+task OpDecode {
+	in u2 op; in u8 a, b;
+	out u8 r;
+
+	void loop() {
+		u2 o = op.read;
+		u8 x = a.read;
+		u8 y = b.read;
+		if (o == 0) {
+			r.write(x + y);
+		} else if (o == 1) {
+			r.write(x - y);
+		} else if (o == 2) {
+			r.write(x & y);
+		} else {
+			r.write(x | y);
+		}
+	}
+}
+
+task NoElseDecode {
+	properties { type : "combinational" }
+	in u3 sel;
+	out u4 hot;
+
+	void loop() {
+		u4 h = 0;
+		u3 s = sel.read;
+		if (s == 1) {
+			h = 1;
+		} else if (s == 2) {
+			h = 2;
+		} else if (s == 5) {
+			h = 4;
+		}
+		hot.write(h);
+	}
+}
+
+// a function's result read once: the call is printed where it is read, no `*_ret_*` temporary
+task CallInline {
+	properties { type : "combinational" }
+	in u8 a;
+	out u8 o;
+
+	const u8 xtime(u8 b) {
+		return (u8) (b << 1);
+	}
+
+	void loop() {
+		u8 v = a.read;
+		o.write(xtime(xtime(v)) ^ v);
+	}
+}
+
+// a loop on a state variable: the exit guard is the exact negation of the loop guard, so it prints as `else`
+task LoopExit {
+	in u8 a;
+	out u8 o;
+	u8 n;
+
+	void loop() {
+		n = a.read();
+		while (n != 0) {
+			n = n - 1;
+		}
+		o.write(n);
+	}
+}
+
+// HDL readability batch 4: a memory read through a u8 index, a negated comparison, an unrolled loop counter
+task Batch4 {
+	properties { type : "combinational" }
+	in u8 idx;
+	in i8 s;
+	in u4 n;
+	out u8 o;
+	out i16 w;
+	out u8 o2;
+	out bool same;
+	out bool notLast;
+	out bool atLeast;
+	u8 mem[256] = {1, 2, 3};
+
+	void loop() {
+		u8 i = idx.read;
+		i8 sv = s.read;
+		u4 m = n.read;
+		o.write(mem[i]);
+		i16 t = (i16) sv;
+		u3 c;
+		u8 acc = 0;
+		for (c = 0; c < 4; c++) {
+			acc = acc + i;
+		}
+		w.write(t * t);
+		o2.write(acc);
+		same.write(!(m != 5));
+		notLast.write(!(i == acc - 1));
+		atLeast.write(!(i < acc));
+	}
+}
+
+// HDL readability batch 5: a stream output that holds its value until the consumer takes it
+task HeldOut {
+	stream { out u8 dout; }
+	u8 n;
+
+	void loop() {
+		if (n != 9) {
+			dout.write(n);
+			n++;
+		}
+	}
+}
+
+/** Counts the ticks it sees. */
+task Ticks {
+	in push bool tick;
+	out u8 n;
+	u8 c;
+
+	void loop() {
+		if (tick.read) { // a tick
+			c++;
+			n.write(c);
+		}
+	}
+}
+
+/** Forwards bytes while they come. */
+task AvailRead {
+	in push u8 rx;
+	out push u8 data;
+
+	void loop() {
+		while (rx.available) {
+			data.write(rx.read);
+		}
+	}
+}
+
+/** Shifts a byte left, one bit a cycle. */
+task ShlTrunc {
+	out u8 o;
+	u8 sh = 1;
+
+	void loop() {
+		sh = sh << 1;
+		o.write(sh);
+	}
+}
+
+/** Packs two bytes into a word. */
+task PackBytes {
+	in u8 hi, u8 lo;
+	out u16 w;
+
+	void loop() {
+		u8 h = hi.read;
+		u8 l = lo.read;
+		w.write(((u16) h << 8) | l);
+	}
+}
+
+/** Counts down, then says so. */
+task Countdown {
+	out bool done;
+	u4 n = 9;
+
+	void loop() {
+		while (n != 0) {
+			n--;
+		}
+		done.write(true);
+		while (n != 9) {
+			n++;
+		}
+		done.write(false);
+	}
+}
+
+/** Keeps the last four bytes and sends the oldest. */
+task Window {
+	in u8 b;
+	out u8 oldest;
+	u8 win[4];
+
+	void loop() {
+		win[3] = win[2];
+		win[2] = win[1];
+		win[1] = win[0];
+		win[0] = b.read;
+		oldest.write(win[3]);
+	}
+}
+
+/** Shifts a serial bit into a byte, as an I2C or SPI receiver does. */
+task ShiftIn {
+	in bool b;
+	out u8 o;
+	u8 sh;
+
+	void loop() {
+		o.write(sh);
+		sh = (u8) ((sh << 1) | (b.read() ? (u8) 1 : (u8) 0));
+	}
+}
+
+/** Puts a byte in the high half of a word. */
+task PutHigh {
+	in u8 h;
+	out u16 w;
+
+	void loop() {
+		w.write((u16) (((u16) h.read) << 8));
+	}
+}
+
+/** Says whether a byte has its top bit set. */
+task TopBit {
+	in u8 x;
+	out bool top;
+
+	void loop() {
+		u8 v = x.read;
+		top.write((v & 0x80) != 0);
+	}
+}
+
+/** Counts the large values of a signed byte stream, offset by 3. */
+task Magnitude {
+	in i8 a;
+	out u8 m;
+	out bool sign;
+	u8 count;
+
+	void loop() {
+		i8 x = a.read;
+		u8 mag = (u8) x + 3;
+		m.write(mag);
+		if (mag > 100) {
+			count++;
+		}
+		sign.write(mag > count);
+	}
+}
+
+/** Scales a byte by a constant. */
+task Scale {
+	in u8 a;
+	out u16 b;
+	const int K = 3;
+
+	void loop() {
+		b.write((u16) (a.read * K));
+	}
+}
+
+// a nested default write of a datapath local stays (Core8088 boff, S245); the flag's goes
+task HoistKeep {
+	in u8 op;
+	in u16 imm;
+	in bool c;
+	out u16 o;
+	out bool f;
+	out u16 o2;
+	out bool f2;
+
+	void loop() {
+		u8 p = op.read;
+		u16 x = imm.read;
+		bool cc = c.read;
+		u16 off;
+		bool fl;
+		if (p == 1) {
+			if (x[0]) {
+				off = x & 0xff;
+				fl = true;
+			} else {
+				off = 0;
+				fl = false;
+			}
+		} else if (cc) {
+			off = x;
+			fl = true;
+		} else if (x == 5) {
+			off = 0;
+			fl = false;
+		} else {
+			off = 0;
+			fl = false;
+		}
+		o.write(off);
+		f.write(fl);
+		o2.write(off ^ x);
+		f2.write(fl && cc);
+	}
+}
+
+// a register copy given in most branches moves before the chain even when a branch calls a function (Core8088 alu())
+task HoistCopyCall {
+	in u8 op;
+	in u8 a;
+	out u8 o;
+	u8 ip;
+	u8 keep;
+
+	const u8 inc(u8 b) {
+		return (u8) (b + 1);
+	}
+
+	void loop() {
+		u8 p = op.read;
+		u8 v = a.read;
+		u8 nip;
+		u8 nk;
+		if (p == 1) {
+			nip = inc(v);
+			nk = keep;
+		} else if (p == 2) {
+			nip = v;
+			nk = keep;
+		} else if (p == 3) {
+			nip = ip;
+			nk = keep;
+		} else {
+			nip = ip;
+			nk = v;
+		}
+		ip = nip;
+		keep = nk;
+		o.write(nip);
+	}
+}
+
+// a register the chain sets to the same literal in most branches: written once before the chain (Core8088 p1)
+task HoistRegDefault {
+	in u8 op;
+	out u8 o;
+	bool busy;
+	u8 last;
+
+	void loop() {
+		u8 p = op.read;
+		if (p == 1) {
+			busy = true;
+			last = 1;
+		} else if (p == 2) {
+			busy = false;
+			last = 2;
+		} else if (p == 3) {
+			busy = false;
+			last = 3;
+		} else if (p == 4) {
+			busy = false;
+			last = 4;
+		} else {
+			busy = false;
+			last = 0;
+		}
+		o.write(last);
+	}
+}
+
+// a copy of the register the chain branches on (a state register) stays in its branches when a branch calls a function:
+// moved before the chain it lengthened Core8088's enable path (157.5 -> 146.7 MHz)
+task HoistStateCall {
+	in u8 a;
+	out u8 o;
+	u8 ip;
+	u8 keep;
+
+	const u8 inc(u8 b) {
+		return (u8) (b + 1);
+	}
+
+	void loop() {
+		u8 v = a.read;
+		u8 nip;
+		u8 nk;
+		if (ip == 1) {
+			nip = inc(v);
+			nk = keep;
+		} else if (ip == 2) {
+			nip = ip;
+			nk = keep;
+		} else if (ip == 3) {
+			nip = ip;
+			nk = keep;
+		} else {
+			nip = ip;
+			nk = v;
+		}
+		ip = nip;
+		keep = nk;
+		o.write(nip);
+	}
+}
+
+/** Constants only: its Verilog is an include fragment, not a module (T361). */
+bundle GoldenVectors {
+	int<32> x[4] = {1, 2, 3, 4};
+}

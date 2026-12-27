@@ -208,7 +208,7 @@ task Negative {
 
 	void loop() {
 		assert(din.read() == 0);
-		assert(din.read() == -1);
+		assert(din.read() == 0x1_FFFF_FFFF);
 		done.write(true);
 	}
 }

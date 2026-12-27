@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,12 +28,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T205: a constant local inlined by the HDL back ends kept the literal's own width. {@code u4 m = 1}
+ * A constant local inlined by the HDL back ends kept the literal's own width. {@code u4 m = 1}
  * became the 1-bit literal 1, so {@code ~m} was one bit wide and {@code (r & ~m) | (b & m)} kept only bit 0
  * -- in the generated Verilog AND VHDL; the simulator was right. Fixture tools/qa/repro/T205 drives the
  * compiler's own test-vector testbench. Each HDL leg is skipped when its simulator is not installed.
@@ -78,7 +77,8 @@ public class InlinedConstantWidthTests {
 			String i = run(imp, out);
 			String m = run(List.of("ghdl", "-m", "--std=08", "--workdir=w", "MaskMerge_tb"), out);
 			assertTrue("ghdl build failed\n" + i + m, lastExit == 0);
-			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "MaskMerge_tb", "--stop-time=10us"), out));
+			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "MaskMerge_tb", "--stop-time=10us"),
+					out));
 		} finally {
 			deleteRecursive(project);
 		}
@@ -100,7 +100,8 @@ public class InlinedConstantWidthTests {
 		Path project = Files.createTempDirectory("t205-");
 		Files.createDirectories(project.resolve("src/t205"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t205</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t205</name></projectDescription>\n");
 		Files.copy(fixture, project.resolve("src/t205/MaskMerge.cg"));
 		return project;
 	}

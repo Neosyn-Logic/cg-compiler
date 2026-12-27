@@ -9,13 +9,6 @@
 
 package com.neosyn.cg.internal.services;
 
-import java.util.HashSet;
-import java.util.Set;
-
-import org.eclipse.core.resources.IFile;
-import org.eclipse.core.resources.IMarker;
-import org.eclipse.core.runtime.CoreException;
-
 import com.neosyn.core.NeosynCore;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.Entity;
@@ -24,19 +17,25 @@ import com.neosyn.models.dpn.State;
 import com.neosyn.models.dpn.Transition;
 import com.neosyn.models.graph.Edge;
 import com.neosyn.models.graph.Vertex;
+import java.util.HashSet;
+import java.util.Set;
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IMarker;
+import org.eclipse.core.runtime.CoreException;
 
 /**
  * This class defines a simple edge-coloring BFS implementation.
- * 
  */
 public class EdgeColoring {
 
+	/** Type of the markers that show which lines run in the same cycle. */
 	public static final String TYPE = "com.neosyn.cg.cycleIndicator";
 
 	private IFile file;
 
 	private Set<Vertex> visited;
 
+	/** Creates a coloring with nothing visited yet. */
 	public EdgeColoring() {
 		visited = new HashSet<>();
 	}
@@ -65,6 +64,11 @@ public class EdgeColoring {
 		}
 	}
 
+	/**
+	 * Marks the lines of each cycle of the entity's state machine, if it has one and a file.
+	 *
+	 * @param entity an IR entity
+	 */
 	public void visit(Entity entity) {
 		this.file = entity.getFile();
 		if (file == null) {
@@ -86,7 +90,7 @@ public class EdgeColoring {
 
 		for (Vertex succ : vertex.getSuccessors()) {
 			if (!visited.contains(succ)) {
-				// only visits successor if it has not been visited yet
+				// A vertex reached by two paths is colored once.
 				visit(succ, index);
 			}
 		}

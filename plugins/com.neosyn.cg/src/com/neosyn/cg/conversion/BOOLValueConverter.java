@@ -16,13 +16,8 @@ import org.eclipse.xtext.util.Strings;
 
 /**
  * This class defines a value converter for BOOL rule.
- * 
  */
 public class BOOLValueConverter extends AbstractLexerBasedConverter<Boolean> {
-
-	public BOOLValueConverter() {
-		super();
-	}
 
 	@Override
 	protected String toEscapedString(Boolean value) {
@@ -32,11 +27,10 @@ public class BOOLValueConverter extends AbstractLexerBasedConverter<Boolean> {
 	@Override
 	public Boolean toValue(String string, INode node) {
 		if (Strings.isEmpty(string)) {
-			throw new ValueConverterException(
-					"Couldn't convert empty string to boolean", node, null);
+			throw new ValueConverterException("Couldn't convert empty string to boolean", node, null);
 		}
 
-		return ("true".equals(string));
+		return "true".equals(string);
 	}
 
 	@Override

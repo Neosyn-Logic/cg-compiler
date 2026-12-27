@@ -12,6 +12,8 @@ package com.neosyn.neosynide.internal.generators.verilog
 
 import com.neosyn.models.ir.ExprBinary
 import com.neosyn.models.ir.ExprInt
+import com.neosyn.models.ir.ExprTypeConv
+import com.neosyn.neosynide.internal.generators.HdlText
 import com.neosyn.neosynide.internal.generators.AssertText
 import com.neosyn.core.IPathResolver
 import com.neosyn.core.IProperties
@@ -23,6 +25,7 @@ import com.neosyn.models.ir.BlockIf
 import com.neosyn.models.ir.BlockWhile
 import com.neosyn.models.ir.ExprVar
 import com.neosyn.models.ir.Expression
+import com.neosyn.models.ir.OpBinary
 import com.neosyn.models.ir.InstAssign
 import com.neosyn.models.ir.InstCall
 import com.neosyn.models.ir.InstLoad
@@ -35,17 +38,22 @@ import com.neosyn.models.ir.TypeArray
 import com.neosyn.models.ir.TypeFloat
 import com.neosyn.models.ir.TypeInt
 import com.neosyn.models.ir.TypeString
+import com.neosyn.models.ir.OpUnary
+import com.neosyn.models.ir.ExprUnary
 import com.neosyn.models.ir.Var
+import com.neosyn.models.ir.util.ArrayFileSource
 import com.neosyn.models.ir.util.TypeUtil
 import com.neosyn.neosynide.internal.generators.PrintFormat
 import com.neosyn.models.ir.util.ValueUtil
 import com.neosyn.models.util.EcoreHelper
 import com.neosyn.neosynide.internal.generators.Namer
+import com.neosyn.neosynide.internal.generators.SourceMap
 import java.util.ArrayList
 import java.util.List
 import java.util.WeakHashMap
 import org.eclipse.emf.ecore.EObject
 import org.eclipse.xtend2.lib.StringConcatenation
+import static extension com.neosyn.neosynide.internal.generators.GeneratorExtensions.fsmRegister
 
 /**
  * This class prints Verilog code from IR.
@@ -82,6 +90,66 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		this.pathResolver = pathResolver
 	}
 
+	// HDL readability: the calls printed where their temporary is read (InlinedCalls), for the
+	// procedure being printed
+	var java.util.Map<Var, InstCall> inlinedCalls = newHashMap
+
+	/** Starts printing {@code procedure}'s statements: decides which calls are printed at their read. */
+	def beginProcedure(Procedure procedure) {
+		inlinedCalls = InlinedCalls.of(procedure)
+		guardCommentLine = -1
+		dropSelfGoto = currentState !== null && procedure.eAllContents.exists[o |
+			o instanceof com.neosyn.models.ir.Instruction && !(o instanceof Goto && (o as Goto).target === currentState)]
+	}
+
+	/**
+	 * The state whose item of the CLOCKED FSM case is being printed, else null. A body there that
+	 * goes back to this same state prints no `FSM <= <state>;`: the state register holds its value
+	 * anyway (HDL readability). Unless the jump is all the body does -- an empty `begin end` branch
+	 * would read worse than the jump.
+	 */
+	var com.neosyn.models.dpn.State currentState = null
+	var boolean dropSelfGoto = false
+
+	def setCurrentState(com.neosyn.models.dpn.State state) {
+		currentState = state
+		dropSelfGoto = false
+	}
+
+	/** The source line whose comments were just printed under an action's guard: not printed again above its first statement. */
+	var int guardCommentLine = -1
+
+	/**
+	 * The source comments of {@code line}, for printing right under the `if (guard) begin // line N` that
+	 * implements it (the comment is on that line, or just above it). The first statement of the body
+	 * on the same line then does not print them again.
+	 */
+	def List<String> guardComments(Procedure procedure, int line) {
+		val result = new ArrayList<String>
+		val entity = EcoreHelper.getContainerOfType(procedure, Entity)
+		val comments = if (entity === null || line <= 0) null else entity.properties.getAsJsonObject(IProperties.PROP_COMMENTS)
+		val lines = if (comments === null) null else comments.getAsJsonArray(String.valueOf(line))
+		if (lines !== null) {
+			for (l : lines) result += l.asString
+		}
+		guardCommentLine = if (result.empty) -1 else line
+		result
+	}
+
+	/** The locals of {@code procedure} that are declared: all but the temporaries of inlined calls. */
+	def List<Var> declaredLocals(Procedure procedure) {
+		val inlined = InlinedCalls.of(procedure)
+		procedure.locals.filter[v | !inlined.containsKey(v)].toList
+	}
+
+	override caseExprVar(ExprVar expr) {
+		val call = inlinedCalls.get(expr.use.variable)
+		if (call !== null) {
+			return '''«namer.getSafeName(call.procedure.name)»(«printCallParams(call)»)'''
+		}
+		super.caseExprVar(expr)
+	}
+
 	def resetWriteForwarding() {
 		pendingStoreArray = null
 		pendingStoreIndexExpr = null
@@ -107,6 +175,10 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 	 * the flat chain it is. See {@link #elseIfOf} for when it is left nested.
 	 */
 	def private CharSequence printIf(BlockIf block) {
+		val chain = caseChain(block)
+		if (chain !== null) {
+			return printCase(chain)
+		}
 		val nested = elseIfOf(block)
 		// Write-forwarding is scoped to the arms (TRAPS T269). A store on the then arm never runs in
 		// the same cycle as a load on the else arm, but it was still pending when the else arm
@@ -118,7 +190,7 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		val array = pendingStoreArray
 		val index = pendingStoreIndexExpr
 		val value = pendingStoreValueExpr
-		val condition = doSwitch(block.condition)
+		val condition = HdlText.bare(doSwitch(block.condition))
 		val thenText = doSwitch(block.thenBlocks)
 		pendingStoreArray = array
 		pendingStoreIndexExpr = index
@@ -129,7 +201,7 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		if («condition») begin
 		  «thenText»
 		«IF nested !== null»
-		end else «elseText»
+		end else «SourceMap.stmt(nested, elseText)»
 		«ELSEIF block.elseRequired»
 		end else begin
 		  «elseText»
@@ -137,6 +209,108 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		«ELSE»
 		end
 		«ENDIF»'''
+	}
+
+	/**
+	 * An `if` / `else if` chain that compares ONE variable to distinct constants prints as a `case`
+	 * (HDL readability):
+	 *
+	 * <pre>
+	 * case (state)
+	 *   2'h0: begin ... end
+	 *   2'h1: begin ... end
+	 *   2'h2: begin ... end
+	 *   default: begin ... end
+	 * endcase
+	 * </pre>
+	 *
+	 * The arms of the chain are the `if` and the `else if`s {@link #elseIfOf} would print flat; the
+	 * chain stops at the first condition that is not `v == literal` and the rest is the `default`.
+	 * Exact: every condition is {@code v == c} with the same scalar int variable {@code v} and an int
+	 * literal {@code c} of exactly {@code v}'s width (no extension, so signedness cannot matter), the
+	 * {@code c} all distinct -- at most one arm can match, so the case's first match is the chain's.
+	 * No statement runs between two conditions, so {@code v} is the same in each. A {@code v} with an
+	 * X or Z bit makes every {@code ==} X (not taken) and matches no case item (a literal has no X):
+	 * both go to the final else / default. Three arms at least: two read as well as an if. Without a
+	 * final else the case still gets an empty `default` (no Verilator CASEINCOMPLETE).
+	 */
+	def private List<BlockIf> caseChain(BlockIf block) {
+		val List<BlockIf> arms = newArrayList
+		val values = new java.util.HashSet<java.math.BigInteger>
+		var Var subject = null
+		var BlockIf cur = block
+		while (cur !== null) {
+			val cond = cur.condition
+			var Var v = null
+			var ExprInt c = null
+			if (cond instanceof ExprBinary && (cond as ExprBinary).op == OpBinary.EQ) {
+				val b = cond as ExprBinary
+				if (b.e1 instanceof ExprVar && b.e2 instanceof ExprInt) {
+					v = (b.e1 as ExprVar).use.variable
+					c = b.e2 as ExprInt
+				} else if (b.e2 instanceof ExprVar && b.e1 instanceof ExprInt) {
+					v = (b.e2 as ExprVar).use.variable
+					c = b.e1 as ExprInt
+				}
+			}
+			val ok = v !== null && (subject === null || v === subject) && v.type instanceof TypeInt
+					&& c.computedType instanceof TypeInt && (c.computedType as TypeInt).size == (v.type as TypeInt).size
+					&& !values.contains(c.value)
+			if (!ok) {
+				cur = null
+			} else {
+				subject = v
+				values.add(c.value)
+				arms.add(cur)
+				cur = elseIfOf(cur)
+			}
+		}
+		if (arms.size < 3) null else arms
+	}
+
+	def private CharSequence printCase(List<BlockIf> arms) {
+		val first = arms.head.condition as ExprBinary
+		val subjectText = HdlText.bare(doSwitch(if (first.e1 instanceof ExprVar) first.e1 else first.e2))
+		val last = arms.get(arms.size - 1)
+		// write-forwarding is scoped to the arms, as in printIf (TRAPS T269)
+		val array = pendingStoreArray
+		val index = pendingStoreIndexExpr
+		val value = pendingStoreValueExpr
+		val List<CharSequence> items = newArrayList
+		for (arm : arms) {
+			val b = arm.condition as ExprBinary
+			val literal = if (b.e1 instanceof ExprInt) b.e1 else b.e2
+			pendingStoreArray = array
+			pendingStoreIndexExpr = index
+			pendingStoreValueExpr = value
+			val body = doSwitch(arm.thenBlocks)
+			val item = '''
+			«doSwitch(literal)»: begin
+			  «body»
+			end'''
+			items.add(if (arm === arms.head) item else SourceMap.stmt(arm, item))
+		}
+		var CharSequence otherwise = null
+		if (last.elseRequired) {
+			pendingStoreArray = array
+			pendingStoreIndexExpr = index
+			pendingStoreValueExpr = value
+			otherwise = doSwitch(last.elseBlocks)
+		}
+		resetWriteForwarding()
+		'''
+		case («subjectText»)
+		  «FOR item : items»
+		  «item»
+		  «ENDFOR»
+		  «IF otherwise !== null»
+		  default: begin
+		    «otherwise»
+		  end
+		  «ELSE»
+		  default: ;
+		  «ENDIF»
+		endcase'''
 	}
 
 	/**
@@ -165,7 +339,7 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 
 	override caseBlockWhile(BlockWhile block)
 		'''
-		«printComments(block, block.lineNumber)»while («doSwitch(block.condition)») begin
+		«printComments(block, block.lineNumber)»while («HdlText.bare(doSwitch(block.condition))») begin
 		  «doSwitch(block.blocks)»
 		  «doSwitch(block.joinBlock)»
 		end
@@ -173,8 +347,28 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 
 	override caseInstAssign(InstAssign assign) {
 		'''
-		«printComments(assign, assign.lineNumber)»«namer.getName(assign.target.variable)» = «doSwitch(assign.value)»;
+		«printComments(assign, assign.lineNumber)»«namer.getName(assign.target.variable)» = «printValue(assign.value)»;
 		'''
+	}
+
+	/**
+	 * The value of an assignment without the parentheses around all of it (`i <= i + 4'h1;`,
+	 * HDL readability; see {@link HdlText#bare}). A comparison or a logical operator keeps them:
+	 * `done <= (i == 4'h8);` reads better than `done <= i == 4'h8;`.
+	 */
+	def private CharSequence printValue(Expression value) {
+		val text = doSwitch(value)
+		if (value instanceof ExprBinary) {
+			val op = (value as ExprBinary).op
+			if (op.isComparison || op == OpBinary.LOGIC_AND || op == OpBinary.LOGIC_OR) {
+				return text
+			}
+		}
+		// a negated comparison prints as the opposite comparison (VerilogExpressionPrinter): keeps its parentheses too
+		if (value instanceof ExprUnary && (value as ExprUnary).op == OpUnary.LOGIC_NOT && !text.toString.startsWith("!")) {
+			return text
+		}
+		HdlText.bare(text)
 	}
 
 	override caseInstCall(InstCall call) {
@@ -240,12 +434,15 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 			$display(«printDisplayParams(call.arguments)»);
 			// synthesis translate_on
 			'''
+		} else if (call.target !== null && inlinedCalls.get(call.target.variable) === call) {
+			// printed where its temporary is read (InlinedCalls)
+			''''''
 		} else {
 			'''
 			«IF call.target === null»
-			«namer.getSafeName(call.procedure.name)»(«printCallParams(call.arguments)»);
+			«namer.getSafeName(call.procedure.name)»(«printCallParams(call)»);
 			«ELSE»
-			«namer.getName(call.target.variable)» = «namer.getSafeName(call.procedure.name)»(«printCallParams(call.arguments)»);
+			«namer.getName(call.target.variable)» = «namer.getSafeName(call.procedure.name)»(«printCallParams(call)»);
 			«ENDIF»
 			'''
 		}
@@ -255,7 +452,7 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		if (instReturn.value !== null) {
 			val procedure = EcoreHelper.getContainerOfType(instReturn, Procedure)
 			'''
-			«namer.getSafeName(procedure.name)» = «doSwitch(instReturn.value)»;
+			«namer.getSafeName(procedure.name)» = «printValue(instReturn.value)»;
 			'''
 		}
 	}
@@ -295,7 +492,10 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 			if (instr.target === null) {
 				return ''''''
 			}
-			'''FSM <= «instr.target.name»;'''
+			if (dropSelfGoto && instr.target === currentState) {
+				return ''''''
+			}
+			'''«instr.target.fsmRegister» <= «instr.target.name»;'''
 		}
 	}
 
@@ -327,7 +527,7 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		}
 
 		'''
-		«printComments(store, store.lineNumber)»«namer.getName(target)»«printIndexes(target.type, store.indexes)» «IF !blocking»<«ENDIF»= «doSwitch(value)»;
+		«printComments(store, store.lineNumber)»«namer.getName(target)»«printIndexes(target.type, store.indexes)» «IF !blocking»<«ENDIF»= «printValue(value)»;
 		'''
 	}
 
@@ -356,10 +556,15 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 	override caseVar(Var variable) {
 		val name = namer.getName(variable)
 		if (variable.type.array) {
-			'''«doSwitch((variable.type as TypeArray).elementType)» «name» «doSwitch(variable.type)»'''
+			'''«typed(doSwitch((variable.type as TypeArray).elementType), name)» «doSwitch(variable.type)»'''
 		} else {
-			'''«doSwitch(variable.type)» «name»'''
+			typed(doSwitch(variable.type), name)
 		}
+	}
+
+	/** `[7 : 0] x`; a one-bit type prints no range, and then no gap either: `x`, never `  x`. */
+	def String typed(CharSequence type, CharSequence name) {
+		if (type === null || type.length == 0) name.toString else type + " " + name
 	}
 
 	def private copyArray(Var target, Expression index, Var source) {
@@ -379,10 +584,40 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 
 	def doSwitch(List<? extends EObject> objects)
 		'''
-		«FOR eObject : objects»
-			«doSwitch(eObject)»
+		«FOR i : 0 ..< objects.size»
+			«IF !isDeadStore(objects, i)»
+				«SourceMap.stmt(objects.get(i), doSwitch(objects.get(i)))»
+			«ENDIF»
 		«ENDFOR»
 		'''
+
+	/**
+	 * An assignment directly followed by another assignment to the same variable whose value does not read it
+	 * is never seen (`c = 3'h0; c = 3'h0;`, from `u3 c;` then `for (c = 0; ...)`): straight-line, same block,
+	 * the later write wins and nothing reads the variable in between. Blocking `=` and non-blocking `<=` alike.
+	 */
+	def private boolean isDeadStore(List<? extends EObject> objects, int i) {
+		if (i + 1 >= objects.size) return false
+		val target = ScalarWrite.target(objects.get(i))
+		if (target === null || ScalarWrite.target(objects.get(i + 1)) !== target) return false
+		if (inlinedCalls.containsKey(target)) return false
+		return !readsVar(ScalarWrite.value(objects.get(i + 1)), target)
+	}
+
+	def private boolean readsVar(Expression e, Var v) {
+		if (e instanceof ExprVar) {
+			val read = e.use.variable
+			// an inlined call prints as its call: its arguments are read there
+			if (read === v || inlinedCalls.containsKey(read)) return true
+		}
+		for (x : e.eAllContents.toIterable) {
+			if (x instanceof ExprVar) {
+				val read = x.use.variable
+				if (read === v || inlinedCalls.containsKey(read)) return true
+			}
+		}
+		return false
+	}
 	
 	/**
 	 * Whether this array's data is emitted INLINE into the module rather than into a side
@@ -442,6 +677,15 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 			return '''initial $readmemh("«getAbsoluteHexPath(entity, variable.name)»", «name»);'''
 		}
 
+		val fileSource = ArrayFileSource.of(entity, variable)
+		if (fileSource !== null) {
+			// T369: `= file("w1.hex")` -- the user's own file is copied next to this module
+			// (VerilogCodeGenerator.printHexFiles) and read back at time 0, instead of printing
+			// every element. The path is relative: run the simulator in the folder that holds
+			// the .v and the .hex.
+			return '''initial $readmemh("«ArrayFileSource.getOutputName(entity, variable)»", «name»);'''
+		}
+
 		val size = TypeUtil.getSize(type.elementType)
 		val text = new VerilogHexPrinter(size).doSwitch(value).toString.trim
 		if (text.empty) {
@@ -469,12 +713,15 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		path.substring(0, path.lastIndexOf('.')) + "_" + varName + ".hex"
 	}
 
-	def private printCallParams(List<Expression> arguments) {
-		if (arguments.empty) {
-			"1'b1"
-		} else {
-			'''«FOR expr : arguments SEPARATOR ", "»«doSwitch(expr)»«ENDFOR»'''
-		}
+	/**
+	 * The call's arguments, then the module state the callee takes as inputs (TRAPS T334,
+	 * {@link SensitivityInputs}): so `always @(*)` re-runs when that state changes.
+	 */
+	def private printCallParams(InstCall call) {
+		val arguments = call.arguments
+		val state = SensitivityInputs.ofFunction(call.procedure).map[v|SensitivityInputs.argument(namer, v)]
+		val first = if (arguments.empty) "1'b1" else '''«FOR expr : arguments SEPARATOR ", "»«doSwitch(expr)»«ENDFOR»'''
+		'''«first»«FOR arg : state», «arg»«ENDFOR»'''
 	}
 
 	/**
@@ -524,6 +771,10 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 	}
 
 	def printComments(EObject obj, int lineNumber) {
+		if (lineNumber == guardCommentLine) {
+			guardCommentLine = -1
+			return null
+		}
 		val entity = EcoreHelper.getContainerOfType(obj, Entity)
 		val comments = entity.properties.getAsJsonObject(IProperties.PROP_COMMENTS)
 		if (comments !== null) {
@@ -564,9 +815,10 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 	}
 	
 	def printFunction(Procedure procedure) {
+		beginProcedure(procedure)
 		'''	
-		function «doSwitch(procedure.returnType)» «namer.getSafeName(procedure.name)»(«IF procedure.parameters.empty»input _dummy«ELSE»«FOR param : procedure.parameters SEPARATOR ', '»input «doSwitch(param)»«ENDFOR»«ENDIF»);
-		  «FOR local : procedure.locals»
+		function «typed(doSwitch(procedure.returnType), namer.getSafeName(procedure.name))»(«IF procedure.parameters.empty»input _dummy«ELSE»«FOR param : procedure.parameters SEPARATOR ', '»input «doSwitch(param)»«ENDFOR»«ENDIF»«FOR v : SensitivityInputs.ofFunction(procedure)», «SensitivityInputs.declaration(this, namer, v)»«ENDFOR»);
+		  «FOR local : declaredLocals(procedure)»
 		  reg «doSwitch(local)»;
 		  «ENDFOR»
 		  begin
@@ -595,10 +847,21 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 				} else {
 					'''[{«indexes.map[index|doSwitch(index)].join(', ')»}]'''
 				}
+			} else if (firstIndex instanceof ExprTypeConv && (firstIndex as ExprTypeConv).typeName == "unsigned"
+					&& (firstIndex as ExprTypeConv).expr instanceof ExprVar
+					&& unsignedScalar(((firstIndex as ExprTypeConv).expr as ExprVar).use.variable.type)) {
+				// an index is a number: `$unsigned(index)` of an unsigned `index` is `index`
+				'''[«doSwitch((firstIndex as ExprTypeConv).expr)»]'''
+			} else if (HdlText.constantIndex(firstIndex) !== null) {
+				'''[«HdlText.indexText(HdlText.constantIndex(firstIndex), false)»]'''
 			} else {
 				'''[«doSwitch(firstIndex)»]'''
 			}
 		}
+	}
+
+	def private static boolean unsignedScalar(Type type) {
+		type instanceof TypeInt && !(type as TypeInt).signed
 	}
 
 	/** ((i0) * D1 + (i1)) * D2 + (i2) ...: the unsized literals make the index arithmetic 32 bits wide. */
@@ -627,6 +890,25 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 		}
 	}
 
+	/**
+	 * A C⏚ {@code int} constant, as a person writes it: {@code localparam integer N = 4;}, exactly
+	 * {@code localparam signed [31 : 0] N = 32'sh4;} (an integer is signed, 32 bits; N[31] still
+	 * selects its sign bit). Not a bare {@code localparam N = 4;}: its width is not fixed, and a
+	 * linter refuses it in a concatenation (Verilator WIDTHCONCAT).
+	 * Null for any other constant, which keeps its declared width.
+	 */
+	def private String plainInteger(Var variable) {
+		val type = variable.type
+		val value = variable.initialValue
+		if (type instanceof TypeInt && (type as TypeInt).signed && (type as TypeInt).size == 32 && value instanceof ExprInt) {
+			val v = (value as ExprInt).value
+			if (v.bitLength < 32) {
+				return v.toString
+			}
+		}
+		null
+	}
+
 	def printStateVar(Entity entity, Var variable) {
 		val name = namer.getName(variable)
 
@@ -636,6 +918,8 @@ class VerilogIrPrinter extends VerilogExpressionPrinter {
 			«IF variable.type.array»
 				«printArrayInit(entity, variable, name)»
 			«ENDIF»
+		«ELSEIF plainInteger(variable) !== null»
+			localparam integer «name» = «plainInteger(variable)»;
 		«ELSE»
 			localparam «doSwitch(variable)» = «printInitialValue(variable)»;
 		«ENDIF»

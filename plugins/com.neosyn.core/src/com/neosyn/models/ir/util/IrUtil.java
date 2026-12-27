@@ -9,14 +9,6 @@
 
 package com.neosyn.models.ir.util;
 
-import java.util.Collection;
-import java.util.List;
-
-import org.eclipse.emf.common.util.TreeIterator;
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -28,6 +20,12 @@ import com.neosyn.models.ir.IrFactory;
 import com.neosyn.models.ir.Use;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.util.EcoreHelper;
+import java.util.Collection;
+import java.util.List;
+import org.eclipse.emf.common.util.TreeIterator;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
 
 /**
  * This class contains several methods to help the manipulation of EMF models.
@@ -35,8 +33,18 @@ import com.neosyn.models.util.EcoreHelper;
  * @author Herve Yviquel
  * 
  */
-public class IrUtil {
+public final class IrUtil {
 
+	private IrUtil() {
+		// Static helpers only.
+	}
+
+	/**
+	 * Returns a JSON array that holds the given objects.
+	 *
+	 * @param objects the objects to put in the array
+	 * @return a JSON array
+	 */
 	public static JsonArray array(Iterable<?> objects) {
 		JsonArray array = new JsonArray();
 		for (Object obj : objects) {
@@ -45,6 +53,12 @@ public class IrUtil {
 		return array;
 	}
 
+	/**
+	 * Returns a JSON array that holds the given objects.
+	 *
+	 * @param objects the objects to put in the array
+	 * @return a JSON array
+	 */
 	public static JsonArray array(Object... objects) {
 		JsonArray array = new JsonArray();
 		for (Object obj : objects) {
@@ -56,12 +70,12 @@ public class IrUtil {
 	/**
 	 * Returns a deep copy of the given objects, and updates def/use chains.
 	 * 
-	 * @param eObjects
+	 * @param elements
 	 *            A Collection of objects
 	 * @return a deep copy of the given objects with def/use chains correctly updated
 	 */
-	public static <T extends EObject> Collection<T> copy(Collection<T> eObjects) {
-		return copy(new Copier(), eObjects, true);
+	public static <T extends EObject> Collection<T> copy(Collection<T> elements) {
+		return copy(new Copier(), elements, true);
 	}
 
 	/**
@@ -71,20 +85,20 @@ public class IrUtil {
 	 * 
 	 * @param copier
 	 *            A Copier instance
-	 * @param eObjects
+	 * @param elements
 	 *            A Collection of objects
 	 * @param copyReferences
 	 *            Flag to control if references must be copied
 	 * @return a deep copy of the given objects with def/use chains correctly updated
 	 */
-	public static <T extends EObject> Collection<T> copy(Copier copier, Collection<T> eObjects,
+	public static <T extends EObject> Collection<T> copy(Copier copier, Collection<T> elements,
 			boolean copyReferences) {
-		Collection<T> result = copier.copyAll(eObjects);
+		Collection<T> result = copier.copyAll(elements);
 		if (copyReferences) {
 			copier.copyReferences();
 		}
 
-		TreeIterator<EObject> it = EcoreUtil.getAllContents(eObjects);
+		TreeIterator<EObject> it = EcoreUtil.getAllContents(elements);
 		while (it.hasNext()) {
 			EObject object = it.next();
 
@@ -112,12 +126,12 @@ public class IrUtil {
 	 * 
 	 * @param copier
 	 *            A Copier instance
-	 * @param eObject
+	 * @param element
 	 *            The EObject to copy
 	 * @return a deep copy of the given object with uses correctly updated
 	 */
-	public static <T extends EObject> T copy(Copier copier, T eObject) {
-		return copy(copier, eObject, true);
+	public static <T extends EObject> T copy(Copier copier, T element) {
+		return copy(copier, element, true);
 	}
 
 	/**
@@ -127,20 +141,20 @@ public class IrUtil {
 	 * 
 	 * @param copier
 	 *            A Copier instance
-	 * @param eObject
+	 * @param element
 	 *            The EObject to copy
 	 * @param copyReferences
 	 *            Flag to control if references must be copied
 	 * @return a deep copy of the given object with uses correctly updated
 	 */
-	public static <T extends EObject> T copy(Copier copier, T eObject, boolean copyReferences) {
+	public static <T extends EObject> T copy(Copier copier, T element, boolean copyReferences) {
 		@SuppressWarnings("unchecked")
-		T result = (T) copier.copy(eObject);
+		T result = (T) copier.copy(element);
 		if (copyReferences) {
 			copier.copyReferences();
 		}
 
-		TreeIterator<EObject> it = EcoreUtil.getAllContents(eObject, true);
+		TreeIterator<EObject> it = EcoreUtil.getAllContents(element, true);
 		while (it.hasNext()) {
 			EObject object = it.next();
 
@@ -165,12 +179,12 @@ public class IrUtil {
 	/**
 	 * Returns a deep copy of the given object, and updates def/use chains.
 	 * 
-	 * @param eObject
+	 * @param element
 	 *            The EObject to copy
 	 * @return a deep copy of the given object with uses correctly updated
 	 */
-	public static <T extends EObject> T copy(T eObject) {
-		return copy(new Copier(), eObject);
+	public static <T extends EObject> T copy(T element) {
+		return copy(new Copier(), element);
 	}
 
 	/**
@@ -178,38 +192,38 @@ public class IrUtil {
 	 * is set to true, referenced objects will be duplicated in the same time their referrer will
 	 * be.
 	 * 
-	 * @param eObject
+	 * @param element
 	 *            The EObject to copy
 	 * @param copyReferences
 	 *            Flag to control if references must be copied
 	 * @return a deep copy of the given object with uses correctly updated
 	 */
-	public static <T extends EObject> T copy(T eObject, boolean copyReferences) {
-		return copy(new Copier(), eObject, copyReferences);
+	public static <T extends EObject> T copy(T element, boolean copyReferences) {
+		return copy(new Copier(), element, copyReferences);
 	}
 
 	/**
 	 * Removes the def/use chains of the given object, and then removes the object itself from its
 	 * container.
 	 * 
-	 * @param eObject
+	 * @param element
 	 *            an EObject
 	 */
-	public static void delete(EObject eObject) {
-		removeUses(eObject);
-		removeDefs(eObject);
-		EcoreUtil.remove(eObject);
+	public static void delete(EObject element) {
+		removeUses(element);
+		removeDefs(element);
+		EcoreUtil.remove(element);
 	}
 
 	/**
 	 * Deletes the given objects, and updates the def/use chains.
 	 * 
-	 * @param objects
+	 * @param elements
 	 *            a list of objects
 	 */
-	public static void delete(List<? extends EObject> eObjects) {
-		while (!eObjects.isEmpty()) {
-			delete(eObjects.get(0));
+	public static void delete(List<? extends EObject> elements) {
+		while (!elements.isEmpty()) {
+			delete(elements.get(0));
 		}
 	}
 
@@ -336,6 +350,12 @@ public class IrUtil {
 		}
 	}
 
+	/**
+	 * Returns a JSON object built from alternating keys and values.
+	 *
+	 * @param args key, value, key, value, ...
+	 * @return a JSON object
+	 */
 	public static JsonObject obj(Object... args) {
 		JsonObject object = new JsonObject();
 		for (int i = 0; i < args.length - 1; i += 2) {
@@ -347,11 +367,11 @@ public class IrUtil {
 	/**
 	 * Removes the defs present in the given object.
 	 * 
-	 * @param eObject
+	 * @param element
 	 *            an EObject
 	 */
-	public static void removeDefs(EObject eObject) {
-		for (Def def : EcoreHelper.getObjects(eObject, Def.class)) {
+	public static void removeDefs(EObject element) {
+		for (Def def : EcoreHelper.getObjects(element, Def.class)) {
 			def.setVariable(null);
 		}
 	}
@@ -359,11 +379,11 @@ public class IrUtil {
 	/**
 	 * Removes the uses present in the given object.
 	 * 
-	 * @param eObject
+	 * @param element
 	 *            an EObject
 	 */
-	public static void removeUses(EObject eObject) {
-		for (Use use : EcoreHelper.getObjects(eObject, Use.class)) {
+	public static void removeUses(EObject element) {
+		for (Use use : EcoreHelper.getObjects(element, Use.class)) {
 			use.setVariable(null);
 		}
 	}

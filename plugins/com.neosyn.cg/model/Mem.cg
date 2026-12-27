@@ -8,15 +8,37 @@
  * FPGA block RAM (BRAM) resources. These are synthesized to vendor-specific
  * RAM primitives (Xilinx RAMB*, Intel M10K, etc.).
  *
- * Available memory types:
- * - SinglePortRAM: Single read/write port, synchronous
- * - DualPortRAM: Two independent ports, dual-clock support
- * - PseudoDualPortRAM: One read port, one write port, dual-clock
+ * Available memory types (timing measured on Fast Sim, iverilog and GHDL; guarded by the
+ * Test* networks in plugins/com.neosyn.cg.tests/tests/com/neosyn/test/app/RAMs.cg):
+ * - SinglePortRAM: one address, one write port (`data` is push), one `q`.
+ * - DualPortRAM: two independent ports (address_a/data_a/q_a, address_b/data_b/q_b), clock_a, clock_b.
+ * - PseudoDualPortRAM: one read port (rd_address -> q, rd_clock), one write port
+ *   (wr_address + push data, wr_clock).
  *
  * Parameters:
- * - size: Number of memory locations
- * - width: Bit width of each location
- * - depth: Address width (auto-calculated from size)
+ * - size: number of locations; width: bits per location; depth: address width (computed).
+ * - SinglePortRAM only: writeShiftMode (read-first), addOutputRegister (one more register on q).
+ *
+ * READ LATENCY. An address written in C⏚ cycle c is on `q` in cycle c+2 (the address port is a
+ * register, q is a register). SinglePortRAM with addOutputRegister: c+3. To wait n cycles write
+ * idle(n); two `fence;` in a row are ONE cycle.
+ *
+ * WRITE. A `data` write in cycle w (with the address of that same cycle) is stored at the end of
+ * w+1. A read whose address was written in cycle w+1 or later sees it; a read address written in
+ * cycle w or earlier returns the OLD value.
+ *
+ * READ AND WRITE OF THE SAME ADDRESS IN THE SAME CLOCK
+ * - PseudoDualPortRAM: read-first (old value, new one a clock later).
+ * - DualPortRAM: a port reading its own write gets the NEW value (write-first, same latency c+2).
+ *   A read on one port of an address the OTHER port writes in the same clock is UNDEFINED (a
+ *   collision in a real block RAM too; the Verilog gives the old value, GHDL either): avoid it.
+ * - SinglePortRAM: NEW value (write-first) by default, OLD value with writeShiftMode.
+ *
+ * CONTENTS before the first write are UNDEFINED (zero in Fast Sim, x/U in Verilog/VHDL): write
+ * an address before reading it. There is no reset (properties reset: null).
+ *
+ * Wire the ports with `ram.reads(...)` in the order of the declaration below (the writes of a
+ * `push` data port only store when the task writes it). See docs/std-mem.md.
  ******************************************************************************/
 
 package std.mem;

@@ -20,12 +20,10 @@ import java.math.BigInteger;
  * constant {@code M} and shift {@code s} computed here — exact for every representable dividend
  * (floor for unsigned, truncation toward zero for signed once the sign correction is added).
  *
- * <p>
- * Pulled out of {@link FunctionTransformer} so the arithmetic can be brute-force unit-tested in
+ * <p>Pulled out of {@link FunctionTransformer} so the arithmetic can be brute-force unit-tested in
  * isolation (see {@code MagicDivisionTest}), independently of the IR/codegen pipeline.
  *
- * <p>
- * References: Granlund &amp; Montgomery, "Division by Invariant Integers using Multiplication"
+ * <p>References: Granlund &amp; Montgomery, "Division by Invariant Integers using Multiplication"
  * (PLDI '94); Warren, <i>Hacker's Delight</i>, ch. 10.
  */
 public final class MagicDivision {
@@ -49,12 +47,12 @@ public final class MagicDivision {
 	 * @return a two-element array {@code {M, s}}
 	 */
 	public static BigInteger[] unsigned(int width, BigInteger d) {
-		BigInteger xMax = ONE.shiftLeft(width).subtract(ONE);
+		BigInteger maxX = ONE.shiftLeft(width).subtract(ONE);
 		for (int s = 0;; s++) {
 			BigInteger pow = ONE.shiftLeft(s);
 			BigInteger m = pow.add(d).subtract(ONE).divide(d); // ceil(2^s / d)
 			BigInteger e = m.multiply(d).subtract(pow);        // 0 <= e < d
-			if (e.multiply(xMax).compareTo(pow) < 0) {
+			if (e.multiply(maxX).compareTo(pow) < 0) {
 				return new BigInteger[] { m, BigInteger.valueOf(s) };
 			}
 		}

@@ -12,16 +12,19 @@ package com.neosyn.neosynide.transformations;
 import static com.neosyn.models.ir.util.TypeUtil.getLargest;
 import static com.neosyn.models.ir.util.TypeUtil.getType;
 
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.neosyn.models.ir.ExprBinary;
+import com.neosyn.models.ir.ExprInt;
 import com.neosyn.models.ir.ExprResize;
 import com.neosyn.models.ir.Expression;
 import com.neosyn.models.ir.IrFactory;
 import com.neosyn.models.ir.OpBinary;
 import com.neosyn.models.ir.Type;
+import com.neosyn.models.ir.TypeInt;
 import com.neosyn.models.ir.transform.AbstractExpressionTransformer;
+import com.neosyn.models.ir.util.CompareType;
 import com.neosyn.models.ir.util.TypeUtil;
+import java.math.BigInteger;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * This class defines common functionality to adapt the IR bit-accurate type system to target
@@ -29,11 +32,9 @@ import com.neosyn.models.ir.util.TypeUtil;
  * is specific to the target language (C, VHDL, Verilog) with
  * {@link #getExpressionType(OpBinary, Type, Type, Type)} and
  * {@link #getOperandType(OpBinary, Type, Type, int)}.
- * 
- * <p>
- * Why? Because the type of an IR expression implicitly grows or shrinks as needed, which is not
+ *
+ * <p>Why? Because the type of an IR expression implicitly grows or shrinks as needed, which is not
  * true of most languages. This class (and subclasses) adds explicit resizes and type conversions.
- * </p>
  */
 public abstract class TypeSystemAdapter extends AbstractExpressionTransformer {
 
@@ -45,7 +46,9 @@ public abstract class TypeSystemAdapter extends AbstractExpressionTransformer {
 		Type t1 = getType(expr.getE1());
 		Type t2 = getType(expr.getE2());
 
-		Type type = getExpressionType(op, getType(expr), t1, t2);
+		// a comparison is done in a type that holds both numbers
+		Type type = op.isComparison() ? CompareType.of(op, t1, expr.getE1(), t2, expr.getE2())
+				: getExpressionType(op, getType(expr), t1, t2);
 		Type t1Cast = getOperandType(op, type, t1, 1);
 		Type t2Cast = getOperandType(op, type, t2, 2);
 
@@ -66,7 +69,11 @@ public abstract class TypeSystemAdapter extends AbstractExpressionTransformer {
 	public Expression caseExprResize(ExprResize resize) {
 		Expression expr = resize.getExpr();
 		if (expr.isExprInt()) {
-			// special case for integer expressions
+			// special case for integer expressions: the literal takes the context's type, so the
+			// cast is applied to its VALUE here. Without it, `(u16) d` with
+			// `u8 d = (u8) c` and `c` folded to 0x1F11 on a path printed 0x1F11 (Verilog AND VHDL),
+			// where C⏚ and the simulator give 0x11.
+			narrowLiteral((ExprInt) expr, resize.getTargetSize());
 			return transform(getTarget(), expr);
 		} else {
 			Type type = getType(resize);
@@ -81,10 +88,34 @@ public abstract class TypeSystemAdapter extends AbstractExpressionTransformer {
 		}
 	}
 
+	/**
+	 * The literal's value cut to {@code size} bits, as a resize does: its low bits, read back as
+	 * two's complement when the literal is negative or signed, so a later widening still extends
+	 * the sign: `(i8) g` of an i16 holding 200 is -56. A value that fits is unchanged.
+	 */
+	private static void narrowLiteral(ExprInt literal, int size) {
+		BigInteger value = literal.getValue();
+		if (size <= 0 || value == null) {
+			return;
+		}
+		BigInteger modulus = BigInteger.ONE.shiftLeft(size);
+		BigInteger low = value.mod(modulus);
+		Type type = literal.getComputedType();
+		boolean signed = value.signum() < 0 || type instanceof TypeInt && ((TypeInt) type).isSigned();
+		if (signed && low.testBit(size - 1)) {
+			low = low.subtract(modulus);
+		}
+		if (!low.equals(value)) {
+			literal.setValue(low);
+		}
+	}
+
+	/** Returns {@code expr} converted from the {@code source} type to the {@code target} type. */
 	protected Expression cast(Type target, Type source, Expression expr) {
 		return ir.cast(target, source, expr, false);
 	}
 
+	/** Returns the type of the binary expression; subclasses override it for their language. */
 	protected Type getExpressionType(OpBinary op, Type typeExpr, Type t1, Type t2) {
 		if (op.isArithmetic() || op == OpBinary.SHIFT_LEFT) {
 			return typeExpr;

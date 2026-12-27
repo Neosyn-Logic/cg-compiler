@@ -9,10 +9,11 @@
 
 package com.neosyn.models.util;
 
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Iterables;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
-
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IWorkspaceRoot;
 import org.eclipse.core.resources.ResourcesPlugin;
@@ -27,29 +28,30 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 
-import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Iterables;
-
 /**
  * This class contains helper methods for Ecore models.
  * 
  * @author Herve Yviquel
  * 
  */
-public class EcoreHelper {
+public final class EcoreHelper {
+
+	private EcoreHelper() {
+		// Static helpers only.
+	}
 
 	/**
-	 * If eObject is already contained, returns a copy of it.
+	 * If object is already contained, returns a copy of it.
 	 * 
-	 * @param expression
-	 *            a Cx expression
-	 * @return <code>expression</code> itself, or a copy of it
+	 * @param object
+	 *            an object
+	 * @return <code>object</code> itself, or a copy of it
 	 */
-	public static <T extends EObject> T copyIfNeeded(T eObject) {
-		if (eObject == null || eObject.eContainer() == null) {
-			return eObject;
+	public static <T extends EObject> T copyIfNeeded(T object) {
+		if (object == null || object.eContainer() == null) {
+			return object;
 		}
-		return EcoreUtil.copy(eObject);
+		return EcoreUtil.copy(object);
 	}
 
 	/**
@@ -81,18 +83,18 @@ public class EcoreHelper {
 	 *            type of the objects contained in the list
 	 * @param <T1>
 	 *            type of the object as a specialization of <code>T</code>
-	 * @param eObject
+	 * @param object
 	 *            the object
 	 * @return the list that contains this object, or <code>null</code>
 	 */
 	@SuppressWarnings("unchecked")
-	public static <T extends EObject, T1 extends T> List<T> getContainingList(T1 eObject) {
-		EStructuralFeature feature = eObject.eContainingFeature();
+	public static <T extends EObject, T1 extends T> List<T> getContainingList(T1 object) {
+		EStructuralFeature feature = object.eContainingFeature();
 		if (feature == null || !feature.isMany()) {
 			return null;
 		}
 
-		Object obj = eObject.eContainer().eGet(feature);
+		Object obj = object.eContainer().eGet(feature);
 		return List.class.cast(obj);
 	}
 
@@ -162,13 +164,20 @@ public class EcoreHelper {
 			Resource resource = set.getResource(uri, true);
 			return Iterables.filter(resource.getContents(), cls);
 		} catch (RuntimeException e) {
+			// A resource that cannot be loaded contributes no objects.
 		}
 
 		return ImmutableSet.of();
 	}
 
-	public static IFile getFile(EObject eObject) {
-		Resource resource = eObject.eResource();
+	/**
+	 * Returns the workspace file that holds the given object.
+	 *
+	 * @param object an object
+	 * @return the file, or {@code null} if the object is not in a workspace file
+	 */
+	public static IFile getFile(EObject object) {
+		Resource resource = object.eResource();
 		if (resource == null) {
 			return null;
 		}
@@ -204,14 +213,14 @@ public class EcoreHelper {
 	 * pruned everytime a candidate is found): if O of type T contain objects O1 and O2 both with
 	 * the type T, only O will be returned, not O1 nor O2.
 	 * 
-	 * @param eObject
+	 * @param object
 	 *            an object
 	 * @param cls
 	 *            class of the descendants to match
 	 * @return an Iterable
 	 */
-	public static <T> Iterable<T> getObjects(EObject eObject, final Class<T> cls) {
-		final TreeIterator<EObject> it = eObject.eAllContents();
+	public static <T> Iterable<T> getObjects(EObject object, final Class<T> cls) {
+		final TreeIterator<EObject> it = object.eAllContents();
 		return new Iterable<T>() {
 
 			@Override

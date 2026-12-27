@@ -126,6 +126,17 @@ public class TruncationNarrower extends AbstractExpressionTransformer {
 
 		if (expr instanceof ExprBinary) {
 			ExprBinary bin = (ExprBinary) expr;
+			if (bin.getOp() == OpBinary.BITAND) {
+				// HDL readability: a mask whose low n bits are all set keeps every bit that survives,
+				// so `(sum & 0xFFFF)` truncated to 16 bits is `sum[15 : 0]`, not
+				// `(sum[15 : 0] & 16'hffff)`. Exact: the low n bits of a & m are those of a.
+				if (lowBitsAllSet(bin.getE2(), n)) {
+					return demandLowBits(bin.getE1(), n);
+				}
+				if (lowBitsAllSet(bin.getE1(), n)) {
+					return demandLowBits(bin.getE2(), n);
+				}
+			}
 			if (isLowBitsPreserving(bin.getOp())) {
 				bin.setE1(demandLowBits(bin.getE1(), n));
 				bin.setE2(demandLowBits(bin.getE2(), n));
@@ -151,6 +162,15 @@ public class TruncationNarrower extends AbstractExpressionTransformer {
 		truncated.setTargetSize(n);
 		truncated.setExpr(expr);
 		return truncated;
+	}
+
+	/** True if {@code e} is an int literal whose low {@code n} bits are all 1. */
+	private static boolean lowBitsAllSet(Expression e, int n) {
+		if (!(e instanceof ExprInt)) {
+			return false;
+		}
+		BigInteger low = BigInteger.ONE.shiftLeft(n).subtract(BigInteger.ONE);
+		return ((ExprInt) e).getValue().and(low).equals(low);
 	}
 
 	private boolean isWiderThan(Expression expr, int n) {

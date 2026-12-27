@@ -13,9 +13,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -25,14 +29,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T242: a second {@code properties} block was reported by ERR_DUPLICATE_PROPERTIES, which was
+ * A second {@code properties} block was reported by ERR_DUPLICATE_PROPERTIES, which was
  * not blocking: the CLI demoted it to a warning, generate said Success, and the earlier block was
  * dropped (a declared {@code reset: { active: "high", name: "rst" }} became the default {@code reset_n}).
  */

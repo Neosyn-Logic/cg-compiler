@@ -9,39 +9,48 @@
 
 package com.neosyn.neosynide.transformations;
 
+import com.neosyn.models.dpn.Actor;
+import com.neosyn.models.dpn.Entity;
+import com.neosyn.models.dpn.Port;
+import com.neosyn.models.dpn.State;
+import com.neosyn.models.ir.Procedure;
+import com.neosyn.models.ir.Var;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
-import com.neosyn.models.dpn.Entity;
-import com.neosyn.models.dpn.Port;
-import com.neosyn.models.ir.Procedure;
-import com.neosyn.models.ir.Var;
-
 /**
  * Renames entity variables that collide with a name the HDL back end declares for a port.
- * <p>
- * Besides the port itself, each port brings companion signals the back end synthesizes --
+ *
+ * <p>Besides the port itself, each port brings companion signals the back end synthesizes --
  * {@code <port>_valid}, {@code <port>_ready}, and {@code <port>_last} on a framed port --
  * plus {@code clock} and {@code reset_n}. They are declarations in the entity's scope even
  * though no Cg declaration produced them, so a state variable called {@code a_valid} beside
  * a port {@code a} is declared twice and the file does not build:
  *
  * <pre>
- *   iverilog: error: 'a_valid' has already been declared in this scope.   (TRAPS T141)
+ *   iverilog: error: 'a_valid' has already been declared in this scope.  
  *   GHDL:     error: identifier "a" already used for a declaration
  * </pre>
  *
- * <b>VHDL identifiers are case-INSENSITIVE</b> ({@code foldCase}): there a port {@code a} and
+ * <p><b>VHDL identifiers are case-INSENSITIVE</b> ({@code foldCase}): there a port {@code a} and
  * a constant {@code A} -- distinct in Cg and in Verilog -- also collide. Verilog keeps case, so
  * it renames only exact clashes.
- * <p>
- * Ports win, variables move: a port name is part of the entity's interface and is what the
+ *
+ * <p>Ports win, variables move: a port name is part of the entity's interface and is what the
  * testbench and every instantiating network wire to, whereas a variable is entity-internal
  * and can be called anything. This runs before printing and gives the loser a suffixed name,
  * which every later reference picks up because they all read {@link Var#getName()}.
+ *
+ * <p>The FSM's names are the back end's own as well, and move the same way: the state
+ * register ({@link #fsmRegister}, normally {@code FSM}, and VHDL's {@code FSM_type}) and the
+ * states, printed {@code <state>} as a Verilog localparam and {@code s_<state>} as a VHDL
+ * enumeration literal. The testbench's stimulus and checker actors name their states
+ * {@code s0}, {@code s1}, ... and take their ports' names from the design, so a vector test on
+ * a port {@code s3} declared {@code s3} twice and iverilog refused the testbench; a design port
+ * named {@code FSM} broke both HDL builds of the design itself.
  */
-public class PortNameDisambiguator {
+public final class PortNameDisambiguator {
 
 	private final boolean foldCase;
 
@@ -80,7 +89,7 @@ public class PortNameDisambiguator {
 		taken.add(base + "_valid");
 		taken.add(base + "_ready");
 		if (port.isFramed()) {
-			taken.add(base + "_last"); // the frame boundary (TRAPS T58)
+			taken.add(base + "_last"); // the frame boundary
 		}
 	}
 
@@ -112,6 +121,84 @@ public class PortNameDisambiguator {
 			for (Var local : procedure.getLocals()) {
 				rename(local, taken);
 			}
+		}
+		if (entity instanceof Actor && ((Actor) entity).getFsm() != null) {
+			renameStates((Actor) entity, taken);
+		}
+	}
+
+	/**
+	 * The name of the FSM's state register: {@code FSM}, or {@code FSM_r}, {@code FSM_r2}, ... when
+	 * a port (or a companion), a variable, a local or a function of the entity already has that
+	 * name or its VHDL type's, {@code <register>_type}. Compared case-insensitively for both
+	 * targets, so the answer does not depend on the one being printed; called after
+	 * {@link #disambiguate}, which never gives a variable one of these names.
+	 */
+	public static String fsmRegister(Entity entity) {
+		Set<String> taken = new PortNameDisambiguator(true).declaredNames(entity);
+		String name = "FSM";
+		for (int n = 1; taken.contains(name.toLowerCase(Locale.ROOT))
+				|| taken.contains((name + "_type").toLowerCase(Locale.ROOT)); n++) {
+			name = n == 1 ? "FSM_r" : "FSM_r" + n;
+		}
+		return name;
+	}
+
+	/** Ports with their companions, variables, functions and their locals, as {@link #key} spells them. */
+	private Set<String> declaredNames(Entity entity) {
+		Set<String> names = reservedNames(entity);
+		for (Var variable : entity.getVariables()) {
+			addName(names, variable.getName());
+		}
+		for (Procedure procedure : entity.getProcedures()) {
+			addName(names, procedure.getName());
+			for (Var local : procedure.getLocals()) {
+				addName(names, local.getName());
+			}
+		}
+		return names;
+	}
+
+	private void addName(Set<String> names, String name) {
+		if (name != null) {
+			names.add(key(name));
+		}
+	}
+
+	/** A state as the target prints it: the name itself in Verilog, {@code s_<name>} in VHDL. */
+	private String printed(String state) {
+		return key(foldCase ? "s_" + state : state);
+	}
+
+	/**
+	 * Renames every FSM state whose printed name is already declared: a port or a companion,
+	 * a variable, a function or a local, the state register or its type. {@code <state>_st},
+	 * then {@code _st2}, ...; the transitions and the printers all read {@link State#getName()}.
+	 */
+	private void renameStates(Actor actor, Set<String> taken) {
+		Set<String> declared = declaredNames(actor);
+		declared.addAll(taken);
+		String register = fsmRegister(actor);
+		declared.add(key(register));
+		declared.add(key(register + "_type"));
+		Set<String> states = new HashSet<>();
+		for (State state : actor.getFsm().getStates()) {
+			if (state.getName() != null) {
+				states.add(printed(state.getName()));
+			}
+		}
+		for (State state : actor.getFsm().getStates()) {
+			String name = state.getName();
+			if (name == null || !declared.contains(printed(name))) {
+				continue;
+			}
+			String candidate = name + "_st";
+			for (int n = 2; declared.contains(printed(candidate)) || states.contains(printed(candidate)); n++) {
+				candidate = name + "_st" + n;
+			}
+			states.remove(printed(name));
+			states.add(printed(candidate));
+			state.setName(candidate);
 		}
 	}
 

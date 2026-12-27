@@ -11,22 +11,21 @@ package com.neosyn.neosynide.internal.generators.verilog;
 
 import static com.neosyn.neosynide.NeosynIdeModule.VERILOG;
 
-import java.util.List;
-import java.util.Set;
-
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.core.HdlKeywords;
 import com.neosyn.core.util.CoreUtil;
 import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.TypeArray;
 import com.neosyn.models.ir.Var;
+import com.neosyn.models.ir.util.ArrayFileSource;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.ir.util.TypeUtil;
 import com.neosyn.neosynide.internal.generators.AbstractGenerator;
 import com.neosyn.neosynide.internal.generators.Namer;
 import com.neosyn.neosynide.transformations.StreamLinkMarker;
+import java.util.List;
+import java.util.Set;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * Entry point of the Verilog backend: runs {@link VerilogTransformer} over an entity's IR
@@ -41,6 +40,7 @@ public class VerilogCodeGenerator extends AbstractGenerator {
 	
 	private Namer namer;
 
+	/** Creates a Verilog generator with its own name table. */
 	public VerilogCodeGenerator() {
 		namer = new Namer(RESERVED, "\\", " ", false);
 	}
@@ -53,8 +53,7 @@ public class VerilogCodeGenerator extends AbstractGenerator {
 		
 		namer.setScope(entity);
 
-		CharSequence contents = new VerilogPrinter(namer, this).doSwitch(entity);
-		writer.write(computePath(entity), contents);
+		writeModule(entity, () -> new VerilogPrinter(namer, this).doSwitch(entity));
 	}
 
 	@Override
@@ -71,7 +70,7 @@ public class VerilogCodeGenerator extends AbstractGenerator {
 		namer.setScope(entity);
 
 		CharSequence contents = new VerilogTestbenchPrinter(namer, this).printTestbench(entity);
-		writer.write(path, contents);
+		writer.write(path, com.neosyn.neosynide.internal.generators.SourceMap.collapseBlankLines(contents));
 	}
 
 	@Override
@@ -103,16 +102,34 @@ public class VerilogCodeGenerator extends AbstractGenerator {
 
 				CharSequence sequence;
 				EObject value = var.getInitialValue();
+				ArrayFileSource source = ArrayFileSource.of(entity, var);
+				if (source != null) {
+					// a file(...) array is read back with $readmemh from a file next to the
+					// module: the user's own hex file, copied as written (comments and all), or
+					// the words of a decimal file converted to hex.
+					try {
+						CharSequence text = source.isDecimal() ? new VerilogHexPrinter(size).doSwitch(value)
+								: new String(java.nio.file.Files.readAllBytes(source.getFile().toPath()),
+										java.nio.charset.StandardCharsets.UTF_8);
+						// next to the module's own .v, which a bundle's `include finds by file name
+						String module = computePath(entity);
+						String folder = module.substring(0, module.lastIndexOf('/') + 1);
+						writer.write(folder + ArrayFileSource.getOutputName(entity, var), text);
+					} catch (java.io.IOException e) {
+						throw new java.io.UncheckedIOException(e);
+					}
+					continue;
+				}
 				if (VerilogIrPrinter.isArrayInlined(typeArray, value)) {
 					// The values are emitted directly into the module by
 					// VerilogIrPrinter.printArrayInit, so nothing reads this file any more.
 					// Writing it anyway would ship a file that LOOKS like the ROM's source of
 					// truth and silently is not -- edit it and nothing changes. That is the same
-					// class of defect as the absolute $readmemh path it replaced (TRAPS T33).
+					// class of defect as the absolute $readmemh path it replaced.
 					continue;
 				}
 				if (value == null) {
-					// Zeroed in place by VerilogIrPrinter.printArrayInit (S181, finding F8): no side
+					// Zeroed in place by VerilogIrPrinter.printArrayInit: no side
 					// file to write, and no absolute $readmemh path pointing at one.
 					continue;
 				}
@@ -134,13 +151,13 @@ public class VerilogCodeGenerator extends AbstractGenerator {
 
 	@Override
 	public void prepareRoots(Iterable<? extends Entity> entities) {
-		// TRAPS T206: a design's own stream outputs face a standard valid/ready consumer
+		// a design's own stream outputs face a standard valid/ready consumer
 		StreamLinkMarker.markDesignRoots(entities);
 	}
 
 	@Override
-	public java.util.List<String> checkRoots(Iterable<? extends Entity> entities) {
-		// TRAPS T224: a ring of held stream links is a combinational loop between `ready` signals
+	public List<String> checkRoots(Iterable<? extends Entity> entities) {
+		// a ring of held stream links is a combinational loop between `ready` signals
 		return StreamLinkMarker.findReadyLoops(entities);
 	}
 

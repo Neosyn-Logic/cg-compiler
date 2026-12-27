@@ -14,10 +14,8 @@ package com.neosyn.cg.tests;
  *
  * <p>The IR records the ABSOLUTE path of its source: {@code fileName="/home/<user>/<checkout>/
  * plugins/com.neosyn.cg.tests/tests/golden/GoldenFSM.cg"}. Compared verbatim, every IR golden passed
- * only for the user and checkout that wrote it. On the nightly build machine all 28 GoldenFileTests IR
- * cases failed, and IrPathDriftTests -- which compares the LSP's IR against the SAME golden files --
- * failed there the first time it ran at all (S180). One definition, so the next golden comparison
- * cannot forget it.
+ * only for the user and checkout that wrote it. IrPathDriftTests compares the LSP's IR against the same
+ * golden files, so both normalise through this one definition.
  */
 public final class GoldenText {
 

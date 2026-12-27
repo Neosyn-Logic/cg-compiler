@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 
 import java.io.File;
 import java.io.IOException;
@@ -24,11 +24,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Test;
 
 /**
- * TRAPS T13 / T324: `generate <project> --output <relative dir>` must write under the CURRENT
+ * {@code generate <project> --output <relative dir>} must write under the CURRENT
  * directory, like every other command-line tool, not under the project. The project and the cwd
  * are siblings here, so a run that resolved against the project leaves the cwd empty. Absolute
  * paths and "no --output" (= inside the project) are the controls.
@@ -91,7 +90,7 @@ public class GenerateOutputPathTests {
 		}
 	}
 
-	/** root/project (the C⏚ project) and root/cwd (where the CLI runs), side by side. */
+	/** Makes root/project (the C⏚ project) and root/cwd (where the CLI runs), side by side. */
 	private static Path setUp() throws IOException {
 		requireLspJar();
 		Path root = Files.createTempDirectory("t324-");
@@ -99,7 +98,8 @@ public class GenerateOutputPathTests {
 		Files.createDirectories(project.resolve("src/probe"));
 		Files.createDirectories(root.resolve("cwd"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t324</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t324</name></projectDescription>\n");
 		writeUtf8(project.resolve("src/probe/P.cg"), SRC);
 		return root;
 	}

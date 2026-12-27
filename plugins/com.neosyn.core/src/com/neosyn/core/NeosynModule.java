@@ -12,23 +12,21 @@ package com.neosyn.core;
 import static org.osgi.framework.Constants.BUNDLE_CLASSPATH;
 import static org.osgi.framework.Constants.REQUIRE_BUNDLE;
 
+import com.google.inject.AbstractModule;
+import com.google.inject.Module;
+import com.google.inject.util.Modules;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IConfigurationElement;
 import org.eclipse.core.runtime.IExtensionRegistry;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.osgi.util.ManifestElement;
 import org.osgi.framework.BundleException;
-
-import com.google.inject.AbstractModule;
-import com.google.inject.Module;
-import com.google.inject.util.Modules;
 
 /**
  * This class defines a module made of modules contributed by extensions.
@@ -81,6 +79,7 @@ public class NeosynModule extends AbstractModule {
 		 * Sorts the given configuration elements based on bundle dependencies.
 		 * 
 		 * @param elements
+		 *            the elements to sort in place
 		 */
 		public void sort(IConfigurationElement[] elements) {
 			for (IConfigurationElement element : elements) {

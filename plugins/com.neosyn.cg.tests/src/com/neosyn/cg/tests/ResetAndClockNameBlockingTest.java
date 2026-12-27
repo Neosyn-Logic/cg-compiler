@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static com.neosyn.cg.validation.IssueCodes.ERR_CLOCK_NAME;
@@ -14,9 +15,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -26,14 +31,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T244: an instance {@code reset: "ready"} crashed the HDL emitter (ClassCastException, network
+ * An instance {@code reset: "ready"} crashed the HDL emitter (ClassCastException, network
  * skipped), and a clock named {@code 9clk} built behind Success into {@code posedge 9clk}. Both are now
  * blocking errors; a reset object with a name and an identifier clock are unchanged.
  */
@@ -47,7 +46,7 @@ public class ResetAndClockNameBlockingTest {
 	@Inject
 	private Injector injector;
 
-	/** "ERROR code: message" for the two T244 codes only. */
+	/** "ERROR code: message" for the two reset/clock name codes only. */
 	private List<String> t244(String source) throws Exception {
 		Module module = parseHelper.parse(source);
 		assertNotNull(module);
@@ -127,7 +126,7 @@ public class ResetAndClockNameBlockingTest {
 	}
 
 	/**
-	 * TRAPS T314: the same properties inside an anonymous INNER task ({@code c = new task { ... };}).
+	 * The same properties inside an anonymous INNER task ({@code c = new task { ... };}).
 	 * The error was recorded on the inner task, whose error list nobody printed: {@code reset: "ready"}
 	 * crashed the HDL emitter with no line error, and {@code clocks: ["9clk"]} built behind Success.
 	 */

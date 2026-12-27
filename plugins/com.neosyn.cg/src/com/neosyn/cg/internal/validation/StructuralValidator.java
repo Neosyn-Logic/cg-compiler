@@ -15,6 +15,9 @@ import static com.neosyn.cg.CgConstants.NAME_SETUP;
 import static com.neosyn.cg.CgConstants.NAME_SETUP_DEPRECATED;
 import static com.neosyn.cg.validation.IssueCodes.ERR_CONFIRM_UNSUPPORTED;
 import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_NO_TYPE;
+import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_INIT_CONST;
+import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_INIT_KIND;
+import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_INIT_ON_NETWORK;
 import static com.neosyn.cg.validation.IssueCodes.ERR_DUPLICATE_DECLARATIONS;
 import static com.neosyn.cg.validation.IssueCodes.ERR_DUPLICATE_ENTITY;
 import static com.neosyn.cg.validation.IssueCodes.ERR_DUPLICATE_PROPERTIES;
@@ -30,6 +33,8 @@ import static com.neosyn.cg.validation.IssueCodes.SHOULD_REPLACE_INTERFACE_KEYWO
 import static com.neosyn.cg.validation.IssueCodes.SHOULD_REPLACE_NAME;
 import static com.neosyn.cg.validation.IssueCodes.WARN_PACKAGE_PATH;
 import static com.neosyn.cg.validation.IssueCodes.WARN_PORT_HDL_KEYWORD;
+
+import com.neosyn.cg.validation.ValidationContextKeys;
 
 import java.io.File;
 import java.io.IOException;
@@ -141,6 +146,12 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 			return;
 		}
 		URI here = module.eResource().getURI();
+		// The editor indexes every OPENED file, the CLI only the files it compiles: a copy the build skips
+		// (RISC-V/build/**/*.cg) neither clashes nor is clashed with. Set by the editor only.
+		java.util.function.Predicate<URI> notCompiled = notCompiled();
+		if (notCompiled != null && notCompiled.test(here)) {
+			return;
+		}
 		IResourceDescriptions index = descriptionsProvider.getResourceDescriptions(module.eResource());
 		for (CgEntity entity : module.getEntities()) {
 			if (entity.getName() == null) {
@@ -152,7 +163,7 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 			}
 			for (IEObjectDescription desc : index.getExportedObjects(Literals.CG_ENTITY, name, false)) {
 				URI other = desc.getEObjectURI().trimFragment();
-				if (!sameFile(here, other)) {
+				if (!sameFile(here, other) && (notCompiled == null || !notCompiled.test(other))) {
 					error("'" + entity.getName() + "' is also defined in " + other.lastSegment()
 							+ ", in the same package: only one of the two is used. Rename or remove one.",
 							entity, Literals.NAMED__NAME, ERR_DUPLICATE_ENTITY);
@@ -160,6 +171,14 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 				}
 			}
 		}
+	}
+
+	/** The editor's {@link ValidationContextKeys#NOT_COMPILED} predicate, or null (the CLI, the tests). */
+	@SuppressWarnings("unchecked")
+	private java.util.function.Predicate<URI> notCompiled() {
+		java.util.Map<Object, Object> context = getContext();
+		Object p = context == null ? null : context.get(ValidationContextKeys.NOT_COMPILED);
+		return p instanceof java.util.function.Predicate ? (java.util.function.Predicate<URI>) p : null;
 	}
 
 	private static boolean sameFile(URI a, URI b) {
@@ -539,6 +558,85 @@ public class StructuralValidator extends AbstractDeclarativeValidator {
 						Literals.NAMED__NAME, INSIGNIFICANT_INDEX, ERR_PORT_NO_TYPE);
 			}
 		}
+	}
+
+	/**
+	 * #266: `out bool txd = true;` gives a bare output its reset value. Only a plain scalar bare `out`
+	 * has a register to reset: an input, a push/stream/confirm port (its value is only meaningful
+	 * with valid), a combinational output (recomputed every cycle), an array or a struct port are refused.
+	 */
+	@Check
+	public void checkPortInitialValue(PortDef def) {
+		Variable port = def.getVar();
+		if (port == null || port.getValue() == null || port.getName() == null) {
+			return;
+		}
+		if (def.eContainer() != null && def.eContainer().eContainer() instanceof com.neosyn.cg.cg.Network) {
+			com.neosyn.cg.cg.Network net = (com.neosyn.cg.cg.Network) def.eContainer().eContainer();
+			String driver = findNetworkPortDriver(net, port);
+			String where = driver == null ? "the task port that drives it" : "'" + driver + "'";
+			String put = driver == null ? "the task port that drives it"
+					: "`" + driver.substring(driver.lastIndexOf('.') + 1) + "` of task '"
+							+ driver.substring(0, Math.max(0, driver.lastIndexOf('.'))) + "'";
+			error("Port '" + port.getName() + "' of network '" + net.getName() + "' is driven by " + where
+					+ ": a reset value here has no effect; put it on " + put + ": `out "
+					+ "bool " + port.getName() + " = ...;` in the task", port, Literals.NAMED__NAME,
+					INSIGNIFICANT_INDEX, ERR_PORT_INIT_ON_NETWORK);
+			return;
+		}
+		boolean ok = !CgUtil.isInput(port) && !def.isCombinational() && port.getDimensions().isEmpty()
+				&& CgUtil.getInterface(port) == InterfaceType.BARE && !isStructType(port);
+		if (!ok) {
+			error("Port '" + port.getName() + "': an initial value is allowed only on a plain bare `out` "
+					+ "port (`out bool " + port.getName() + " = true;`); remove ` = ...` or make the port a "
+					+ "bare `out`", port, Literals.NAMED__NAME, INSIGNIFICANT_INDEX, ERR_PORT_INIT_KIND);
+			return;
+		}
+		if (new ValueVisitor().doSwitch(port.getValue())) {
+			error("The initial value of port '" + port.getName() + "' is not a compile-time constant: use a "
+					+ "literal or a `const`", port.getValue(), null, INSIGNIFICANT_INDEX, ERR_PORT_INIT_CONST);
+		}
+	}
+
+	/** Best effort: the `inst.port` that `this.reads(...)` / `this.port.reads(...)` wires to a network output. */
+	private static String findNetworkPortDriver(com.neosyn.cg.cg.Network net, Variable port) {
+		java.util.List<String> outs = new java.util.ArrayList<>();
+		for (com.neosyn.cg.cg.PortDecl pdecl : net.getPortDecls()) {
+			if (!(pdecl instanceof com.neosyn.cg.cg.SinglePortDecl)) {
+				continue;
+			}
+			com.neosyn.cg.cg.SinglePortDecl d = (com.neosyn.cg.cg.SinglePortDecl) pdecl;
+			if ("out".equals(d.getDirection())) {
+				for (PortDef pd : d.getPorts()) {
+					if (pd.getVar() != null) {
+						outs.add(pd.getVar().getName());
+					}
+				}
+			}
+		}
+		for (com.neosyn.cg.cg.Connect c : net.getConnects()) {
+			if (!c.isThis() || !"reads".equals(c.getType())) {
+				continue;
+			}
+			int idx = c.getPort() != null ? (c.getPort().equals(port.getName()) ? 0 : -1)
+					: outs.indexOf(port.getName());
+			if (idx >= 0 && idx < c.getPorts().size()) {
+				StringBuilder sb = new StringBuilder();
+				for (org.eclipse.emf.ecore.EObject o : c.getPorts().get(idx).getObjects()) {
+					String n = o instanceof com.neosyn.cg.cg.Named ? ((com.neosyn.cg.cg.Named) o).getName() : null;
+					if (n == null) {
+						return null;
+					}
+					sb.append(sb.length() > 0 ? "." : "").append(n);
+				}
+				return sb.indexOf(".") > 0 ? sb.toString() : null;
+			}
+		}
+		return null;
+	}
+
+	private static boolean isStructType(Variable port) {
+		return port.getType() != null && com.neosyn.cg.internal.compiler.IrBuilder.asStructType(port) != null;
 	}
 
 	@Check

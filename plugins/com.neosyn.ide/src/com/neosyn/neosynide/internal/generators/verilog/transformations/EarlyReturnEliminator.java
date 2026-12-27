@@ -11,13 +11,6 @@ package com.neosyn.neosynide.internal.generators.verilog.transformations;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.emf.common.util.EList;
-import org.eclipse.emf.common.util.TreeIterator;
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.models.ir.Block;
 import com.neosyn.models.ir.BlockBasic;
 import com.neosyn.models.ir.BlockIf;
@@ -27,9 +20,14 @@ import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.transform.AbstractIrVisitor;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.common.util.TreeIterator;
+import org.eclipse.emf.ecore.EObject;
 
 /**
- * TRAPS T207. A Verilog-2001 function has no {@code return}: the printer emits each one as an
+ * A Verilog-2001 function has no {@code return}: the printer emits each one as an
  * assignment to the function's name, which does not leave the function. So
  * {@code if (v > 0) { return v; } return 0;} became {@code if (v > 0) clampPos = v; clampPos = 0;}
  * and the LAST return always won -- a CORDIC port's round-and-saturate helper returned 0x7fff for

@@ -9,12 +9,6 @@
 
 package com.neosyn.neosynide.internal.generators.verilog.transformations;
 
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
-
-import org.eclipse.emf.ecore.EObject;
-
 import com.google.common.collect.Lists;
 import com.neosyn.models.ir.InstLoad;
 import com.neosyn.models.ir.InstStore;
@@ -25,6 +19,10 @@ import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.transform.AbstractIrVisitor;
 import com.neosyn.models.util.EcoreHelper;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * For each local array in a procedure, synthesises a shared {@code loop_idx} index variable
@@ -58,8 +56,8 @@ public class LoopIndexMaker extends AbstractIrVisitor {
 		}
 	}
 
-	private <T extends EObject> T getFirst(List<? extends EObject> eObjects, Class<T> clz) {
-		Iterator<? extends EObject> it = eObjects.iterator();
+	private <T extends EObject> T getFirst(List<? extends EObject> objects, Class<T> clz) {
+		Iterator<? extends EObject> it = objects.iterator();
 		return it.hasNext() ? EcoreHelper.getContainerOfType(it.next(), clz) : null;
 	}
 

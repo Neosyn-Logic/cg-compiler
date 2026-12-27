@@ -16,111 +16,134 @@ import java.util.List;
  */
 public class SimulateResult {
 
-    private boolean success;
-    private String message;
-    private String output;  // Console output from simulation
-    private String vcdPath;  // Path to generated VCD file
-    private int cyclesExecuted;
+	private boolean success;
+	private String message;
+	private String output;  // Console output from simulation
+	private String vcdPath;  // Path to generated VCD file
+	private int cyclesExecuted;
 
-    /**
-     * How many `assert`s the run EXECUTED, or -1 when the runtime did not report a count
-     * (an older jar). Zero means the simulation verified nothing, which is not the same
-     * thing as unknown -- see trap T6.
-     */
-    private long checksExecuted = -1;
-    private List<String> errors = new ArrayList<>();
-    private List<String> warnings = new ArrayList<>();
-    // Set when the design cannot be fast-simulated at all (e.g. it instantiates a
-    // DDR primitive with no bytecode model). Distinct from a normal failure: the
-    // client should steer the user to Verilog simulation, not report a bug.
-    private boolean fastSimUnsupported;
-    private List<String> unsupportedComponents = new ArrayList<>();
+	/**
+	 * How many `assert`s the run EXECUTED, or -1 when the runtime did not report a count
+	 * (an older jar). Zero means the simulation verified nothing, which is not the same
+	 * thing as unknown -- see trap T6.
+	 */
+	private long checksExecuted = -1;
+	private List<String> errors = new ArrayList<>();
+	private List<String> warnings = new ArrayList<>();
+	// Set when the design cannot be fast-simulated at all (e.g. it instantiates a
+	// DDR primitive with no bytecode model). Distinct from a normal failure: the
+	// client should steer the user to Verilog simulation, not report a bug.
+	private boolean fastSimUnsupported;
+	private List<String> unsupportedComponents = new ArrayList<>();
 
-    public SimulateResult() {
-    }
+	/** Creates an empty instance; the JSON binding fills the fields. */
+	public SimulateResult() {
+		// Empty on purpose: the JSON binding fills the fields.
+	}
 
-    public SimulateResult(boolean success, String message) {
-        this.success = success;
-        this.message = message;
-    }
+	/** Creates an instance with the given values. */
+	public SimulateResult(boolean success, String message) {
+		this.success = success;
+		this.message = message;
+	}
 
-    public boolean isSuccess() {
-        return success;
-    }
+	/** Returns whether success. */
+	public boolean isSuccess() {
+		return success;
+	}
 
-    public void setSuccess(boolean success) {
-        this.success = success;
-    }
+	/** Sets the success. */
+	public void setSuccess(boolean success) {
+		this.success = success;
+	}
 
-    public String getMessage() {
-        return message;
-    }
+	/** Returns the message. */
+	public String getMessage() {
+		return message;
+	}
 
-    public void setMessage(String message) {
-        this.message = message;
-    }
+	/** Sets the message. */
+	public void setMessage(String message) {
+		this.message = message;
+	}
 
-    public String getOutput() {
-        return output;
-    }
+	/** Returns the output. */
+	public String getOutput() {
+		return output;
+	}
 
-    public void setOutput(String output) {
-        this.output = output;
-    }
+	/** Sets the output. */
+	public void setOutput(String output) {
+		this.output = output;
+	}
 
-    public String getVcdPath() {
-        return vcdPath;
-    }
+	/** Returns the vcd path. */
+	public String getVcdPath() {
+		return vcdPath;
+	}
 
-    public void setVcdPath(String vcdPath) {
-        this.vcdPath = vcdPath;
-    }
+	/** Sets the vcd path. */
+	public void setVcdPath(String vcdPath) {
+		this.vcdPath = vcdPath;
+	}
 
-    public int getCyclesExecuted() {
-        return cyclesExecuted;
-    }
+	/** Returns the cycles executed. */
+	public int getCyclesExecuted() {
+		return cyclesExecuted;
+	}
 
-    public void setCyclesExecuted(int cyclesExecuted) {
-        this.cyclesExecuted = cyclesExecuted;
-    }
+	/** Sets the cycles executed. */
+	public void setCyclesExecuted(int cyclesExecuted) {
+		this.cyclesExecuted = cyclesExecuted;
+	}
 
-    public long getChecksExecuted() {
-        return checksExecuted;
-    }
+	/** Returns the checks executed. */
+	public long getChecksExecuted() {
+		return checksExecuted;
+	}
 
-    public void setChecksExecuted(long checksExecuted) {
-        this.checksExecuted = checksExecuted;
-    }
+	/** Sets the checks executed. */
+	public void setChecksExecuted(long checksExecuted) {
+		this.checksExecuted = checksExecuted;
+	}
 
-    public List<String> getErrors() {
-        return errors;
-    }
+	/** Returns the errors. */
+	public List<String> getErrors() {
+		return errors;
+	}
 
-    public void setErrors(List<String> errors) {
-        this.errors = errors;
-    }
+	/** Sets the errors. */
+	public void setErrors(List<String> errors) {
+		this.errors = errors;
+	}
 
-    public List<String> getWarnings() {
-        return warnings;
-    }
+	/** Returns the warnings. */
+	public List<String> getWarnings() {
+		return warnings;
+	}
 
-    public void setWarnings(List<String> warnings) {
-        this.warnings = warnings;
-    }
+	/** Sets the warnings. */
+	public void setWarnings(List<String> warnings) {
+		this.warnings = warnings;
+	}
 
-    public boolean isFastSimUnsupported() {
-        return fastSimUnsupported;
-    }
+	/** Returns whether fast sim unsupported. */
+	public boolean isFastSimUnsupported() {
+		return fastSimUnsupported;
+	}
 
-    public void setFastSimUnsupported(boolean fastSimUnsupported) {
-        this.fastSimUnsupported = fastSimUnsupported;
-    }
+	/** Sets the fast sim unsupported. */
+	public void setFastSimUnsupported(boolean fastSimUnsupported) {
+		this.fastSimUnsupported = fastSimUnsupported;
+	}
 
-    public List<String> getUnsupportedComponents() {
-        return unsupportedComponents;
-    }
+	/** Returns the unsupported components. */
+	public List<String> getUnsupportedComponents() {
+		return unsupportedComponents;
+	}
 
-    public void setUnsupportedComponents(List<String> unsupportedComponents) {
-        this.unsupportedComponents = unsupportedComponents;
-    }
+	/** Sets the unsupported components. */
+	public void setUnsupportedComponents(List<String> unsupportedComponents) {
+		this.unsupportedComponents = unsupportedComponents;
+	}
 }

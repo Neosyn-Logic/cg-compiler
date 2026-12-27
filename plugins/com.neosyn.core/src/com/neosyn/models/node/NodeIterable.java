@@ -19,6 +19,11 @@ public class NodeIterable implements Iterable<Node> {
 
 	private Node node;
 
+	/**
+	 * Creates an iterable over the descendants of a node.
+	 *
+	 * @param node the node to start from
+	 */
 	public NodeIterable(Node node) {
 		this.node = node;
 	}

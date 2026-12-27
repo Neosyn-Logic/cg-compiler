@@ -13,9 +13,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -25,14 +29,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T243 (decision 11-30: explicit). An instance with M &gt; 1 clocks in a network with more than M
+ * An instance with M &gt; 1 clocks in a network with more than M
  * clocks and no {@code clocks} property took the network's first M without a word; too few network
  * clocks only warned and left a clock input unconnected. Both are now blocking errors. Equal counts,
  * one network clock, one-clock instances and an explicit association are unchanged.
@@ -93,7 +91,8 @@ public class ClockAssociationBlockingTest {
 
 	@Test
 	public void explicitAssociation_isFine() throws Exception {
-		assertEquals(List.of(), t243(net("\"k1\", \"k2\", \"k3\"", "\"ca\", \"cb\"", "{ clocks: { ca: \"k3\", cb: \"k1\" } }")));
+		assertEquals(List.of(), t243(net("\"k1\", \"k2\", \"k3\"", "\"ca\", \"cb\"", "{ clocks: { ca: \"k3\", cb: "
+				+ "\"k1\" } }")));
 		assertEquals(List.of(), t243(net("\"k1\", \"k2\", \"k3\"", "\"ca\", \"cb\"", "{ clocks: [\"k2\", \"k3\"] }")));
 	}
 

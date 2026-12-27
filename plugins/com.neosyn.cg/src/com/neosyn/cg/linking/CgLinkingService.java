@@ -12,20 +12,6 @@ package com.neosyn.cg.linking;
 import static com.neosyn.cg.cg.CgPackage.Literals.VAR_REF__OBJECTS;
 import static org.eclipse.xtext.nodemodel.util.NodeModelUtils.findNodesForFeature;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-
-import org.eclipse.emf.ecore.EClass;
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EReference;
-import org.eclipse.xtext.linking.impl.DefaultLinkingService;
-import org.eclipse.xtext.linking.impl.IllegalNodeException;
-import org.eclipse.xtext.naming.QualifiedName;
-import org.eclipse.xtext.nodemodel.INode;
-import org.eclipse.xtext.resource.IEObjectDescription;
-import org.eclipse.xtext.scoping.IScope;
-
 import com.neosyn.cg.CgConstants;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgFactory;
@@ -35,6 +21,18 @@ import com.neosyn.cg.cg.Inst;
 import com.neosyn.cg.cg.Instantiable;
 import com.neosyn.cg.cg.VarRef;
 import com.neosyn.cg.cg.Variable;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EReference;
+import org.eclipse.xtext.linking.impl.DefaultLinkingService;
+import org.eclipse.xtext.linking.impl.IllegalNodeException;
+import org.eclipse.xtext.naming.QualifiedName;
+import org.eclipse.xtext.nodemodel.INode;
+import org.eclipse.xtext.resource.IEObjectDescription;
+import org.eclipse.xtext.scoping.IScope;
 
 /**
  * Linking service that resolves qualified C⏚ variable references Xtext's default linker can't —
@@ -51,7 +49,7 @@ public class CgLinkingService extends DefaultLinkingService {
 	 * for a type name; Xtext then reports the same unresolved-reference diagnostic it gives for an
 	 * empty result, but first logs "[ERROR] LazyLinkingResource - An element of type VariableImpl
 	 * is not assignable to the reference TypeRef.typeDef" to stderr -- 3-21 lines of noise above
-	 * the real syntax error (seen next to TRAPS T261; guard: regress.sh "T261").
+	 * the real syntax error.
 	 */
 	@Override
 	public List<EObject> getLinkedObjects(EObject context, EReference ref, INode node)
@@ -59,7 +57,7 @@ public class CgLinkingService extends DefaultLinkingService {
 		List<EObject> linked = link(context, ref, node);
 		final EClass requiredType = ref.getEReferenceType();
 		if (requiredType != null && linked.size() == 1 && !requiredType.isInstance(linked.get(0))) {
-			return Collections.<EObject> emptyList();
+			return Collections.<EObject>emptyList();
 		}
 		return linked;
 	}
@@ -68,7 +66,7 @@ public class CgLinkingService extends DefaultLinkingService {
 			throws IllegalNodeException {
 		final EClass requiredType = ref.getEReferenceType();
 		if (requiredType == null) {
-			return Collections.<EObject> emptyList();
+			return Collections.<EObject>emptyList();
 		}
 
 		// `W[0].read()` -- an indexed ARRAY port. The index breaks the VarRef, so `read`
@@ -167,8 +165,7 @@ public class CgLinkingService extends DefaultLinkingService {
 	 * reference, mirroring what {@link #linkObjects} does for the un-indexed `x.read()`
 	 * (where both segments live in one VarRef).
 	 *
-	 * <p>
-	 * Deliberately narrower than that path, which fabricates a property for ANY unresolved
+	 * <p>Deliberately narrower than that path, which fabricates a property for ANY unresolved
 	 * trailing segment: here only the two real port properties are accepted, so `W[0].raed()`
 	 * still reports an unresolved name instead of being silently invented. `.ready` needs no
 	 * fabrication -- the grammar gives it its own slot, and getPropertyName() falls back to it.
@@ -191,7 +188,7 @@ public class CgLinkingService extends DefaultLinkingService {
 		// Requiring DIMENSIONS here is a safety property, not a nicety. Fabricating the
 		// property for an indexed SCALAR port (`x[0].read()`) would leave the index with
 		// nothing to bind to, and the lowering would then read the scalar and drop it
-		// silently -- validators do not fire on the CLI path (TRAPS T69), so nothing would
+		// silently -- validators do not fire on the CLI path, so nothing would
 		// catch it. Refusing to link instead makes that spelling a hard error everywhere.
 		Variable portVar = source.getVariable();
 		if (portVar == null || portVar.eIsProxy() || portVar.getDimensions().isEmpty()

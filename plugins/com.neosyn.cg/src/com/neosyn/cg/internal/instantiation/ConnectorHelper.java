@@ -11,18 +11,17 @@ package com.neosyn.cg.internal.instantiation;
 
 import com.google.inject.Inject;
 import com.neosyn.cg.cg.Inst;
-import com.neosyn.cg.cg.Named;
 import com.neosyn.cg.cg.VarRef;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.models.dpn.DPN;
 import com.neosyn.models.dpn.Endpoint;
+import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.dpn.Port;
 
 /**
- * This class defines an helper class that creates Connections.
- * 
+ * Looks up the endpoints (instance or network, and port) that port references in connections stand for.
  */
 public class ConnectorHelper {
 
@@ -32,15 +31,17 @@ public class ConnectorHelper {
 	/**
 	 * Returns the endpoint associated with the port associated with the given reference.
 	 * 
+	 * @param dpn
+	 *            the network that contains the reference
 	 * @param ref
 	 *            reference to a port in another instance or in the containing network
-	 * @return an endpoint
+	 * @return an endpoint, or null when the reference does not resolve to a port
 	 */
 	public Endpoint getEndpoint(DPN dpn, VarRef ref) {
 		Variable cxPort = ref.getVariable();
-		// A reference to a port that does not exist (`checker.reads(dut.y)` where dut has no y): the linker
-		// has already said "y cannot be resolved". Without this the instance branch below dereferenced it
-		// and printed a NullPointerException after that message (TRAPS T61). Callers skip a null endpoint.
+		// A reference to a port that does not exist (`checker.reads(dut.y)` where dut has no y): the linker has
+		// already said "y cannot be resolved". The instance branch below would dereference it and print a
+		// NullPointerException after that message. Callers skip a null endpoint.
 		if (cxPort == null || cxPort.eIsProxy()) {
 			return null;
 		}
@@ -60,29 +61,8 @@ public class ConnectorHelper {
 
 			Port otherPort = instantiator.getMapping(otherInst.getEntity(), cxPort);
 			if (otherPort == null) {
-				// For built-in entities, look up the port directly by name
-				// Built-in entity ports are not in the regular mapping
-				String portName = cxPort.getName();
-				com.neosyn.models.dpn.Entity entity = otherInst.getEntity();
-
-				// Search in inputs
-				for (Port p : entity.getInputs()) {
-					if (portName.equals(p.getName())) {
-						otherPort = p;
-						break;
-					}
-				}
-
-				// Search in outputs if not found in inputs
-				if (otherPort == null) {
-					for (Port p : entity.getOutputs()) {
-						if (portName.equals(p.getName())) {
-							otherPort = p;
-							break;
-						}
-					}
-				}
-
+				// Built-in entity ports are not in the regular mapping: look the port up by name.
+				otherPort = findPortByName(otherInst.getEntity(), cxPort.getName());
 				if (otherPort == null) {
 					// may happen if link refers to a non-existent port
 					return null;
@@ -93,10 +73,26 @@ public class ConnectorHelper {
 		}
 	}
 
+	/** Returns the input, else the output, of the entity with the given name, or null. */
+	private static Port findPortByName(Entity entity, String portName) {
+		for (Port port : entity.getInputs()) {
+			if (portName.equals(port.getName())) {
+				return port;
+			}
+		}
+
+		for (Port port : entity.getOutputs()) {
+			if (portName.equals(port.getName())) {
+				return port;
+			}
+		}
+		return null;
+	}
+
 	/**
 	 * If the given port reference refers to a port in an instance, returns that instance.
 	 * Otherwise, if the reference is that of a simple port (no instance), returns null.
-	 * 
+	 *
 	 * @param dpn
 	 *            dpn
 	 * @param ref
@@ -104,12 +100,10 @@ public class ConnectorHelper {
 	 * @return an instance
 	 */
 	public Instance getInstance(DPN dpn, VarRef ref) {
-		Named named = ref.getObjects().get(0);
-		if (named instanceof Inst) {
-			Inst inst = (Inst) named;
+		if (ref.getObjects().get(0) instanceof Inst inst) {
 			return instantiator.getMapping(dpn, inst);
 		}
-		
+
 		return null;
 	}
 

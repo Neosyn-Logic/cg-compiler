@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.internal.compiler;
 
 import static com.neosyn.cg.CgConstants.NAME_LOOP;
@@ -15,9 +16,9 @@ import static com.neosyn.cg.CgConstants.NAME_SETUP_DEPRECATED;
 import static com.neosyn.core.IProperties.PROP_CLOCKS;
 
 import com.google.gson.JsonElement;
+import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Task;
 import com.neosyn.cg.cg.Variable;
-import com.neosyn.cg.CgUtil;
 import com.neosyn.models.dpn.Actor;
 
 /**

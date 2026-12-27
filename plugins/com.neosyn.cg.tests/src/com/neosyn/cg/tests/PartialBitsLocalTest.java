@@ -12,6 +12,12 @@ package com.neosyn.cg.tests;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.name.Named;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.core.ICodeGenerator;
+import com.neosyn.models.dpn.DpnFactory;
+import com.neosyn.models.dpn.Entity;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,7 +25,6 @@ import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.xtext.generator.IGenerator;
 import org.eclipse.xtext.testing.InjectWith;
@@ -28,15 +33,8 @@ import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.name.Named;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.core.ICodeGenerator;
-import com.neosyn.models.dpn.DpnFactory;
-import com.neosyn.models.dpn.Entity;
-
 /**
- * TRAPS T120. {@code u4 p; p[0] = x[3];} reads a start value {@code p} that the source never set.
+ * {@code u4 p; p[0] = x[3];} reads a start value {@code p} that the source never set.
  * The simulator reads it as 0 (the rule PhiRemoval applies to a local never set on a path); the HDL
  * declared {@code p} and never drove it, so the three bits the source does not write were X in
  * Verilog and 'U' in VHDL. The Verilog check compares with {@code ===}, so an X fails it rather

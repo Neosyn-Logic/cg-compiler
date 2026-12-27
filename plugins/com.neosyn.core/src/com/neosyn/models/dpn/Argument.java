@@ -9,10 +9,9 @@
 
 package com.neosyn.models.dpn;
 
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.models.ir.Expression;
 import com.neosyn.models.ir.Var;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This interface defines an argument that can be given to an instance.

@@ -21,6 +21,11 @@ public abstract class Transformation extends DpnSwitch<Void> {
 
 	protected final AbstractIrVisitor irVisitor;
 
+	/**
+	 * Creates a transformation that applies the given visitor.
+	 *
+	 * @param irVisitor the visitor that does the work
+	 */
 	protected Transformation(AbstractIrVisitor irVisitor) {
 		this.irVisitor = irVisitor;
 	}

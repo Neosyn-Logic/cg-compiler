@@ -18,8 +18,8 @@ import com.neosyn.models.dpn.Instance;
  * Writes each network instance's entity name into its {@code entityType} property before the network
  * is serialized, so a loader that finds the instance's entity unresolved (a proxy into another .ir)
  * still knows which class to load -- {@code EntityLoader.getClassNameForInstance}. Both serializers
- * call it: the LSP's {@code IrGenerationHandler} and {@link com.neosyn.cg.generator.CgGenerator}, which skipped it until
- * REFACTOR 3.2b, so the test suite's IR of a network differed from the shipped jar's.
+ * call it -- the LSP's {@code IrGenerationHandler} and {@link com.neosyn.cg.generator.CgGenerator} -- so the
+ * test suite's IR of a network is the shipped jar's.
  */
 public final class InstanceEntityTypes {
 

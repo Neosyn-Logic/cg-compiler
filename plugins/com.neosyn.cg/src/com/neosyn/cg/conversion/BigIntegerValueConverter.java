@@ -10,7 +10,6 @@
 package com.neosyn.cg.conversion;
 
 import java.math.BigInteger;
-
 import org.eclipse.xtext.conversion.ValueConverterException;
 import org.eclipse.xtext.conversion.impl.AbstractLexerBasedConverter;
 import org.eclipse.xtext.nodemodel.INode;
@@ -18,7 +17,6 @@ import org.eclipse.xtext.util.Strings;
 
 /**
  * This class defines a value converter for integer numbers.
- * 
  */
 public class BigIntegerValueConverter extends AbstractLexerBasedConverter<BigInteger> {
 

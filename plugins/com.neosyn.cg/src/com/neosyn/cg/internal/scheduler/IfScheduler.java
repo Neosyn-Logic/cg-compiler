@@ -9,12 +9,6 @@
 
 package com.neosyn.cg.internal.scheduler;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.emf.common.util.EList;
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.scheduler.path.Path;
 import com.neosyn.cg.internal.scheduler.path.PathIterable;
@@ -24,6 +18,10 @@ import com.neosyn.models.dpn.Transition;
 import com.neosyn.models.graph.Edge;
 import com.neosyn.models.node.Node;
 import com.neosyn.models.util.SwitchUtil;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This class defines a scheduler of 'if' statements.
@@ -35,6 +33,9 @@ public class IfScheduler {
 
 	private final IInstantiator instantiator;
 
+	/**
+	 * Creates a scheduler of the 'if' statements of {@code actor}.
+	 */
 	public IfScheduler(IInstantiator instantiator, Actor actor) {
 		this.instantiator = instantiator;
 		this.actor = actor;
@@ -47,6 +48,9 @@ public class IfScheduler {
 		}
 	}
 
+	/**
+	 * Schedules the 'if' statements of every transition of the actor's FSM.
+	 */
 	public void visit() {
 		FSM fsm = actor.getFsm();
 		for (Transition transition : new ArrayList<>(fsm.getTransitions())) {
@@ -55,9 +59,9 @@ public class IfScheduler {
 	}
 
 	private void visit(Transition transition) {
-		List<EObject> eObjects = transition.getBody();
+		List<EObject> objects = transition.getBody();
 		IfAnalyzer analyzer = new IfAnalyzer();
-		SwitchUtil.visit(analyzer, eObjects);
+		SwitchUtil.visit(analyzer, objects);
 
 		Node node = analyzer.getRoot();
 		if (!node.hasChildren()) {

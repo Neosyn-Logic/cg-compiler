@@ -9,23 +9,21 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Test;
 
 /**
- * TRAPS T197 + T250, decision 11-10: type errors block, and "a wider VALUE needs a cast".
+ * Type errors block, and "a wider VALUE needs a cast".
  * {@code bool == u2} warned, then the Verilog compared 1 bit with 2 behind "Success!";
  * {@code u8 t = w} with a u16 {@code w} truncated with no message at all. Arithmetic widens in
  * C⏚ ({@code u8 + 1} is u9) and wraps at the target width, as in hardware, so a counter
@@ -94,7 +92,8 @@ public class TypeErrorsBlockTests {
 
 	@Test
 	public void boolComparedWithANumber_isRefused() throws Exception {
-		assertRefused("q.write(f.read() == s.read());", "The operator == is undefined for the argument types bool and u2",
+		assertRefused("q.write(f.read() == s.read());",
+				"The operator == is undefined for the argument types bool and u2",
 				"compare a bool with a bool");
 	}
 
@@ -105,7 +104,7 @@ public class TypeErrorsBlockTests {
 
 	@Test
 	public void widerVariableIntoALocal_isRefused() throws Exception {
-		// T250: this truncated with no message at all
+		// This truncated with no message at all
 		assertRefused("u8 t = w; o.write(t);", "A u16 value does not fit in u8");
 	}
 

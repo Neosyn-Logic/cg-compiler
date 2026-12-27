@@ -22,33 +22,33 @@ public interface ICoreConstants {
 	String FOLDER_CLASSES = "classes";
 
 	/**
-	 * name of the folder where IR files are generated
+	 * Name of the folder where IR files are generated.
 	 */
 	String FOLDER_IR = ".ir";
 
 	/**
-	 * name of the folder where simulation files are generated
+	 * Name of the folder where simulation files are generated.
 	 */
 	String FOLDER_SIM = "sim";
 
 	/**
-	 * name of the "testbench" folder
+	 * Name of the "testbench" folder.
 	 */
 	String FOLDER_TESTBENCH = "testbench";
 
 	/**
-	 * id of the old Eclipse project nature (the nature class was removed with the Eclipse builder,
-	 * REFACTOR 4a.3a); still asked by the Eclipse-workspace code paths that remain
+	 * Id of the old Eclipse project nature (the nature class went away with the Eclipse builder); still asked
+	 * by the Eclipse-workspace code paths that remain.
 	 */
 	String NATURE_ID = NeosynCore.PLUGIN_ID + ".nature";
 
 	/**
-	 * project property for current generator
+	 * Project property for current generator.
 	 */
 	String PROP_GENERATOR = NeosynCore.PLUGIN_ID + ".generator";
 
 	/**
-	 * suffix of folders for generated files
+	 * Suffix of folders for generated files.
 	 */
 	String SUFFIX_GEN = "-gen";
 

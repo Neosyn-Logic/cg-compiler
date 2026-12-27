@@ -6,15 +6,16 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,11 +27,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-
 import org.junit.Test;
 
 /**
- * Plane #253 (decision 11-26, small step): each C⏚ `assert` in the generated Verilog is ALSO an
+ * Each C⏚ `assert` in the generated Verilog is ALSO an
  * immediate `assert (cond);` inside `` `ifdef FORMAL ``, for SymbiYosys. This class pins the SHAPE
  * that tools/qa/run_formal_gate.sh relies on and that keeps the default output unchanged:
  * <ul>
@@ -41,7 +41,7 @@ import org.junit.Test;
  * the file differs for a reader that does not define FORMAL (simulation, synthesis);</li>
  * <li>a task with no assert gets no FORMAL block (control).</li>
  * </ul>
- * Census 2026-12-05 over cg-ip-cores (before/after jars differing in VerilogIrPrinter only): 280
+ * Census over cg-ip-cores (before/after jars differing in VerilogIrPrinter only): 280
  * .v files differ, every hunk is these three added lines (1376 asserts, each matching its sim check),
  * 0 .vhd files differ. The regress rows `vgen:#253` check the same from the CLI.
  */
@@ -72,7 +72,8 @@ public class FormalAssertTests {
 
 	/** `ifdef FORMAL, then exactly one immediate assert, then `endif -- each on its own line. */
 	private static final Pattern FORMAL_BLOCK = Pattern.compile(
-			"\\n([ \\t]*)// synthesis translate_on\\n[ \\t]*`ifdef FORMAL\\n[ \\t]*assert \\((.*)\\);\\n[ \\t]*`endif\\n");
+			"\\n([ \\t]*)// synthesis translate_on\\n[ \\t]*`ifdef FORMAL\\n[ \\t]*assert \\((.*)\\);\\n[ "
+					+ "\\t]*`endif\\n");
 	/** The simulation check the FORMAL block repeats. */
 	private static final Pattern SIM_CHECK = Pattern.compile("if \\(\\((.*)\\) !== 1'b1\\) begin\\n");
 
@@ -83,14 +84,14 @@ public class FormalAssertTests {
 		try {
 			Files.createDirectories(project.resolve("src/probe"));
 			writeUtf8(project.resolve(".project"),
-					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>f253</name></projectDescription>\n");
+					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+							+ "<projectDescription><name>f253</name></projectDescription>\n");
 			writeUtf8(project.resolve("src/probe/Formal.cg"), PROBE);
 			Path out = project.resolve("out");
 			String log = run(List.of("java", "-jar", jar.toString(), "generate", project.toString(), "--target",
 					"verilog", "--output", out.toString()), project);
 			assertTrue("generate did not succeed\n" + log, log.contains("Success!"));
 			String checker = read(find(out, "Test_Formal_checker.v", log));
-			String source = read(find(out, "Test_Formal_source.v", log));
 
 			// Two C⏚ asserts -> two simulation checks -> two FORMAL blocks, nowhere else.
 			assertEquals("simulation checks in the checker\n" + checker, 2, count(SIM_CHECK, checker));
@@ -119,13 +120,15 @@ public class FormalAssertTests {
 			assertTrue("expected the checker's x == n assert\n" + checker, checker.contains("assert ((v == n));"));
 
 			// Without FORMAL the file reads as before: drop the three lines and no `assert` is left.
-			String stripped = checker.replaceAll("[ \\t]*`ifdef FORMAL\\n[ \\t]*assert \\(.*\\);\\n[ \\t]*`endif\\n", "");
+			String stripped = checker.replaceAll("[ \\t]*`ifdef FORMAL\\n[ \\t]*assert \\(.*\\);\\n[ \\t]*`endif\\n",
+					"");
 			assertFalse("an assert outside an `ifdef FORMAL block\n" + checker,
 					Pattern.compile("^\\s*assert\\b", Pattern.MULTILINE).matcher(stripped).find());
 			assertFalse("a `endif or `ifdef left over\n" + stripped,
 					stripped.contains("`ifdef") || stripped.contains("`endif"));
 
 			// Control: the source task has no assert, so no FORMAL block.
+			String source = read(find(out, "Test_Formal_source.v", log));
 			assertEquals("a task with no assert has a FORMAL block\n" + source, 0, count("`ifdef FORMAL", source));
 		} finally {
 			deleteRecursive(project);

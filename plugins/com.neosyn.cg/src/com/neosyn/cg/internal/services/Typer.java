@@ -16,19 +16,13 @@ import static com.neosyn.cg.CgConstants.PROP_LENGTH;
 import static com.neosyn.cg.CgConstants.PROP_READ;
 import static com.neosyn.cg.CgConstants.PROP_READY;
 
-import java.math.BigInteger;
-import java.util.Iterator;
-import java.util.List;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.cg.cg.CgType;
 import com.neosyn.cg.cg.ExpressionBinary;
 import com.neosyn.cg.cg.ExpressionBoolean;
 import com.neosyn.cg.cg.ExpressionCast;
+import com.neosyn.cg.cg.ExpressionFile;
 import com.neosyn.cg.cg.ExpressionFloat;
 import com.neosyn.cg.cg.ExpressionIf;
 import com.neosyn.cg.cg.ExpressionInteger;
@@ -50,9 +44,15 @@ import com.neosyn.models.ir.OpBinary;
 import com.neosyn.models.ir.OpUnary;
 import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.TypeArray;
+import com.neosyn.models.ir.TypeInt;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.ir.util.TypeUtil;
 import com.neosyn.models.ir.util.ValueUtil;
+import java.math.BigInteger;
+import java.util.Iterator;
+import java.util.List;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * This class defines a typer for Cx AST. Note that types must have been
@@ -62,6 +62,10 @@ import com.neosyn.models.ir.util.ValueUtil;
 public class Typer extends CgSwitch<Type> {
 
 	private static final IrFactory ir = IrFactory.eINSTANCE;
+
+	private static final String BITWISE_NOT = "~";
+
+	private static final String NEGATE = "-";
 
 	/**
 	 * Returns an array containing the dimensions of the given type. Returns an
@@ -83,6 +87,9 @@ public class Typer extends CgSwitch<Type> {
 
 	private IInstantiator instantiator;
 
+	private final ConditionalNot conditionals = new ConditionalNot(this::doSwitch);
+
+	/** Creates a typer that evaluates constants and looks up types through {@code instantiator}. */
 	public Typer(IInstantiator instantiator) {
 		this.instantiator = instantiator;
 	}
@@ -93,9 +100,80 @@ public class Typer extends CgSwitch<Type> {
 		Type t1 = doSwitch(expression.getLeft());
 		Type t2 = doSwitch(expression.getRight());
 
+		// A `~` of literals, or a negative literal under a bitwise operator, next to a wider
+		// operand takes that operand's type (the C rule). The IR side is FunctionTransformer.widenLiteral,
+		// and the two must agree.
+		Type w1 = widenLiteral(op, expression.getLeft(), t1, t2);
+		t2 = widenLiteral(op, expression.getRight(), t2, t1);
+		t1 = w1;
+
 		CgExpression right = expression.getRight();
 		Object amount = instantiator.evaluate(entity, right);
 		return TypeUtil.getTypeBinary(op, t1, t2, amount);
+	}
+
+	/**
+	 * The type of {@code operand} in a binary operation: {@code type}, unless the operand
+	 * {@link #takesWiderOperandsType takes the other operand's type} and that one is a wider integer, which
+	 * it then takes. Returns {@code type} itself when the operand keeps it. Shared with the compile-time
+	 * evaluator ({@code Evaluator}).
+	 */
+	public static Type widenLiteral(OpBinary op, CgExpression operand, Type type, Type other) {
+		boolean widerOther = type instanceof TypeInt narrow && other instanceof TypeInt wide
+				&& wide.getSize() > narrow.getSize();
+		if (!widerOther || !takesWiderOperandsType(op, operand)) {
+			return type;
+		}
+		return IrUtil.copy(other);
+	}
+
+	/**
+	 * Whether {@code operand}, as written, is one of the constants that take the other operand's type in a
+	 * binary {@code op} when that operand is a wider integer (the C rule). A literal is typed by its value
+	 * (030 is a u5, -2 an i2), which C does not do; these are the shapes where that width changed the result:
+	 * <ul>
+	 * <li>a `~` of a literal, or of an expression made only of literals ({@code ~030},
+	 * {@code ~(0x10 | 0x08)}), under any operator but a shift: next to a u8 it is 0xE7, where it was
+	 * a u5 -- {@code (x & ~030) == 6} compared 5 bits and {@code x + ~030} added 0x1E7;</li>
+	 * <li>a negative literal ({@code -2}) under {@code &}, {@code |} or {@code ^}: next
+	 * to a u8 it is 0xFE, sign-extended, where it was an i2 -- {@code (x & -2) == 6} compared 2 bits.
+	 * Not under {@code +}, {@code -} or {@code *}: {@code x + -2} is x - 2 (it would be x + 254). Not
+	 * directly in a compare either: a compare is between numbers, so a u8 is never equal to -2
+	 * ({@code CompareType}).</li>
+	 * </ul>
+	 * Decided on the source, so that a named constant, an enum literal or a sizeof (their width is
+	 * declared) is left alone. Shared by the front end (here) and the IR
+	 * (FunctionTransformer.widenLiteral).
+	 */
+	public static boolean takesWiderOperandsType(OpBinary op, CgExpression operand) {
+		boolean isShift = op == OpBinary.SHIFT_LEFT || op == OpBinary.SHIFT_RIGHT;
+		if (isShift || !(operand instanceof ExpressionUnary unary)) {
+			return false;
+		}
+
+		if (BITWISE_NOT.equals(unary.getOperator())) {
+			return isLiteralOnly(unary.getExpression());
+		}
+		if (NEGATE.equals(unary.getOperator())) {
+			boolean bitwise = op == OpBinary.BITAND || op == OpBinary.BITOR || op == OpBinary.BITXOR;
+			return unary.getExpression() instanceof ExpressionInteger && bitwise;
+		}
+		return false;
+	}
+
+	/** An expression made only of integer literals and operators: {@code 030}, {@code 0x10 | 0x08}. */
+	public static boolean isLiteralOnly(CgExpression e) {
+		if (e instanceof ExpressionInteger) {
+			return true;
+		}
+		if (e instanceof ExpressionUnary unary) {
+			boolean literalOperator = BITWISE_NOT.equals(unary.getOperator()) || NEGATE.equals(unary.getOperator());
+			return literalOperator && isLiteralOnly(unary.getExpression());
+		}
+		if (e instanceof ExpressionBinary binary) {
+			return isLiteralOnly(binary.getLeft()) && isLiteralOnly(binary.getRight());
+		}
+		return false;
 	}
 
 	@Override
@@ -115,9 +193,13 @@ public class Typer extends CgSwitch<Type> {
 
 	@Override
 	public Type caseExpressionIf(ExpressionIf expression) {
-		Type t1 = doSwitch(expression.getThen());
-		Type t2 = doSwitch(expression.getElse());
-		return TypeUtil.getLargest(t1, t2);
+		return conditionals.type(expression);
+	}
+
+	/** `file(...)` has the declared type of the array it fills. */
+	@Override
+	public Type caseExpressionFile(ExpressionFile expression) {
+		return expression.eContainer() instanceof Variable ? doSwitch(expression.eContainer()) : null;
 	}
 
 	@Override
@@ -165,112 +247,79 @@ public class Typer extends CgSwitch<Type> {
 		Type type = doSwitch(ref);
 
 		String prop = expression.getPropertyName();
+		if (isTypedProperty(prop)) {
+			return propertyType(expression, prop);
+		}
+
+		boolean validType = type != null && !(type.isArray() && ((TypeArray) type).getElementType() == null);
+		if (!validType) {
+			return null;
+		}
+		if (expression.getSliceHigh() != null && expression.getSliceLow() != null) {
+			return sliceType(expression);
+		}
+		return indexedType(type, expression.getIndexes());
+	}
+
+	/** The type of {@code v.prop}: a flag of a port, the value read from a port, or the length of an array. */
+	private Type propertyType(ExpressionVariable expression, String prop) {
+		VarRef ref = expression.getSource();
 		boolean isPort = CgUtil.isPort(ref.getVariable());
-		if (PROP_AVAILABLE.equals(prop) || PROP_READY.equals(prop) || PROP_LAST.equals(prop)) {
-			return isPort ? ir.createTypeBool() : null;
-		} else if (PROP_READ.equals(prop)) {
+		if (PROP_READ.equals(prop)) {
 			return isPort ? doSwitch(ref) : null;
-		} else if (PROP_LENGTH.equals(prop)) {
+		}
+		if (PROP_LENGTH.equals(prop)) {
 			Object length = instantiator.evaluate(entity, expression);
 			return ValueUtil.isInt(length) ? ir.createTypeIntOrUint((BigInteger) length) : null;
 		}
 
-		// if type is not valid
-		if (type == null || type.isArray() && ((TypeArray) type).getElementType() == null) {
+		// available, ready and last
+		return isPort ? ir.createTypeBool() : null;
+	}
+
+	/** Whether {@code prop} is one of the properties that have a type of their own. */
+	private static boolean isTypedProperty(String prop) {
+		boolean portFlag = PROP_AVAILABLE.equals(prop) || PROP_READY.equals(prop) || PROP_LAST.equals(prop);
+		return portFlag || PROP_READ.equals(prop) || PROP_LENGTH.equals(prop);
+	}
+
+	/**
+	 * A RANGE SLICE {@code v[hi:lo]} is an unsigned integer of width hi-lo+1. A single-bit select
+	 * {@code v[n]} stays {@code bool} (see {@link #indexedType}): the two are different types on purpose. The
+	 * bounds are compile-time constants (the grammar admits only literals, names and one +/-), so the width is
+	 * known here.
+	 */
+	private Type sliceType(ExpressionVariable expression) {
+		Object hi = instantiator.evaluate(entity, expression.getSliceHigh());
+		Object lo = instantiator.evaluate(entity, expression.getSliceLow());
+		if (!ValueUtil.isInt(hi) || !ValueUtil.isInt(lo)) {
 			return null;
 		}
 
+		int high = ((BigInteger) hi).intValue();
+		int low = ((BigInteger) lo).intValue();
+		return high < low ? null : ir.createTypeInt(high - low + 1, false);
+	}
+
+	/** The type left after indexing: the whole value, one array element, a bit; null for too many indexes. */
+	private static Type indexedType(Type type, List<CgExpression> indexes) {
 		int numDims = getNumDimensions(type);
-		List<CgExpression> indexes = expression.getIndexes();
-
-		// A RANGE SLICE v[hi:lo] is an unsigned integer of width hi-lo+1. A single-bit
-		// select v[n] stays `bool` (below) — the two are different types on purpose, so
-		// `v[3]` keeps behaving as it always has and only the new form is widened.
-		// Bounds are compile-time constants (the grammar's SliceBound admits only literals,
-		// names and one +/-), so the width is known here.
-		if (expression.getSliceHigh() != null && expression.getSliceLow() != null) {
-			Object hi = instantiator.evaluate(entity, expression.getSliceHigh());
-			Object lo = instantiator.evaluate(entity, expression.getSliceLow());
-			if (!ValueUtil.isInt(hi) || !ValueUtil.isInt(lo)) {
-				return null;
-			}
-			int high = ((BigInteger) hi).intValue();
-			int low = ((BigInteger) lo).intValue();
-			if (high < low) {
-				return null;
-			}
-			return ir.createTypeInt(high - low + 1, false);
-		}
-
 		if (indexes.isEmpty()) {
 			return type;
-		} else if (indexes.size() > numDims + 1) {
-			// too many indexes
-			return null;
-		} else if (indexes.size() == numDims + 1) {
-			// bit selection
-			return ir.createTypeBool();
-		} else {
-			// scalar
-			type = ((TypeArray) type).getElementType();
-			return IrUtil.copy(type);
 		}
+		if (indexes.size() > numDims + 1) {
+			return null;
+		}
+		if (indexes.size() == numDims + 1) {
+			// A bit selection.
+			return ir.createTypeBool();
+		}
+		return IrUtil.copy(((TypeArray) type).getElementType());
 	}
 
 	@Override
 	public Type caseTypeDecl(TypeDecl type) {
-		String spec = type.getSpec();
-
-		if ("bool".equals(spec)) {
-			return ir.createTypeBool();
-		} else if ("float".equals(spec)) {
-			return ir.createTypeFloat();
-		} else if ("void".equals(spec)) {
-			return ir.createTypeVoid();
-		}
-
-		boolean signed = type.isSigned() || !type.isUnsigned();
-		int size;
-
-		if (spec == null || spec.isEmpty()) {
-			// signed or unsigned with no qualifier means implicit "int"
-			// if type is used in a TypeGen the size will be overridden
-			size = 32;
-		} else {
-			char ch = spec.charAt(0);
-			String rest;
-			if (ch == 'u') {
-				rest = spec.substring(1);
-				signed = false;
-			} else {
-				rest = spec;
-			}
-
-			if ("char".equals(rest)) {
-				size = 8;
-				signed = type.isSigned(); // unless explicitly signed, char
-											// defaults to unsigned
-			} else if ("short".equals(rest)) {
-				size = 16;
-			} else if ("int".equals(rest)) {
-				size = 32;
-			} else if ("long".equals(rest)) {
-				size = 64;
-			} else {
-				// like i15 or u29
-				if (rest == spec) {
-					// must use substring
-					rest = spec.substring(1);
-				}
-				size = new BigInteger(rest).intValue();
-			}
-		}
-
-		if (type.getSize() != null) {
-			size = instantiator.evaluateInt(entity, type.getSize());
-		}
-
-		return ir.createTypeInt(size, signed);
+		return new TypeDeclTyper(instantiator, entity).typeOf(type);
 	}
 
 	@Override
@@ -285,11 +334,9 @@ public class Typer extends CgSwitch<Type> {
 	}
 
 	/**
-	 * L2 — enum lowering: returns the underlying integer type. If the user
-	 * wrote `enum N : u<W> { ... }`, that explicit type wins. Otherwise the
-	 * width is derived from the max effective literal value (iter #2 honours
-	 * explicit `LIT = N` values with C-style "previous + 1" fill). See
-	 * .claude/L2_ENUM_DESIGN.md §6.
+	 * Returns the underlying integer type of an enum. An explicit {@code enum N : u<W> { ... }} wins;
+	 * otherwise the width is derived from the largest effective literal value (an explicit {@code LIT = N}
+	 * is honoured, and the others follow C's "previous + 1").
 	 */
 	@Override
 	public Type caseEnum(com.neosyn.cg.cg.Enum enm) {
@@ -314,9 +361,8 @@ public class Typer extends CgSwitch<Type> {
 			return ir.createTypeVoid();
 		}
 
-		// L2 — enum literal: type is the enclosing enum's underlying width.
-		// EnumLiteral has no `type` slot in the grammar, so CgUtil.getType
-		// would return null. See .claude/L2_ENUM_DESIGN.md §6.
+		// An enum literal has the enclosing enum's underlying type. It has no `type` slot in the grammar, so
+		// CgUtil.getType would return null.
 		if (variable.eContainer() instanceof com.neosyn.cg.cg.Enum) {
 			return doSwitch(variable.eContainer());
 		}
@@ -349,12 +395,11 @@ public class Typer extends CgSwitch<Type> {
 		if (CgUtil.isPort(variable)) {
 			Port port = instantiator.getPort(entity, ref);
 			if (port == null) {
-				// An ARRAY port has no single IR port -- it fanned out to one per element
-				// -- so getPort is null for it by design. Every element carries the same
-				// type, so the first one answers the question. Without this the reference
-				// fell into printError, whose Eclipse marker API is absent from the CLI:
-				// `(u8) W[0].read()` died with NoClassDefFoundError rather than typing.
-				java.util.List<Port> elements = instantiator.getArrayPortElements(entity, ref);
+				// An ARRAY port has no single IR port (it fans out to one per element), so getPort is null
+				// for it by design. Every element carries the same type, so the first one answers the
+				// question. Without this the reference fell into printError, whose Eclipse marker API is
+				// absent from the CLI: `(u8) W[0].read()` died with NoClassDefFoundError rather than typing.
+				List<Port> elements = instantiator.getArrayPortElements(entity, ref);
 				if (elements != null && !elements.isEmpty() && elements.get(0) != null) {
 					return elements.get(0).getType();
 				}
@@ -367,12 +412,11 @@ public class Typer extends CgSwitch<Type> {
 	}
 
 	/**
-	 * A port reference that has no IR port. In the Eclipse IDE that raises a workspace marker; in
-	 * the standalone jar there is no workspace, and the marker call threw NoClassDefFoundError out
-	 * of the validator, which printed only "Error executing EValidator" and skipped every check
-	 * after it for that object (TRAPS T130: a STRUCT port, which flattens to one IR port per field
-	 * like an array port does, reached here on every write). The type stays null, which every
-	 * caller already treats as "not checkable".
+	 * A port reference that has no IR port. In the Eclipse IDE that raises a workspace marker; in the
+	 * standalone jar there is no workspace, and the marker call threw NoClassDefFoundError out of the
+	 * validator, which printed only "Error executing EValidator" and skipped every check after it for that
+	 * object (a STRUCT port, which flattens to one IR port per field like an array port does, reached here on
+	 * every write). The type stays null, which every caller already treats as "not checkable".
 	 */
 	public void printError(Variable variable) {
 		if (variable.eResource() != null && variable.eResource().getURI() != null
@@ -382,40 +426,39 @@ public class Typer extends CgSwitch<Type> {
 	}
 
 	@Override
-	public Type doSwitch(EObject eObject) {
-		if (eObject == null) {
+	public Type doSwitch(EObject object) {
+		if (object == null) {
 			return null;
 		}
 
-		return super.doSwitch(eObject);
+		return super.doSwitch(object);
 	}
 
 	/**
 	 * Computes and returns the type of the given object.
-	 * 
-	 * @param eObject
-	 *            an AST node
+	 *
+	 * @param entity the entity the type is computed in
+	 * @param object an AST node
 	 * @return the type of the given object
 	 */
-	public Type getType(Entity entity, EObject eObject) {
+	public Type getType(Entity entity, EObject object) {
 		Entity oldEntity = this.entity;
 		this.entity = entity;
 		try {
-			return doSwitch(eObject);
+			return doSwitch(object);
 		} finally {
 			this.entity = oldEntity;
 		}
 	}
 
 	/**
-	 * Returns the type of the given list of objects using their URI.
-	 * 
-	 * @param eObject
-	 *            an AST node
-	 * @return the type of the given object
+	 * Returns the largest type of the given objects, or null for an empty list.
+	 *
+	 * @param objects AST nodes
+	 * @return the type that holds the type of every object
 	 */
-	public Type getType(List<? extends EObject> eObjects) {
-		Iterator<? extends EObject> it = eObjects.iterator();
+	public Type getType(List<? extends EObject> objects) {
+		Iterator<? extends EObject> it = objects.iterator();
 		if (!it.hasNext()) {
 			return null;
 		}

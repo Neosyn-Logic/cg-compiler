@@ -1,6 +1,7 @@
 /**
  * Title      : Generated from com.neosyn.test.golden.Adder by Neosyn IDE
  * File       : com.neosyn.test.golden.Adder.v
+ * Source     : GoldenSimple.cg
  * Standard   : Verilog-2001
  */
 
@@ -23,25 +24,16 @@ module Adder(
   output reg [7 : 0] sum
 );
 
+  // State variables
 
-  /**
-   * State variables
-   */
-  
-  
-  
-  
-  
-  /**
-   * Synchronous process
-   */
+  // Synchronous process
   always @(negedge reset_n or posedge clock) begin // body of Adder
     if (~reset_n) begin
       sum <= 8'b0;
     end else begin
-      
+
       // line 33
-      sum <= (a + b);
+      sum <= a + b;
     end
   end
 

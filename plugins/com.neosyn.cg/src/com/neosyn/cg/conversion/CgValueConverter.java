@@ -9,16 +9,14 @@
 
 package com.neosyn.cg.conversion;
 
+import com.google.inject.Inject;
 import java.math.BigDecimal;
 import java.math.BigInteger;
-
 import org.eclipse.xtext.common.services.DefaultTerminalConverters;
 import org.eclipse.xtext.conversion.IValueConverter;
 import org.eclipse.xtext.conversion.ValueConverter;
 import org.eclipse.xtext.conversion.impl.KeywordAlternativeConverter;
 import org.eclipse.xtext.conversion.impl.QualifiedNameValueConverter;
-
-import com.google.inject.Inject;
 
 /**
  * Converts "true" and "false" to booleans, and hexadecimal to integer.
@@ -91,18 +89,23 @@ public class CgValueConverter extends DefaultTerminalConverters {
 		return validIDConverter;
 	}
 
-	/** `VarName`: ID or a contextual keyword (`in`, `out`, `sync`, `ready`, `ack`) -- Redesign #7. */
+	/** `VarName`: ID or a contextual keyword (`in`, `out`, `sync`, `ready`, `ack`). */
 	@ValueConverter(rule = "VarName")
 	public IValueConverter<String> getNameConverter() {
 		return nameConverter;
 	}
 
-	/** `MemberName`: as `VarName` without `ready`, for names also reached after a `.` -- Redesign #7. */
+	/** `MemberName`: as `VarName` without `ready`, for names also reached after a `.`. */
 	@ValueConverter(rule = "MemberName")
 	public IValueConverter<String> getMemberNameConverter() {
 		return memberNameConverter;
 	}
 
+	/**
+	 * Returns the converter of {@code STRING} tokens.
+	 *
+	 * @return the string converter
+	 */
 	@ValueConverter(rule = "STRING")
 	public IValueConverter<String> STRING() {
 		return stringValueConverter;

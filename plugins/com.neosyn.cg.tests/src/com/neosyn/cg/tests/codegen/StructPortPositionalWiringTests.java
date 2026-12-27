@@ -9,24 +9,24 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Test;
 
 /**
- * TRAPS T265 (S217): a positional `.reads(...)` with a struct- or array-typed port shifted every
+ * A positional `.reads(...)` with a struct- or array-typed port shifted every
  * later argument by one field. `q.reads(s.d, s.y)` with `in push Ty.D d; in push u8 y;` gave
  * `.d$chk(s_y), .d$len(8'b0), .y(8'b0)` in the generated HDL -- with "Success!" and no message on
  * 3.5.2. One argument now fills its whole port, leaf to leaf, and an argument that does not line
@@ -36,7 +36,8 @@ public class StructPortPositionalWiringTests {
 
 	private static final String TASKS = "bundle Ty { struct D { u8 len; u8 chk; } }\n"
 			+ "task Src { out push Ty.D d; out push u8 w[2]; out push u8 y;\n"
-			+ "  void loop() { Ty.D a; a.len = 3; a.chk = 1; d.write(a); w[0].write(2); w[1].write(4); y.write(5); } }\n"
+			+ "  void loop() { Ty.D a; a.len = 3; a.chk = 1; d.write(a); w[0].write(2); w[1].write(4); y.write(5); "
+			+ "} }\n"
 			+ "task Q { in push Ty.D d; in push u8 y; out push u8 z;\n"
 			+ "  void loop() { Ty.D v = d.read(); z.write((u8) (v.len + v.chk + y.read())); } }\n"
 			+ "task R { in push u8 w[2]; in push u8 y; out push u8 z;\n"
@@ -70,7 +71,9 @@ public class StructPortPositionalWiringTests {
 			String v = "";
 			if (Files.isDirectory(out)) {
 				try (Stream<Path> files = Files.walk(out)) {
-					for (Path f : files.filter(f -> f.getFileName().toString().equals("N.v")).collect(Collectors.toList())) {
+					List<Path> netFiles = files.filter(f -> "N.v".equals(f.getFileName().toString()))
+							.collect(Collectors.toList());
+					for (Path f : netFiles) {
 						v = Files.readString(f);
 					}
 				}
@@ -116,7 +119,7 @@ public class StructPortPositionalWiringTests {
 		assertFalse(r[0], r[0].contains("Success!"));
 	}
 
-	// T265 part 3: named wiring of a struct or array port (`q.d.reads(s.d)`) -- refused before, since
+	// Named wiring of a struct or array port (`q.d.reads(s.d)`) -- refused before, since
 	// the connector saw only the flattened names d$len, d$chk
 
 	@Test
@@ -153,7 +156,7 @@ public class StructPortPositionalWiringTests {
 		assertFalse(r[0], r[0].contains("Success!"));
 	}
 
-	// T265 part 4: a struct or array input left unconnected was skipped by the connectivity check
+	// A struct or array input left unconnected was skipped by the connectivity check
 	// (it has no single IR port), so a design generated with it tied to 0 and said Success
 
 	@Test

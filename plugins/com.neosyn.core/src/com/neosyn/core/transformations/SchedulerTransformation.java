@@ -22,6 +22,11 @@ import com.neosyn.models.util.Void;
  */
 public class SchedulerTransformation extends Transformation {
 
+	/**
+	 * Creates a transformation that applies the given visitor to the scheduler of every action.
+	 *
+	 * @param irVisitor the visitor that does the work
+	 */
 	public SchedulerTransformation(AbstractIrVisitor irVisitor) {
 		super(irVisitor);
 	}

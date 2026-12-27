@@ -80,7 +80,7 @@ class VerilogPrinter extends DpnSwitch<CharSequence> {
 
 		// Try to get resolved port type from cache (for inline tasks connecting to built-in entities)
 		val portType = getResolvedPortType(entity, port)
-		signals.add('''«signalDir» «irPrinter.doSwitch(portType)» «name»''')
+		signals.add('''«signalDir» «irPrinter.typed(irPrinter.doSwitch(portType), name)»''')
 
 		for (signal : port.additionalInputs) {
 			signals.add('''input «signal.name»''')
@@ -143,17 +143,15 @@ class VerilogPrinter extends DpnSwitch<CharSequence> {
 
 		«printImports(unit)»
 
-		/**
-		 * Constants
-		 */
+		// Include fragment: constants only, no module. It is legal only `include`d inside a module;
+		// a tool that reads it alone (yosys: "unexpected TOK_REG") must skip this file.
+		// Constants
 		«FOR constant : unit.variables»
 		«irPrinter.printStateVar(unit, constant)»
 		«ENDFOR»
 
 		«IF !unit.procedures.empty»
-		/**
-		 * Functions
-		 */
+		// Functions
 		«FOR proc : unit.procedures»
 		«irPrinter.printFunction(proc)»
 		«ENDFOR»
@@ -187,13 +185,17 @@ class VerilogPrinter extends DpnSwitch<CharSequence> {
 		val copyright = entity.properties.getAsJsonArray(PROP_COPYRIGHT)
 		val javadoc = entity.properties.getAsJsonArray(PROP_JAVADOC)
 		val author = GeneratedHeader.author(entity)
+		val source = GeneratedHeader.sourceFile(entity)
+		// the optional lines of the header (a line of its own in the template would lose its leading space)
+		val namedLines = newArrayList(
+			if (source === null) null else " * Source     : " + source,
+			if (author === null) null else " * Author     : " + author
+		).filterNull.join("\n")
 		'''
 		/**
 		 * Title      : Generated from «entity.name» by Neosyn IDE
 		 * File       : «entity.name».v
-		«IF author !== null»
-		 * Author     : «author»
-		«ENDIF»
+		«namedLines»
 		 * Standard   : Verilog-2001
 		 */
 		«IF copyright !== null»

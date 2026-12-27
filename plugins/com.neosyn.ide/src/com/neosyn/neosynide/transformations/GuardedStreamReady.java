@@ -11,19 +11,6 @@ package com.neosyn.neosynide.transformations;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import com.google.gson.JsonArray;
@@ -57,10 +44,21 @@ import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.util.EcoreHelper;
 import com.neosyn.models.util.Void;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * The {@code ready} of a stream input read inside an arm guarded by the port's own
- * {@code available()} (TRAPS T45 option C step 3.1).
+ * {@code available()}.
  *
  * <p>The scheduler keeps such a read inside its {@code if}, out of every input pattern
  * (GuardedStreamRead decides when; Schedule marks the port on the actor), so AddReadyAssignments,
@@ -78,7 +76,7 @@ import com.neosyn.models.util.Void;
  * local is followed to the state variable or valid it was loaded from -- and stops with an internal
  * error when it cannot: the two rules must agree.
  *
- * <p>Step 3.2, a task WITH a stream output: its stream inputs have a 1-deep skid buffer
+ * <p>In a task WITH a stream output: its stream inputs have a 1-deep skid buffer
  * (AddBufferedInputs), which an action that takes the value clears at the end of its body. The
  * merged action runs on cycles the arm does not, so the clear goes HERE, right after the read,
  * inside the arm -- and AddBufferedInputs leaves the port out of its end-of-body clear. The
@@ -99,13 +97,15 @@ public class GuardedStreamReady extends Transformation {
 
 	private static final IrFactory ir = IrFactory.eINSTANCE;
 
-	/** false in the bytecode pipeline: only the skid-buffer clears, no ready store */
+	/** False in the bytecode pipeline: only the skid-buffer clears, no ready store. */
 	private final boolean hdl;
 
+	/** Creates the transformation for the HDL pipelines (clears and ready stores). */
 	public GuardedStreamReady() {
 		this(true);
 	}
 
+	/** Creates the transformation; {@code hdl} is false in the bytecode pipeline (clears only). */
 	public GuardedStreamReady(boolean hdl) {
 		super(null);
 		this.hdl = hdl;
@@ -117,43 +117,59 @@ public class GuardedStreamReady extends Transformation {
 		if (guarded.isEmpty()) {
 			return DONE;
 		}
-		// AddBufferedInputs gives every stream input a skid buffer exactly when there is a stream output
+
+		// AddBufferedInputs gives every stream input a skid buffer exactly when there is a stream output.
 		boolean buffered = !Iterables.isEmpty(DpnFactory.eINSTANCE.getReadyPorts(actor.getOutputs()));
 		if (!hdl && !buffered) {
-			return DONE; // the simulator reads an unbuffered input directly, with nothing to clear
+			// The simulator reads an unbuffered input directly, with nothing to clear.
+			return DONE;
 		}
+
 		for (Action action : actor.getActions()) {
-			if (action.getBody() == null || action.getCombinational() == null) {
-				continue;
-			}
-			Set<Port> ports = new LinkedHashSet<>(guarded);
-			ports.removeAll(action.getInputPattern().getPorts());
-			if (ports.isEmpty()) {
-				continue;
-			}
-			ArmFinder finder = new ArmFinder(actor, ports, action);
-			Map<Port, Expression> arms = finder.find();
-			if (buffered) {
-				for (Map.Entry<Instruction, Port> read : finder.reads.entrySet()) {
-					clearAfter(actor, read.getKey(), read.getValue());
-				}
-			}
-			if (!hdl) {
-				continue;
-			}
-			BlockBasic block = action.getCombinational().getLast();
-			for (Map.Entry<Port, Expression> arm : arms.entrySet()) {
-				Port port = arm.getKey();
-				Var ready = port.getAdditionalOutputs().get(0);
-				Var valid = port.getAdditionalInputs().get(0);
-				// NOT folded when the arm is `din.available()` alone (`valid ? 1 : !valid` is 1): a constant
-				// store leaves `always @(*)` with nothing to wake on, so iverilog never ran it and ready
-				// stayed X -- the 8088 hung (t45x). The tautology keeps the valid in the sensitivity.
-				block.add(ir.createInstStore(ready,
-						ir.createExprTernary(arm.getValue(), ir.createExprBool(true), ir.not(valid))));
+			if (action.getBody() != null && action.getCombinational() != null) {
+				transformAction(actor, action, guarded, buffered);
 			}
 		}
+
 		return DONE;
+	}
+
+	private void transformAction(Actor actor, Action action, Set<Port> guarded, boolean buffered) {
+		// Ports the pattern already lists are handled by the ordinary ready logic.
+		Set<Port> ports = new LinkedHashSet<>(guarded);
+		ports.removeAll(action.getInputPattern().getPorts());
+		if (ports.isEmpty()) {
+			return;
+		}
+
+		ArmFinder finder = new ArmFinder(actor, ports, action);
+		Map<Port, Expression> arms = finder.find();
+
+		if (buffered) {
+			for (Map.Entry<Instruction, Port> read : finder.reads.entrySet()) {
+				clearAfter(actor, read.getKey(), read.getValue());
+			}
+		}
+
+		if (hdl) {
+			storeReady(action, arms);
+		}
+	}
+
+	/** Stores {@code ready = armCond ? 1 : !valid} for each guarded port of the action. */
+	private static void storeReady(Action action, Map<Port, Expression> arms) {
+		BlockBasic block = action.getCombinational().getLast();
+		for (Map.Entry<Port, Expression> arm : arms.entrySet()) {
+			Port port = arm.getKey();
+			Var ready = port.getAdditionalOutputs().get(0);
+			Var valid = port.getAdditionalInputs().get(0);
+
+			// NOT folded when the arm is `din.available()` alone (`valid ? 1 : !valid` is 1): a
+			// constant store leaves `always @(*)` with nothing to wake on, so iverilog never ran it
+			// and ready stayed X (the 8088 hung). The tautology keeps the valid in the sensitivity.
+			block.add(ir.createInstStore(ready,
+					ir.createExprTernary(arm.getValue(), ir.createExprBool(true), ir.not(valid))));
+		}
 	}
 
 	/**
@@ -200,16 +216,16 @@ public class GuardedStreamReady extends Transformation {
 		private final Set<Var> valids = new HashSet<>();
 		private final Set<Port> guarded;
 		private final Action action;
-		/** local -> the state variable or valid it was loaded from, before any store to it */
+		/** Local to the state variable or valid it was loaded from, before any store to it. */
 		private final Map<Var, Var> loadedFrom = new HashMap<>();
-		/** local -> the (pure) expression it was assigned, checked where it was assigned */
+		/** Local to the (pure) expression it was assigned, checked where it was assigned. */
 		private final Map<Var, Expression> assigned = new HashMap<>();
 		private final Set<Var> stored = new HashSet<>();
 		private final Set<Var> storedInLoop = new HashSet<>();
-		/** the enclosing ifs, innermost on top: condition (null when it is not pure there), in its then? */
+		/** The enclosing ifs, innermost on top: condition (null when not pure there), and the arm taken. */
 		private final Deque<Object[]> path = new ArrayDeque<>();
 		private final Map<Port, Expression> arms = new LinkedHashMap<>();
-		/** each read of a guarded port, in program order */
+		/** Each read of a guarded port, in program order. */
 		final Map<Instruction, Port> reads = new LinkedHashMap<>();
 
 		ArmFinder(Actor actor, Set<Port> guarded, Action action) {
@@ -243,25 +259,7 @@ public class GuardedStreamReady extends Transformation {
 						visit(i, inLoop);
 					}
 				} else if (b instanceof BlockIf) {
-					BlockIf bi = (BlockIf) b;
-					Expression cond = isPure(bi.getCondition()) ? bi.getCondition() : null;
-					// stores are path-sensitive: what the then arm stores does not happen on the else
-					// path, whose conditions read the cycle-start values (`if (skip && v) skip = false;
-					// else if (!skip && v)`)
-					Set<Var> before = new HashSet<>(stored);
-					path.push(new Object[] { cond, true });
-					walk(bi.getThenBlocks(), inLoop);
-					path.pop();
-					Set<Var> afterThen = new HashSet<>(stored);
-					stored.clear();
-					stored.addAll(before);
-					path.push(new Object[] { cond, false });
-					walk(bi.getElseBlocks(), inLoop);
-					path.pop();
-					stored.addAll(afterThen);
-					if (bi.getJoinBlock() != null) {
-						walk(List.of(bi.getJoinBlock()), inLoop);
-					}
+					walkIf((BlockIf) b, inLoop);
 				} else if (b instanceof BlockWhile) {
 					walk(((BlockWhile) b).getBlocks(), true);
 					if (((BlockWhile) b).getJoinBlock() != null) {
@@ -269,6 +267,32 @@ public class GuardedStreamReady extends Transformation {
 					}
 				}
 			}
+		}
+
+		private void walkIf(BlockIf bi, boolean inLoop) {
+			Expression cond = isPure(bi.getCondition()) ? bi.getCondition() : null;
+
+			// Stores are path-sensitive: what the then arm stores does not happen on the else path,
+			// whose conditions read the cycle-start values (`if (skip && v) skip = false; else if
+			// (!skip && v)`).
+			Set<Var> before = new HashSet<>(stored);
+			walkArm(bi.getThenBlocks(), cond, true, inLoop);
+			final Set<Var> afterThen = new HashSet<>(stored);
+
+			stored.clear();
+			stored.addAll(before);
+			walkArm(bi.getElseBlocks(), cond, false, inLoop);
+			stored.addAll(afterThen);
+
+			if (bi.getJoinBlock() != null) {
+				walk(List.of(bi.getJoinBlock()), inLoop);
+			}
+		}
+
+		private void walkArm(List<Block> blocks, Expression cond, boolean thenArm, boolean inLoop) {
+			path.push(new Object[] { cond, thenArm });
+			walk(blocks, inLoop);
+			path.pop();
 		}
 
 		/**
@@ -294,21 +318,30 @@ public class GuardedStreamReady extends Transformation {
 				arm(read, inLoop);
 				reads.put(i, read);
 			} else if (i instanceof InstLoad) {
-				InstLoad load = (InstLoad) i;
-				Var source = load.getSource().getVariable();
-				Var target = load.getTarget().getVariable();
-				if (load.getIndexes().isEmpty() && target != null && target.getDefs().size() == 1
-						&& (valids.contains(source) || state.contains(source) && clean(source))) {
-					loadedFrom.put(target, source);
-				}
+				noteLoad((InstLoad) i);
 			} else if (i instanceof InstAssign) {
-				InstAssign assign = (InstAssign) i;
-				Var target = assign.getTarget().getVariable();
-				if (target != null && target.isLocal() && target.getDefs().size() == 1 && isPure(assign.getValue())) {
-					assigned.put(target, assign.getValue());
-				}
+				noteAssign((InstAssign) i);
 			}
 			storesOf(i, stored, new HashSet<>());
+		}
+
+		/** Remembers a local loaded from a valid or a not-yet-stored state variable. */
+		private void noteLoad(InstLoad load) {
+			Var source = load.getSource().getVariable();
+			Var target = load.getTarget().getVariable();
+			boolean singleDef = target != null && target.getDefs().size() == 1;
+			boolean sourceIsStable = valids.contains(source) || state.contains(source) && clean(source);
+			if (load.getIndexes().isEmpty() && singleDef && sourceIsStable) {
+				loadedFrom.put(target, source);
+			}
+		}
+
+		/** Remembers a local assigned a pure expression once. */
+		private void noteAssign(InstAssign assign) {
+			Var target = assign.getTarget().getVariable();
+			if (target != null && target.isLocal() && target.getDefs().size() == 1 && isPure(assign.getValue())) {
+				assigned.put(target, assign.getValue());
+			}
 		}
 
 		/** Records the path condition of a read of {@code port} here. */

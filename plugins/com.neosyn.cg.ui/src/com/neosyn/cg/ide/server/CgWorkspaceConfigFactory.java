@@ -12,7 +12,6 @@ package com.neosyn.cg.ide.server;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.eclipse.xtext.ide.server.MultiRootWorkspaceConfigFactory;
@@ -40,7 +39,7 @@ import org.eclipse.xtext.workspace.IWorkspaceConfig;
  *
  * <p>Every source folder, the project's own and each dependency root, is a {@link CgSourceFolder}:
  * it indexes the files {@link ServerUtils#walkCgUris} gives the CLI for that folder, not every file
- * below it (Plane #250).</p>
+ * below it.</p>
  *
  * <p>Failure to augment leaves the stock (workspace-folders-only) config intact,
  * so this can never make base indexing worse than stock Xtext.</p>
@@ -65,7 +64,7 @@ public class CgWorkspaceConfigFactory extends MultiRootWorkspaceConfigFactory {
 
 	/**
 	 * Replaces the project's stock source folders with {@link CgSourceFolder}s of the same names, so
-	 * the editor indexes exactly the files the CLI compiles (Plane #250).
+	 * the editor indexes exactly the files the CLI compiles.
 	 */
 	private void useCliFileSet(FileProjectConfig project) {
 		Set<FileSourceFolder> folders = project.getSourceFolders();

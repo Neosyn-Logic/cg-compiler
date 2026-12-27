@@ -1,6 +1,7 @@
 /**
  * Title      : Generated from com.neosyn.test.golden.Mux4to1 by Neosyn IDE
  * File       : com.neosyn.test.golden.Mux4to1.v
+ * Source     : GoldenCombinational.cg
  * Standard   : Verilog-2001
  */
 
@@ -24,30 +25,26 @@ module Mux4to1(
   output reg [7 : 0] y
 );
 
+  // State variables
 
-  /**
-   * State variables
-   */
-  
-  
-  
-  
-  /**
-   * Combinational process
-   */
+  // Combinational process
   always @(d0 or d1 or d2 or d3 or sel) begin
     y = 8'b0;
     // line 66
-    if ((sel == 2'h0)) begin
-      y = d0;
-    end else if ((sel == 2'h1)) begin
-      y = d1;
-    end else if ((sel == 2'h2)) begin
-      y = d2;
-    end else begin
-      y = d3;
-    end
+    case (sel)
+      2'h0: begin
+        y = d0;
+      end
+      2'h1: begin
+        y = d1;
+      end
+      2'h2: begin
+        y = d2;
+      end
+      default: begin
+        y = d3;
+      end
+    endcase
   end
-  
 
 endmodule //Mux4to1

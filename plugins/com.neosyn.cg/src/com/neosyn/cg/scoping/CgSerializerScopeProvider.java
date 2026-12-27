@@ -9,12 +9,17 @@
 
 package com.neosyn.cg.scoping;
 
-import static com.neosyn.cg.cg.CgPackage.Literals.VAR_REF__OBJECTS;
 import static com.neosyn.cg.cg.CgPackage.Literals.INST__ENTITY;
+import static com.neosyn.cg.cg.CgPackage.Literals.VAR_REF__OBJECTS;
 
+import com.google.inject.Inject;
+import com.neosyn.cg.cg.ExpressionVariable;
+import com.neosyn.cg.cg.Inst;
+import com.neosyn.cg.cg.Instantiable;
+import com.neosyn.cg.cg.Named;
+import com.neosyn.cg.cg.VarRef;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.xtext.resource.EObjectDescription;
@@ -24,19 +29,11 @@ import org.eclipse.xtext.scoping.IScopeProvider;
 import org.eclipse.xtext.scoping.impl.SimpleScope;
 import org.eclipse.xtext.scoping.impl.SingletonScope;
 
-import com.google.inject.Inject;
-import com.neosyn.cg.cg.ExpressionVariable;
-import com.neosyn.cg.cg.Inst;
-import com.neosyn.cg.cg.Instantiable;
-import com.neosyn.cg.cg.Named;
-import com.neosyn.cg.cg.VarRef;
-
 /**
  * This class defines a scope provider for use when serializing cross references, because the
  * default scope provider provides qualified name, and this is not what Xtext's default reference
  * updater seems to expect. Also this is how Xtend does it, so I suppose this is the "official" way
  * :-/
- * 
  */
 public class CgSerializerScopeProvider implements IScopeProvider {
 
@@ -63,11 +60,9 @@ public class CgSerializerScopeProvider implements IScopeProvider {
 	@Override
 	public IScope getScope(EObject context, EReference reference) {
 		if (reference == VAR_REF__OBJECTS) {
-			IScope result = createReferenceSerializationScope((VarRef) context);
-			return result;
+			return createReferenceSerializationScope((VarRef) context);
 		} else if (reference == INST__ENTITY) {
-			IScope result = createInstSerializationScope((Inst) context);
-			return result;
+			return createInstSerializationScope((Inst) context);
 		}
 		return delegate.getScope(context, reference);
 	}

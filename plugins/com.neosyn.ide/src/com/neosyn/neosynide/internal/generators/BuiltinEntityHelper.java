@@ -9,23 +9,9 @@
 
 package com.neosyn.neosynide.internal.generators;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
-import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.InternalEObject;
-
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-
 import com.neosyn.core.IPathResolver;
 import com.neosyn.models.dpn.Connection;
 import com.neosyn.models.dpn.Endpoint;
@@ -34,16 +20,27 @@ import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.dpn.Port;
 import com.neosyn.models.ir.Type;
 import com.neosyn.models.util.BuiltinPortTypeResolver;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.InternalEObject;
 
 /**
  * Helper class for handling built-in entities during HDL generation.
  *
- * Built-in entities are pre-defined components in the std.* packages:
+ * <p>Built-in entities are pre-defined components in the std.* packages:
  * - std.mem.*  : Memory components (SinglePortRAM, DualPortRAM, etc.)
  * - std.fifo.* : FIFO components (SynchronousFIFO, AsynchronousFIFO)
  * - std.lib.*  : Library components (SynchronizerMux, etc.)
  *
- * These entities may have null or proxy EMF references when the source
+ * <p>These entities may have null or proxy EMF references when the source
  * project doesn't have direct access to the built-in definitions.
  * This helper resolves them from classpath and copies HDL files to output.
  */
@@ -56,10 +53,10 @@ public class BuiltinEntityHelper {
 	 */
 	private static final Map<String, Type> resolvedPortTypeCache = new HashMap<>();
 
-	/** Tracks which built-in entities were used (for reporting/debugging) */
+	/** Tracks which built-in entities were used (for reporting/debugging). */
 	private final Set<String> builtinEntitiesUsed = new HashSet<>();
 
-	/** Path resolver for copying HDL files */
+	/** Path resolver for copying HDL files. */
 	private final IPathResolver pathResolver;
 
 	/**
@@ -292,7 +289,7 @@ public class BuiltinEntityHelper {
 	// Arguments are proxies too and the real values live in the instance properties.
 	//
 	// This lives HERE, not in a backend, because it is a property of the IR and not of
-	// any output language. It was written for Verilog in S149 and the VHDL backend
+	// any output language. It was written for Verilog and the VHDL backend
 	// never got it, which is why every RAM/FIFO/synchronizer network emitted port maps
 	// with EMPTY formals (`=> readerWriter_ram_address`) and would not analyse at all.
 
@@ -327,7 +324,7 @@ public class BuiltinEntityHelper {
 		if (entity == null) {
 			return null;
 		}
-		java.util.List<Port> ports = "inputs".equals(matcher.group(1)) ? entity.getInputs()
+		List<Port> ports = "inputs".equals(matcher.group(1)) ? entity.getInputs()
 				: entity.getOutputs();
 		int index = Integer.parseInt(matcher.group(2));
 		return index < ports.size() ? ports.get(index) : null;
@@ -353,14 +350,14 @@ public class BuiltinEntityHelper {
 
 	/**
 	 * The generic/parameter values for a built-in instance, in declaration order.
-	 * <p>
-	 * Read from the instance PROPERTIES, not from its IR Arguments: those hold proxy
+	 *
+	 * <p>Read from the instance PROPERTIES, not from its IR Arguments: those hold proxy
 	 * variables with null names, which is exactly how both backends ended up emitting
 	 * a nameless formal. Every scalar numeric/boolean property is a parameter (size,
 	 * width, stages, writeShiftMode, ...); clocks, resets and implementation are
 	 * objects and drop out of the primitive test, and entityType is a string.
-	 * <p>
-	 * Callers format the values themselves, since a boolean is {@code 1}/{@code 0} in
+	 *
+	 * <p>Callers format the values themselves, since a boolean is {@code 1}/{@code 0} in
 	 * Verilog and {@code true}/{@code false} in VHDL.
 	 *
 	 * @return an ordered name -> value map, empty when there is nothing to pass
@@ -385,7 +382,7 @@ public class BuiltinEntityHelper {
 			int depth = BuiltinPortTypeResolver.ceilLog2(props.get("size").getAsInt());
 			params.put("depth", new JsonPrimitive(depth));
 		}
-		// TRAPS T316: Multiply declares `pwidth = width * 2` (Math.cg), but its HDL modules default the
+		// Multiply declares `pwidth = width * 2` (Math.cg), but its HDL modules default the
 		// generic to 64 whatever `width`, so `new Multiply({width: 16})` instantiated a 64-bit p: a
 		// wider Verilog port, and VHDL that does not elaborate (a 64-bit p mapped to a 32-bit actual).
 		// Pass the derived value, as `depth` above, so the HDL agrees with the declaration and Fast Sim.
@@ -401,8 +398,8 @@ public class BuiltinEntityHelper {
 	/**
 	 * The endpoints driven by {@code instance}'s output port named {@code portName},
 	 * matched BY NAME rather than by object identity.
-	 * <p>
-	 * The usual {@code network.getOutgoing(new Endpoint(instance, port))} lookup
+	 *
+	 * <p>The usual {@code network.getOutgoing(new Endpoint(instance, port))} lookup
 	 * compares port objects, and for a built-in the connection's source port is a
 	 * proxy while the port being asked about came from the classpath IR -- two
 	 * different objects for the same port, so the lookup finds nothing and the output

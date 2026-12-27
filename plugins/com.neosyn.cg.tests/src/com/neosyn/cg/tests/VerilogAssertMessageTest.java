@@ -14,7 +14,6 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
 import org.junit.Test;
@@ -29,7 +28,7 @@ import org.junit.runner.RunWith;
  * unknown escape that Verilator rejects outright (iverilog is lenient), so the whole module
  * failed to compile. Two things fix that and this test holds both: a keyword is now RENAMED
  * rather than escaped (so no backslash reaches the message in the first place), and the message
- * copy escapes any backslash that does (S187, TRAPS T116).
+ * Copy escapes any backslash that does.
  *
  * @see VerilogCastSimplificationTest
  * @see GeneratedNoiseTest
@@ -67,14 +66,14 @@ public class VerilogAssertMessageTest extends AbstractVerilogCodegenTest {
 		assertTrue("expected at least one Assertion-failed message to check", checked > 0);
 	}
 
-	/** TRAPS T175: the message is the source text with file:line, and the two values are printed. */
+	/** The message is the source text with file:line, and the two values are printed. */
 	@Test
 	public void assertionMessageIsTheSourceTextWithValues() throws Exception {
 		String v = codeOf("com/neosyn/test/codegen/AssertIndexMessage.cg",
 				"com.neosyn.test.codegen.AssertIndexMessage");
 		// The Verilog path folds `v` away, so the left side is the expression it stood for; what must hold is
 		// the location, the array element as written, a value slot per side, and no IR temporary for E[i].
-		java.util.regex.Matcher m = java.util.regex.Pattern
+		Matcher m = Pattern
 				.compile("\\$display\\(\"Assertion failed: ([^\"]*)\"").matcher(v);
 		assertTrue("an assertion message:\n" + v, m.find());
 		String msg = m.group(1);

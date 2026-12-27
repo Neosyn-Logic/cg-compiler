@@ -6,18 +6,18 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
-import org.junit.Test;
-
 import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.CgFactory;
 import com.neosyn.cg.internal.scheduler.path.Path;
 import com.neosyn.models.node.Node;
+import org.junit.Test;
 
 /**
  * Unit tests for {@link Path} class.
@@ -35,12 +35,11 @@ public class PathTest {
 	 */
 	private Node createBranchNode() {
 		Branch branch = cg.createBranch();
-		Node node = new Node(branch);
-		return node;
+		return new Node(branch);
 	}
 
 	/**
-	 * getNext() on empty path should return null, not throw.
+	 * Pins that {@code getNext()} on an empty path returns null instead of throwing.
 	 */
 	@Test
 	public void testGetNextOnEmptyPath() {
@@ -49,7 +48,7 @@ public class PathTest {
 	}
 
 	/**
-	 * getNext() returns null after all entries are consumed.
+	 * Pins that {@code getNext()} returns null once all entries are consumed.
 	 */
 	@Test
 	public void testGetNextExhausted() {
@@ -64,7 +63,7 @@ public class PathTest {
 	}
 
 	/**
-	 * getNext() returns null multiple times after exhaustion (idempotent).
+	 * Pins that {@code getNext()} keeps returning null after exhaustion (idempotent).
 	 */
 	@Test
 	public void testGetNextExhaustedMultipleCalls() {
@@ -78,7 +77,7 @@ public class PathTest {
 	}
 
 	/**
-	 * getNext() returns entries in correct order for multi-entry paths.
+	 * Pins that {@code getNext()} returns the entries of a multi-entry path in order.
 	 */
 	@Test
 	public void testGetNextMultipleEntries() {
@@ -122,7 +121,7 @@ public class PathTest {
 	}
 
 	/**
-	 * toString() on empty path should not throw.
+	 * Pins that {@code toString()} on an empty path does not throw.
 	 */
 	@Test
 	public void testToStringEmpty() {

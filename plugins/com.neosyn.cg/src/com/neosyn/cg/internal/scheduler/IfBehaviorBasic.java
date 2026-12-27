@@ -21,6 +21,9 @@ public class IfBehaviorBasic implements IfBehavior {
 
 	private Schedule schedule;
 
+	/**
+	 * Creates the behaviour of an 'if' scheduled in one cycle.
+	 */
 	public IfBehaviorBasic(Schedule schedule) {
 		this.schedule = schedule;
 	}

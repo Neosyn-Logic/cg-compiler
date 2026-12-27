@@ -16,15 +16,6 @@ import static com.neosyn.models.util.SwitchUtil.CASCADE;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 import static com.neosyn.models.util.SwitchUtil.visit;
 
-import java.util.regex.Pattern;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.xtext.EcoreUtil2;
-import org.eclipse.xtext.TerminalRule;
-import org.eclipse.xtext.nodemodel.ICompositeNode;
-import org.eclipse.xtext.nodemodel.ILeafNode;
-import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -50,6 +41,13 @@ import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.util.Executable;
 import com.neosyn.models.util.Void;
+import java.util.regex.Pattern;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.xtext.EcoreUtil2;
+import org.eclipse.xtext.TerminalRule;
+import org.eclipse.xtext.nodemodel.ICompositeNode;
+import org.eclipse.xtext.nodemodel.ILeafNode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 
 /**
  * This class defines a comment translator that saves comments in properties. It extends CgSwitch
@@ -73,7 +71,11 @@ public class CommentTranslator extends CgSwitch<Void> {
 	 *            <code>" "</code> or <code>" * "</code>
 	 */
 	private static void addLine(JsonArray lines, String line, String sequence) {
-		if (line.startsWith(sequence)) {
+		String star = line.stripLeading();
+		if (sequence.length() > 1 && star.startsWith("* ")) {
+			// ` * text`, however far the star is indented
+			line = star.substring(2);
+		} else if (line.startsWith(sequence)) {
 			line = line.substring(sequence.length());
 		} else if (line.trim().equals(sequence.trim())) {
 			// A blank line of a `/* ... */` block is " *" with no trailing space, so the prefix
@@ -111,8 +113,12 @@ public class CommentTranslator extends CgSwitch<Void> {
 					String contents = text.substring(1, text.length() - 2);
 					String[] lineArray = contents.split("\\r?\\n");
 					if (lineArray.length == 1) {
-						// only one line
-						addLine(lines, lineArray[0], " ");
+						// only one line; `/** text */` has one more star than `/* text */`
+						String one = lineArray[0];
+						if (one.startsWith("*")) {
+							one = PATTERN_STAR.matcher(one).replaceFirst("");
+						}
+						addLine(lines, one.stripTrailing(), " ");
 					} else {
 						// multiple lines
 						addLineSpecial(lines, lineArray[0]);
@@ -135,6 +141,9 @@ public class CommentTranslator extends CgSwitch<Void> {
 
 	private IInstantiator instantiator;
 
+	/**
+	 * Creates a translator that attaches source comments to the entities {@code instantiator} specializes.
+	 */
 	public CommentTranslator(IInstantiator instantiator) {
 		this.instantiator = instantiator;
 	}
@@ -301,6 +310,27 @@ public class CommentTranslator extends CgSwitch<Void> {
 	}
 
 	/**
+	 * The doc comment written as the first thing INSIDE a task's braces
+	 * (<code>x = new task { /** what it does *&#47; ...</code>), when none precedes the task.
+	 * Only a <code>/**</code> comment counts.
+	 */
+	private JsonArray getInnerDocLines(ICompositeNode node) {
+		JsonArray lines = new JsonArray();
+		boolean inside = false;
+		for (ILeafNode leaf : node.getLeafNodes()) {
+			if (!leaf.isHidden()) {
+				if (inside) {
+					break;
+				}
+				inside = "{".equals(leaf.getText());
+			} else if (inside && leaf.getText().startsWith("/**")) {
+				visitLeaf(lines, leaf, leaf.getText());
+			}
+		}
+		return lines;
+	}
+
+	/**
 	 * Sets copyright and javadoc for the given entity.
 	 * 
 	 * @param cxEntity
@@ -328,6 +358,10 @@ public class CommentTranslator extends CgSwitch<Void> {
 		}
 
 		JsonArray lines = getCommentLines(node);
+		if (lines.size() == 0 && (node.getSemanticElement() instanceof Inst
+				|| node.getSemanticElement() instanceof Task)) {
+			lines = getInnerDocLines(node);
+		}
 		if (lines.size() > 0) {
 			properties.add(PROP_JAVADOC, lines);
 		}
@@ -357,8 +391,8 @@ public class CommentTranslator extends CgSwitch<Void> {
 	}
 
 	/**
-	 * Gives every entity specialized in this pass the comments of ITS OWN source file (TRAPS
-	 * T126). A task declared inside a network ({@code writeback = new task {...}} in
+	 * Gives every entity specialized in this pass the comments of ITS OWN source file. A task declared
+	 * inside a network ({@code writeback = new task {...}} in
 	 * ExecutionUnit.cg) is specialized again by every file that instantiates that network, and
 	 * each of those passes rewrites its IR; {@link #doSwitch} only reads the file being compiled,
 	 * so those copies had no copyright, doc comment or statement comments. Which pass wrote last

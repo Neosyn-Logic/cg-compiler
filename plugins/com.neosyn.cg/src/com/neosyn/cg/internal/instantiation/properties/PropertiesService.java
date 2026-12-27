@@ -11,32 +11,31 @@ package com.neosyn.cg.internal.instantiation.properties;
 
 import static org.eclipse.xtext.EcoreUtil2.getContainerOfType;
 
-import java.util.List;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EStructuralFeature;
-
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.neosyn.cg.cg.CgPackage.Literals;
 import com.neosyn.cg.cg.Inst;
 import com.neosyn.cg.cg.Instantiable;
 import com.neosyn.cg.cg.Obj;
+import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.ErrorMarker;
 import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.dpn.Instance;
+import com.neosyn.models.ir.Type;
+import com.neosyn.models.ir.TypeArray;
+import com.neosyn.models.ir.TypeInt;
+import java.util.List;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature;
 
 /**
- * This class defines a properties support class that checks and updates properties to a normal
- * form.
- * 
+ * Translates the properties of entities and instances from the source syntax to JSON, checks them, and updates
+ * them to a normal form.
  */
 public class PropertiesService implements IJsonErrorHandler {
 
-	/**
-	 * the marker to use when no specific marker information is available
-	 */
+	/** The marker to use when no specific marker information is available. */
 	private ErrorMarker defaultMarker;
 
 	private List<ErrorMarker> errors;
@@ -45,6 +44,12 @@ public class PropertiesService implements IJsonErrorHandler {
 
 	private JsonMaker maker;
 
+	/**
+	 * Creates the service.
+	 *
+	 * @param instantiator
+	 *            evaluates the expressions that properties contain
+	 */
 	public PropertiesService(IInstantiator instantiator) {
 		this.instantiator = instantiator;
 	}
@@ -62,6 +67,20 @@ public class PropertiesService implements IJsonErrorHandler {
 		}
 		errors.add(new ErrorMarker(message, at.getSource(), at.getFeature(), at.getIndex(),
 				code != null ? code : at.getCode()));
+	}
+
+	@Override
+	public void addWarning(JsonElement element, String message) {
+		addWarning(element, message, null);
+	}
+
+	@Override
+	public void addWarning(JsonElement element, String message, String code) {
+		ErrorMarker at = maker.getMapping(element);
+		if (at == null) {
+			at = defaultMarker;
+		}
+		errors.add(new ErrorMarker(message, at.getSource(), at.getFeature(), at.getIndex(), code, true));
 	}
 
 	private JsonObject translateJson(Entity entity, EObject source, EStructuralFeature feature) {
@@ -130,18 +149,34 @@ public class PropertiesService implements IJsonErrorHandler {
 
 	/**
 	 * Translate properties of <code>instantiable</code> and set them to the given IR entity.
-	 * 
+	 *
 	 * @param instantiable
 	 *            Cx instantiable (task or network)
 	 * @param entity
 	 *            IR entity
 	 */
 	public void translateProperties(Instantiable instantiable, Entity entity) {
-		JsonObject properties;
-		properties = translateJson(entity, instantiable, Literals.CG_ENTITY__PROPERTIES);
+		JsonObject properties = translateJson(entity, instantiable, Literals.CG_ENTITY__PROPERTIES);
 		entity.setProperties(properties);
 
-		new EntityPropertiesChecker(this).checkProperties(instantiable, properties);
+		// The checker compares input stimuli with their port's width.
+		new EntityPropertiesChecker(this, port -> widthOf(entity, port)).checkProperties(instantiable, properties);
+	}
+
+	/** A port's width in bits (an array port's element), or -1 when it is not an integer or not known yet. */
+	private int widthOf(Entity entity, Variable port) {
+		try {
+			Type type = instantiator.computeType(entity, port);
+			if (type instanceof TypeArray array) {
+				type = array.getElementType();
+			}
+			if (type instanceof TypeInt intType) {
+				return intType.getSize();
+			}
+		} catch (RuntimeException e) {
+			// a size that cannot be evaluated here: no check
+		}
+		return -1;
 	}
 
 }

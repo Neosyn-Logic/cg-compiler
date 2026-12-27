@@ -9,20 +9,6 @@
 
 package com.neosyn.models.ir.util;
 
-import java.math.BigInteger;
-import java.util.Iterator;
-
-import com.neosyn.models.ir.ExprBinary;
-import com.neosyn.models.ir.ExprBool;
-import com.neosyn.models.ir.ExprFloat;
-import com.neosyn.models.ir.ExprInt;
-import com.neosyn.models.ir.ExprList;
-import com.neosyn.models.ir.ExprResize;
-import com.neosyn.models.ir.ExprString;
-import com.neosyn.models.ir.ExprTernary;
-import com.neosyn.models.ir.ExprTypeConv;
-import com.neosyn.models.ir.ExprUnary;
-import com.neosyn.models.ir.ExprVar;
 import com.neosyn.models.ir.Expression;
 import com.neosyn.models.ir.IrFactory;
 import com.neosyn.models.ir.OpBinary;
@@ -30,112 +16,17 @@ import com.neosyn.models.ir.OpUnary;
 import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.TypeArray;
 import com.neosyn.models.ir.TypeInt;
+import java.math.BigInteger;
+import java.util.Iterator;
 
 /**
  * This class defines static utility methods to deal with types.
  * 
  */
-public class TypeUtil {
+public final class TypeUtil {
 
-	private static class IrTyper extends IrSwitch<Type> {
-
-		@Override
-		public Type caseExprBinary(ExprBinary expr) {
-			Type t1 = computeType(expr.getE1());
-			Type t2 = computeType(expr.getE2());
-			Object amount = ValueUtil.getValue(expr.getE2());
-			return getTypeBinary(expr.getOp(), t1, t2, amount);
-		}
-
-		@Override
-		public Type caseExprBool(ExprBool expr) {
-			return ir.createTypeBool();
-		}
-
-		@Override
-		public Type caseExprFloat(ExprFloat expr) {
-			int precision = expr.getValue().precision();
-			if (precision <= 11) {
-				return ir.createTypeFloat(16);
-			} else if (precision <= 24) {
-				return ir.createTypeFloat(32);
-			} else {
-				return ir.createTypeFloat(64);
-			}
-		}
-
-		@Override
-		public Type caseExprInt(ExprInt expr) {
-			return ir.createTypeIntOrUint(expr.getValue());
-		}
-
-		@Override
-		public Type caseExprList(ExprList expr) {
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public Type caseExprResize(ExprResize cast) {
-			Type type = computeType(cast.getExpr());
-			boolean signed = false;
-			if (type != null && type.isInt()) {
-				signed = ((TypeInt) type).isSigned();
-				return ir.createTypeInt(cast.getTargetSize(), signed);
-			}
-			return type;
-		}
-
-		@Override
-		public Type caseExprString(ExprString expr) {
-			return ir.createTypeString();
-		}
-
-		@Override
-		public Type caseExprTernary(ExprTernary ternary) {
-			Type t1 = computeType(ternary.getE1());
-			Type t2 = computeType(ternary.getE2());
-			return getLargest(t1, t2);
-		}
-
-		@Override
-		public Type caseExprTypeConv(ExprTypeConv cast) {
-			Type typeExpr = computeType(cast.getExpr());
-			boolean signed = false;
-			if (typeExpr != null && typeExpr.isInt()) {
-				signed = ((TypeInt) typeExpr).isSigned();
-			}
-
-			TypeInt type = ir.createTypeInt();
-			if (ExprTypeConv.SIGNED.equals(cast.getTypeName())) {
-				signed = true;
-			} else if (ExprTypeConv.UNSIGNED.equals(cast.getTypeName())) {
-				signed = false;
-			}
-			type.setSigned(signed);
-			type.setSize(TypeUtil.getSize(typeExpr));
-			return type;
-		}
-
-		@Override
-		public Type caseExprUnary(ExprUnary expr) {
-			Type type = computeType(expr.getExpr());
-			Object amount = ValueUtil.getValue(expr.getExpr());
-			return getTypeUnary(expr.getOp(), type, amount);
-		}
-
-		@Override
-		public Type caseExprVar(ExprVar expr) {
-			return expr.getUse().getVariable().getType();
-		}
-
-		private Type computeType(Expression expr) {
-			if (expr.getComputedType() != null) {
-				return expr.getComputedType();
-			}
-
-			return doSwitch(expr);
-		}
-
+	private TypeUtil() {
+		// Static helpers only.
 	}
 
 	private static final IrFactory ir = IrFactory.eINSTANCE;
@@ -237,13 +128,11 @@ public class TypeUtil {
 	 * or a C {@code uintN_t} ({@code x = x << 1} keeps the low bits, no diagnostic).
 	 * Interface boundaries (port writes, function returns, connections) must keep
 	 * the strict {@link #canAssign}/{@link #canAssignBool} check, where an
-	 * unintended narrowing is the dangerous silent-truncation bug class.
+	 * unintended narrowing is the dangerous silent-truncation class of bugs.
 	 */
 	public static boolean canAssignBoolTruncating(Type src, Type dst) {
-		if (src != null && dst != null && src.isInt() && dst.isInt()) {
-			return true;
-		}
-		return canAssignBool(src, dst);
+		boolean bothInts = src != null && dst != null && src.isInt() && dst.isInt();
+		return bothInts || canAssignBool(src, dst);
 	}
 
 	/**
@@ -328,8 +217,15 @@ public class TypeUtil {
 		return null;
 	}
 
+	/**
+	 * Returns the largest of the two types, one bit wider, so that a sum of two values of these types fits.
+	 *
+	 * @param t1 a type
+	 * @param t2 another type
+	 * @return the widened type, or {@code null} if the types have no common type
+	 */
 	public static Type getLargestPlus1(Type t1, Type t2) {
-		Type type = TypeUtil.getLargest(t1, t2);
+		Type type = getLargest(t1, t2);
 		if (type instanceof TypeInt) {
 			TypeInt typeInt = (TypeInt) type;
 			typeInt.setSize(typeInt.getSize() + 1);
@@ -432,7 +328,7 @@ public class TypeUtil {
 	 * @return a type
 	 */
 	public static Type getSum(Type t1, Type t2) {
-		Type type = TypeUtil.getLargest(t1, t2);
+		Type type = getLargest(t1, t2);
 		if (type instanceof TypeInt) {
 			TypeInt ti1 = (TypeInt) t1;
 			TypeInt ti2 = (TypeInt) t2;
@@ -452,7 +348,7 @@ public class TypeUtil {
 	 * @return a type
 	 */
 	public static Type getType(Expression expr) {
-		return new IrTyper().computeType(expr);
+		return new ExpressionTyper().computeType(expr);
 	}
 
 	/**
@@ -478,52 +374,51 @@ public class TypeUtil {
 		}
 
 		switch (op) {
-		case BITAND:
-			return TypeUtil.getSmallest(t1, t2);
+			case BITAND:
+				return getSmallest(t1, t2);
 
-		case BITOR:
-		case BITXOR:
-			return TypeUtil.getLargest(t1, t2);
+			case BITOR:
+			case BITXOR:
+				return getLargest(t1, t2);
 
-		case TIMES:
-			return TypeUtil.getSum(t1, t2);
+			case TIMES:
+				return getSum(t1, t2);
 
-		case MINUS:
-		case PLUS:
-			return TypeUtil.getLargestPlus1(t1, t2);
+			case MINUS:
+			case PLUS:
+				return getLargestPlus1(t1, t2);
 
-		case EQ:
-		case NE:
-			// can compare (in)equality of any two compatible types
-			if (getLargest(t1, t2) != null) {
-				return ir.createTypeBool();
-			}
-			return null;
+			case EQ:
+			case NE:
+				// can compare (in)equality of any two compatible types
+				if (getLargest(t1, t2) != null) {
+					return ir.createTypeBool();
+				}
+				return null;
 
-		case GE:
-		case GT:
-		case LE:
-		case LT: {
-			// can compare any two compatible types (except bool)
-			Type largest = getLargest(t1, t2);
-			if (largest != null && !largest.isBool()) {
-				return ir.createTypeBool();
-			}
-			return null;
-		}
+			case GE:
+			case GT:
+			case LE:
+			case LT:
+				// can compare any two compatible types (except bool)
+				Type largest = getLargest(t1, t2);
+				if (largest != null && !largest.isBool()) {
+					return ir.createTypeBool();
+				}
+				return null;
 
-		case LOGIC_AND:
-		case LOGIC_OR:
-			// operands must be booleans
-			if (t1.isBool() && t2.isBool()) {
-				return ir.createTypeBool();
-			}
-			return null;
+			case LOGIC_AND:
+			case LOGIC_OR:
+				// operands must be booleans
+				if (t1.isBool() && t2.isBool()) {
+					return ir.createTypeBool();
+				}
+				return null;
 
-		default:
-			// shifts, div, mod are typed by tryGetPreciseType
-			// exp is not typed
-			return null;
+			default:
+				// shifts, div, mod are typed by tryGetPreciseType
+				// exp is not typed
+				return null;
 		}
 	}
 
@@ -543,44 +438,46 @@ public class TypeUtil {
 		}
 
 		switch (op) {
-		case BITNOT:
-			// operand must be int
-			if (type.isInt()) {
-				return IrUtil.copy(type);
-			}
-			return null;
+			case BITNOT:
+				// operand must be int
+				if (type.isInt()) {
+					return IrUtil.copy(type);
+				}
+				return null;
 
-		case LOGIC_NOT:
-			// operand must be boolean
-			if (type.isBool()) {
-				return ir.createTypeBool();
-			}
-			return null;
+			case LOGIC_NOT:
+				// operand must be boolean
+				if (type.isBool()) {
+					return ir.createTypeBool();
+				}
+				return null;
 
-		case MINUS:
-			// operand is constant: type as literal
-			if (ValueUtil.isInt(value)) {
-				BigInteger negated = (BigInteger) ValueUtil.negate(value);
-				return ir.createTypeIntOrUint(negated);
-			}
+			case MINUS:
+				// operand is constant: type as literal
+				if (ValueUtil.isInt(value)) {
+					BigInteger negated = (BigInteger) ValueUtil.negate(value);
+					return ir.createTypeIntOrUint(negated);
+				}
 
-			// -x <=> 0 - x <=> adds one bit to the type of x
-			if (type.isInt()) {
-				int size = ((TypeInt) type).getSize();
-				return ir.createTypeInt(size + 1, true);
-			}
-		default:
-			return null;
+				// -x <=> 0 - x <=> adds one bit to the type of x
+				if (type.isInt()) {
+					int size = ((TypeInt) type).getSize();
+					return ir.createTypeInt(size + 1, true);
+				}
+				return null;
+
+			default:
+				return null;
 		}
 	}
 
 	/**
-	 * Try and get a precise type if the given expression evaluates to a compile-time integer.
-	 * 
-	 * @param t1
-	 * @param op
-	 * @param right
-	 * @return
+	 * Tries to get a precise type for a shift, division or modulo whose right operand is a compile-time integer.
+	 *
+	 * @param t1 type of the left operand
+	 * @param op the operator
+	 * @param val2 value of the right operand, if it is a compile-time integer
+	 * @return the precise type, or {@code null} when none can be derived
 	 */
 	private static Type tryGetPreciseType(Type t1, OpBinary op, Object val2) {
 		if (!ValueUtil.isInt(val2)) {
@@ -589,8 +486,8 @@ public class TypeUtil {
 
 		int n = ((BigInteger) val2).intValue();
 		if (n == 0 && (op == OpBinary.SHIFT_LEFT || op == OpBinary.SHIFT_RIGHT) && t1 instanceof TypeInt) {
-			// a shift by 0 is the value itself; untyped, it was "operator << is undefined for u8
-			// and u1" and the task then failed to code-generate (TRAPS T198)
+			// A shift by 0 is the value itself; left untyped, the operator would be reported as undefined for u8 and u1
+			// and the task would fail to generate code.
 			return IrUtil.copy(t1);
 		}
 		if (n <= 0) {

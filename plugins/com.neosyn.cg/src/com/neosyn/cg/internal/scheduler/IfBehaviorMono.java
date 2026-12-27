@@ -9,12 +9,11 @@
 
 package com.neosyn.cg.internal.scheduler;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.node.Node;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * This class defines a if behavior to handle mono-cycle if statements.
@@ -28,6 +27,9 @@ public class IfBehaviorMono implements IfBehavior {
 
 	private ScheduleFsm schedule;
 
+	/**
+	 * Creates the behaviour of an 'if' whose branches share the cycle of {@code schedule}.
+	 */
 	public IfBehaviorMono(ScheduleFsm schedule) {
 		this.schedule = schedule;
 		this.action = schedule.getAction();

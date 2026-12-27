@@ -21,6 +21,9 @@ public class IfBehaviorMulti implements IfBehavior {
 
 	private ScheduleFsm schedule;
 
+	/**
+	 * Creates the behaviour of a multi-cycle 'if' scheduled in {@code schedule}.
+	 */
 	public IfBehaviorMulti(ScheduleFsm schedule) {
 		this.schedule = schedule;
 	}

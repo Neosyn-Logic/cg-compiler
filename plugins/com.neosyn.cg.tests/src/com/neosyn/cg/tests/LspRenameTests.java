@@ -9,12 +9,16 @@
 
 package com.neosyn.cg.tests;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -23,18 +27,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-
 import org.junit.Test;
-
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
-import com.google.gson.JsonObject;
 
 /**
  * Rename (F2 in VS Code) through the built jar, as the editor sends it: {@code textDocument/rename}.
  *
- * <p>REFACTOR 4a.2 (S206): the language server's rename is bound by Xtext's
+ * <p>REFACTOR 4a.2: the language server's rename is bound by Xtext's
  * {@code ui.refactoring.RefactorElementNameFragment2} -- a "ui" fragment that is NOT Eclipse-only: it writes the
  * IRenameService2 binding into AbstractCgIdeModule. Removing it with the other Eclipse UI fragments changed that
  * class, and no test noticed; only a per-class jar diff did. These tests make the next removal fail here.

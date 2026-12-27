@@ -13,34 +13,42 @@ package com.neosyn.cg.ide.server;
  */
 public class GetGraphParams {
 
-    private String uri;
-    private String networkName;
+	private String uri;
+	private String networkName;
 
-    public GetGraphParams() {
-    }
+	/** Creates an empty instance; the JSON binding fills the fields. */
+	public GetGraphParams() {
+		// Empty on purpose: the JSON binding fills the fields.
+	}
 
-    public GetGraphParams(String uri) {
-        this.uri = uri;
-    }
+	/** Creates an instance with the given values. */
+	public GetGraphParams(String uri) {
+		this.uri = uri;
+	}
 
-    public GetGraphParams(String uri, String networkName) {
-        this.uri = uri;
-        this.networkName = networkName;
-    }
+	/** Creates an instance with the given values. */
+	public GetGraphParams(String uri, String networkName) {
+		this.uri = uri;
+		this.networkName = networkName;
+	}
 
-    public String getUri() {
-        return uri;
-    }
+	/** Returns the uri. */
+	public String getUri() {
+		return uri;
+	}
 
-    public void setUri(String uri) {
-        this.uri = uri;
-    }
+	/** Sets the uri. */
+	public void setUri(String uri) {
+		this.uri = uri;
+	}
 
-    public String getNetworkName() {
-        return networkName;
-    }
+	/** Returns the network name. */
+	public String getNetworkName() {
+		return networkName;
+	}
 
-    public void setNetworkName(String networkName) {
-        this.networkName = networkName;
-    }
+	/** Sets the network name. */
+	public void setNetworkName(String networkName) {
+		this.networkName = networkName;
+	}
 }

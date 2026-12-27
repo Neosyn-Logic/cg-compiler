@@ -9,27 +9,25 @@
 
 package com.neosyn.cg.internal.compiler;
 
+import com.neosyn.cg.cg.VarRef;
+import com.neosyn.cg.internal.scheduler.ScheduleFindings;
+import com.neosyn.models.dpn.Actor;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-
 import org.eclipse.xtext.nodemodel.INode;
 import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
-
-import com.neosyn.cg.cg.VarRef;
-import com.neosyn.cg.internal.scheduler.Schedule;
-import com.neosyn.models.dpn.Actor;
 
 /**
  * A read of a BARE port that the same pass of {@code loop()} had already read.
  *
- * <p>TRAPS T282. The scheduler starts a new clock at such a read, so it returns the port's value one
+ * <p>The scheduler starts a new clock at such a read, so it returns the port's value one
  * clock later, and the pass takes one clock more. Some code relies on it -- the Ethernet PHY steps over
  * the two MDIO turnaround bits with {@code mdi.read(); mdi.read();}, a test waits out a RAM's latency
  * by reading {@code q} twice -- but where the two reads were meant to see one value (a user's design:
- * {@code if (lost.read()) print(...); assert(!lost.read());}) the extra clock is silent. The decision
- * was a warning (2026-11-19) over making both reads the same clock, which would have broken the PHY.
+ * {@code if (lost.read()) print(...); assert(!lost.read());}) the extra clock is silent. A warning was
+ * chosen over making both reads the same clock, which would have broken the PHY.
  * {@code fence;} before the second read makes the wait explicit and silences it.
  */
 public final class BareRereadCheck {
@@ -42,7 +40,7 @@ public final class BareRereadCheck {
 		String file = actor.getFileName() == null ? "?" : actor.getFileName().replaceAll(".*[/\\\\]", "");
 		List<String> warnings = new ArrayList<>();
 		Set<String> seen = new LinkedHashSet<>();
-		for (VarRef ref : Schedule.bareRereads(actor)) {
+		for (VarRef ref : ScheduleFindings.bareRereads(actor)) {
 			INode node = NodeModelUtils.findActualNodeFor(ref);
 			String line = node == null ? "?" : String.valueOf(node.getStartLine());
 			String name = ref.getVariable() == null ? "?" : ref.getVariable().getName();
@@ -54,10 +52,10 @@ public final class BareRereadCheck {
 					+ " clock later (it may differ) and the pass takes one clock more. To use the same value,"
 					+ " read it once into a local; if the wait is intended, put `fence;` before this read.");
 		}
-		// TRAPS T288: read before a clock break that another statement caused (a second write, ...).
+		// Read before a clock break that another statement caused (a second write, ...).
 		// This read adds no clock, so the fix point is that statement's line, not this read: a
 		// `fence;` right before this read would add a clock of its own.
-		for (Schedule.CarriedReread carried : Schedule.carriedRereads(actor)) {
+		for (ScheduleFindings.CarriedReread carried : ScheduleFindings.carriedRereads(actor)) {
 			INode node = NodeModelUtils.findActualNodeFor(carried.read);
 			String line = node == null ? "?" : String.valueOf(node.getStartLine());
 			INode split = carried.splitAt == null ? null : NodeModelUtils.findActualNodeFor(carried.splitAt);

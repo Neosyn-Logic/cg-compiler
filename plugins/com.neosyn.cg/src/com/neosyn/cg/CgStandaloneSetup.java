@@ -10,11 +10,11 @@
 package com.neosyn.cg;
 
 /**
- * Initialization support for running Xtext languages without equinox extension
- * registry
+ * Initialization support for running Xtext languages without the equinox extension registry.
  */
 public class CgStandaloneSetup extends CgStandaloneSetupGenerated {
 
+	/** Creates the injector and registers the language with EMF. */
 	public static void doSetup() {
 		new CgStandaloneSetup().createInjectorAndDoEMFRegistration();
 	}

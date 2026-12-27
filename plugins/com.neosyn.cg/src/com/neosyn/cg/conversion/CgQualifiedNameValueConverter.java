@@ -17,9 +17,7 @@ import org.eclipse.xtext.nodemodel.INode;
 import org.eclipse.xtext.util.Strings;
 
 /**
- * This class defines a qualified name value converter. Implementation is copied from Xbase. No idea
- * why it is necessary.
- * 
+ * Value converter for qualified names, copied from Xbase, whose own converter does not apply to this grammar.
  */
 public class CgQualifiedNameValueConverter extends QualifiedNameValueConverter {
 
@@ -33,35 +31,45 @@ public class CgQualifiedNameValueConverter extends QualifiedNameValueConverter {
 		StringBuilder buffer = new StringBuilder();
 		boolean isFirst = true;
 		if (node != null) {
+			// Parsed text: the name segments are the leaf nodes of the delegate rule calls.
 			for (INode child : node.getAsTreeIterable()) {
 				EObject grammarElement = child.getGrammarElement();
 				if (isDelegateRuleCall(grammarElement) || isWildcardLiteral(grammarElement)) {
-					if (!isFirst)
+					if (!isFirst) {
 						buffer.append(getValueNamespaceDelimiter());
+					}
 					isFirst = false;
-					if (isDelegateRuleCall(grammarElement))
-						for (ILeafNode leafNode : child.getLeafNodes()) {
-							if (!leafNode.isHidden())
-								buffer.append(delegateToValue(leafNode));
-						}
-					else
+
+					if (isDelegateRuleCall(grammarElement)) {
+						appendVisibleLeaves(buffer, child);
+					} else {
 						buffer.append(getWildcardLiteral());
+					}
 				}
 			}
 		} else {
+			// Plain text: the segments are split at the delimiter.
 			for (String segment : Strings.split(string, getStringNamespaceDelimiter())) {
-				if (!isFirst)
+				if (!isFirst) {
 					buffer.append(getValueNamespaceDelimiter());
+				}
 				isFirst = false;
+
 				if (getWildcardLiteral().equals(segment)) {
 					buffer.append(getWildcardLiteral());
 				} else {
-					buffer.append((String) valueConverterService.toValue(segment,
-							getDelegateRuleName(), null));
+					buffer.append((String) valueConverterService.toValue(segment, getDelegateRuleName(), null));
 				}
 			}
 		}
 		return buffer.toString();
 	}
 
+	private void appendVisibleLeaves(StringBuilder buffer, INode node) {
+		for (ILeafNode leafNode : node.getLeafNodes()) {
+			if (!leafNode.isHidden()) {
+				buffer.append(delegateToValue(leafNode));
+			}
+		}
+	}
 }

@@ -15,12 +15,14 @@ import com.neosyn.models.dpn.Actor
 import com.neosyn.models.dpn.FSM
 import com.neosyn.models.ir.util.TypeUtil
 import com.neosyn.neosynide.internal.generators.Namer
+import com.neosyn.neosynide.internal.generators.verilog.SensitivityInputs
 import com.neosyn.neosynide.internal.generators.verilog.VerilogIrPrinter
 import com.neosyn.neosynide.transformations.ArrayWritePort
 import java.util.ArrayList
 
 import static com.neosyn.core.IProperties.PROP_CLOCKS
 
+import static extension com.neosyn.neosynide.internal.generators.GeneratorExtensions.fsmRegister
 import static extension com.neosyn.neosynide.internal.generators.GeneratorExtensions.isInlinable
 
 /**
@@ -84,26 +86,22 @@ class ActorPrinter {
 		val skipFsm = combinational && isSingleStateFsm(actor.fsm)
 
 		'''
-		/**
-		 * State variables
-		 */
+		// State variables
 		«FOR stateVar : actor.variables»
 		«irPrinter.printStateVar(actor, stateVar)»
 		«ENDFOR»
 
 		«IF !skipFsm && actor.actions.exists[!scheduler.inlinable]»
-		// Argument for the scheduler functions' unused input. A literal would make every call
-		// all-constant, and Yosys evaluates such a call as a constant function.
+		// Unused argument of the scheduler functions below
 		/* verilator lint_off UNUSED */
 		wire _sched_dummy = 1'b0;
 		/* verilator lint_on UNUSED */
 
 		«ENDIF»
+		«printSenseWires(actor)»
 		«IF !actor.procedures.empty»
 
-		/**
-		 * Functions
-		 */
+		// Functions
 		«FOR proc : actor.procedures»
 		«irPrinter.printFunction(proc)»
 		«ENDFOR»
@@ -111,9 +109,7 @@ class ActorPrinter {
 
 		«IF actor.hasFsm && !skipFsm»
 
-		/**
-		 * FSM
-		 */
+		// FSM
 		«printStates(actor.fsm)»
 		«ENDIF»
 
@@ -122,29 +118,58 @@ class ActorPrinter {
 		«ENDIF»
 
 		«IF printCombinational»
-		/**
-		 * Combinational process
-		 */
+		// Combinational process
 		«combinationalPrinter.printProcess(actor, combinational, skipFsm)»
 		«ENDIF»
 
 		«IF !combinational»
-		/**
-		 * Synchronous process
-		 */
+		// Synchronous process
 		«new SynchronousPrinter(namer, pathResolver).printProcess(actor, readyOutputPorts)»
 		«FOR ram : ArrayWritePort.ports(actor)»
 
-		/**
-		 * «namer.getName(ram.array)»: one write per cycle, through a registered port, in a process
-		 * without reset -- so synthesis can map the array to RAM (TRAPS T45).
-		 */
+		// «namer.getName(ram.array)»: one write per cycle, through a registered port, in a process
+		// without reset, so synthesis can map the array to RAM.
 		always @(posedge «actor.properties.getAsJsonArray(PROP_CLOCKS).head.asString») begin
 		  if («namer.getName(ram.we)») begin
 		    «namer.getName(ram.array)»[«namer.getName(ram.waddr)»] <= «namer.getName(ram.wdata)»;
 		  end
 		end
 		«ENDFOR»
+		«ENDIF»
+		'''
+	}
+
+	/**
+	 * TRAPS T334: one wire per state array that a function called from `always @(*)` reads, holding
+	 * all its words. The functions take it as an input, so the call -- and the process -- changes
+	 * when a word does; their bodies keep reading the array (see SensitivityInputs).
+	 */
+	def private printSenseWires(Actor actor) {
+		'''
+		«FOR array : SensitivityInputs.arrays(actor)»
+		«printSenseWire(array)»
+
+		«ENDFOR»
+		'''
+	}
+
+	def private printSenseWire(com.neosyn.models.ir.Var array) {
+		val wire = SensitivityInputs.carrier(namer, array)
+		val name = namer.getName(array)
+		val n = SensitivityInputs.words(array)
+		val w = SensitivityInputs.width(array)
+		'''
+		// Every word of «name», so `always @(*)` re-runs when a word changes
+		wire [«n * w - 1» : 0] «wire»;
+		«IF n <= 16»
+		assign «wire» = {«FOR i : (n - 1) .. 0 SEPARATOR ', '»«name»[«i»]«ENDFOR»};
+		«ELSE»
+		genvar «wire»_i;
+		generate
+		  for («wire»_i = 0; «wire»_i < «n»; «wire»_i = «wire»_i + 1) begin : «wire»_g
+		    assign «wire»[«wire»_i«IF w > 1» * «w» +: «w»«ENDIF»] = «name»[«wire»_i];
+		  end
+		endgenerate
 		«ENDIF»
 		'''
 	}
@@ -161,7 +186,7 @@ class ActorPrinter {
 		}
 		'''
 		// Scheduler of «actionName»«IF action.scheduler.lineNumber != 0» (line «action.scheduler.lineNumber»)«ENDIF»
-		function «schedulerName»(input _dummy«FOR variable : SchedulerInputs.of(action)», input «irPrinter.doSwitch(variable)»«ENDFOR»);
+		function «schedulerName»(input _dummy«FOR variable : SchedulerInputs.of(action)», «SensitivityInputs.declaration(irPrinter, namer, variable)»«ENDFOR»);
 		  «FOR variable : action.scheduler.locals»
 		  	reg «irPrinter.doSwitch(variable)»;
 		  «ENDFOR»
@@ -191,7 +216,7 @@ class ActorPrinter {
 		]
 
 		'''
-		reg «IF size > 1 »[«size - 1» : 0] «ENDIF»FSM;
+		reg «IF size > 1 »[«size - 1» : 0] «ENDIF»«fsm.fsmRegister»;
 
 		«parameters.join('\n')»
 		'''

@@ -9,9 +9,8 @@
 
 package com.neosyn.models.dpn;
 
-import java.util.Objects;
-
 import com.neosyn.models.graph.Vertex;
+import java.util.Objects;
 
 /**
  * This class defines an endpoint.
@@ -23,6 +22,12 @@ public class Endpoint {
 
 	private final Port port;
 
+	/**
+	 * Creates the endpoint of a port of the network itself.
+	 *
+	 * @param dpn the network
+	 * @param port a port of the network
+	 */
 	public Endpoint(DPN dpn, Port port) {
 		Objects.requireNonNull(dpn, "dpn must not be null in Endpoint");
 		Objects.requireNonNull(port, "port must not be null in Endpoint");
@@ -35,6 +40,12 @@ public class Endpoint {
 		this.port = port;
 	}
 
+	/**
+	 * Creates the endpoint of a port of an instance.
+	 *
+	 * @param instance the instance
+	 * @param port a port of the instance
+	 */
 	public Endpoint(Instance instance, Port port) {
 		Objects.requireNonNull(instance, "instance must not be null in Endpoint");
 		Objects.requireNonNull(port, "port must not be null in Endpoint");
@@ -61,6 +72,11 @@ public class Endpoint {
 		return port;
 	}
 
+	/**
+	 * Returns the vertex that owns the port of this endpoint.
+	 *
+	 * @return the instance vertex, or the network vertex
+	 */
 	public Vertex getVertex() {
 		if (instance == null) {
 			DPN dpn = (DPN) port.eContainer();
@@ -79,7 +95,7 @@ public class Endpoint {
 	}
 
 	/**
-	 * Equivalent to <code>getInstance() != null</code>
+	 * Equivalent to <code>getInstance() != null</code>.
 	 * 
 	 * @return a boolean
 	 */

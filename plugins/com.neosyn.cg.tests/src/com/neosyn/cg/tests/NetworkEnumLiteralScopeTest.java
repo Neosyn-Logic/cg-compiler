@@ -6,15 +6,18 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.cg.VarRef;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
@@ -24,12 +27,8 @@ import org.eclipse.xtext.testing.util.ParseHelper;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.cg.VarRef;
-
 /**
- * TRAPS T241: a bare literal of an enum declared in a NETWORK said "cannot be resolved" inside the
+ * A bare literal of an enum declared in a NETWORK said "cannot be resolved" inside the
  * network's inline task, while `state_t.IDLE`, a task's own enum and a file-scope enum all worked.
  */
 @RunWith(XtextRunner.class)
@@ -64,7 +63,8 @@ public class NetworkEnumLiteralScopeTest {
 	@Test
 	public void theTasksOwnEnumShadowsTheNetworks() throws Exception {
 		Module m = parseHelper.parse("package p;\nnetwork N {\n  enum outer_t { IDLE, RUN }\n"
-				+ "  t = new task { enum inner_t { IDLE, GO } bool f; void loop() { inner_t s = IDLE; f = s == GO; } };\n}\n");
+				+ "  t = new task { enum inner_t { IDLE, GO } bool f; void loop() { inner_t s = IDLE; f = s == GO; "
+						+ "} };\n}\n");
 		assertNotNull(m);
 		EcoreUtil.resolveAll(m);
 		assertTrue(m.eResource().getErrors().toString(), m.eResource().getErrors().isEmpty());

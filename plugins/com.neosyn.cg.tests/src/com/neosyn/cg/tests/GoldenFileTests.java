@@ -12,43 +12,32 @@ package com.neosyn.cg.tests;
 import static com.neosyn.core.ICoreConstants.FILE_EXT_IR;
 import static com.neosyn.neosynide.NeosynIdeModule.VERILOG;
 
+import com.google.inject.Inject;
+import com.google.inject.name.Named;
+import com.neosyn.cg.cg.CgEntity;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.core.ICodeGenerator;
+import com.neosyn.models.dpn.DpnFactory;
+import com.neosyn.models.dpn.Entity;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.List;
-
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.xtext.generator.IGenerator;
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.name.Named;
-import com.neosyn.core.ICodeGenerator;
-import com.neosyn.cg.cg.CgEntity;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.models.dpn.DpnFactory;
-import com.neosyn.models.dpn.Entity;
-
 /**
- * Golden file comparison tests for IR and HDL generation.
+ * Pins the generated IR, Verilog and VHDL of the golden sources against known-good files.
  *
- * These tests compare generated output against known-good "golden" files to detect
- * regressions in code generation. If the generated output differs from the golden
- * file, the test fails, indicating a potential regression.
- *
- * Usage:
- * 1. First run with UPDATE_GOLDEN_FILES=true to generate initial golden files
- * 2. Commit the golden files to version control
- * 3. Run tests normally - they will compare against golden files
- * 4. If generation changes intentionally, re-run with UPDATE_GOLDEN_FILES=true
+ * <p>If the generated output differs from the golden file the test fails, which flags a code generation
+ * regression. To create or refresh the golden files, run with {@code -Dneosyn.updateGoldenFiles=true}, review the
+ * diff, and commit the files.
  *
  * @see AbstractCxTest
  */
@@ -56,10 +45,10 @@ import com.neosyn.models.dpn.Entity;
 @RunWith(XtextRunner.class)
 public class GoldenFileTests extends AbstractCxTest {
 
-	/** Set to true to update golden files instead of comparing */
+	/** Set to true to update golden files instead of comparing. */
 	private static final boolean UPDATE_GOLDEN_FILES = Boolean.getBoolean("neosyn.updateGoldenFiles");
 
-	/** Base path for golden files */
+	/** Base path for golden files. */
 	private static final String GOLDEN_BASE = "tests/golden";
 
 	@Inject
@@ -206,8 +195,7 @@ public class GoldenFileTests extends AbstractCxTest {
 		testVerilogGeneration("GoldenCombinational", "com.neosyn.test.golden.Decoder3to8");
 	}
 
-	// Regression tests for RouteAddr bug (Session 48/49)
-	// Multiple independent if-else chains were generating empty branches
+	// Multiple independent if-else chains must not generate empty branches (RouteAddr).
 
 	@Test
 	public void testIR_Combinational_MultiChainCombinational() throws Exception {
@@ -399,7 +387,7 @@ public class GoldenFileTests extends AbstractCxTest {
 			// Try simpler path
 			hdlFile = Paths.get(outputPath, target + "-gen", getSimpleName(entityName) + ext);
 		}
-		// It compared "" when the file was missing: a golden of "" would pass with a dead printer.
+		// A missing file must fail: an empty golden would otherwise pass with a dead printer.
 		assertTrue(target + " for " + entityName + " was not generated at " + hdlFile, Files.exists(hdlFile));
 		String generatedContent = new String(Files.readAllBytes(hdlFile), StandardCharsets.UTF_8);
 

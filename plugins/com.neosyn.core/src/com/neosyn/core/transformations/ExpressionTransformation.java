@@ -12,11 +12,6 @@ package com.neosyn.core.transformations;
 import static com.neosyn.models.ir.IrFactory.eINSTANCE;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.emf.common.util.EList;
-
 import com.google.common.base.Function;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
@@ -37,6 +32,9 @@ import com.neosyn.models.ir.transform.AbstractExpressionTransformer;
 import com.neosyn.models.ir.transform.AbstractIrVisitor;
 import com.neosyn.models.ir.util.TypeUtil;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.emf.common.util.EList;
 
 /**
  * This class defines a module transformation that visits all expressions in an actor/unit.
@@ -187,6 +185,11 @@ public class ExpressionTransformation extends ProcedureTransformation {
 
 	}
 
+	/**
+	 * Creates a transformation that rewrites every expression with the given transformer.
+	 *
+	 * @param transformer the expression rewriter
+	 */
 	public ExpressionTransformation(AbstractExpressionTransformer transformer) {
 		super(new ExpressionVisitor(transformer));
 	}
@@ -195,6 +198,13 @@ public class ExpressionTransformation extends ProcedureTransformation {
 	public Void caseEntity(Entity entity) {
 		for (Var var : entity.getVariables()) {
 			irVisitor.doSwitch(var);
+		}
+
+		// The reset value of a bare output is typed like a state variable's initial value.
+		for (com.neosyn.models.dpn.Port port : entity.getOutputs()) {
+			if (port.getInitialValue() != null) {
+				((ExpressionVisitor) irVisitor).caseVar(port);
+			}
 		}
 
 		for (Procedure procedure : entity.getProcedures()) {

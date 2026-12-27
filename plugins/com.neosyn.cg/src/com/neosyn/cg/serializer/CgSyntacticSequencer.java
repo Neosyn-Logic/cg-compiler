@@ -9,5 +9,6 @@
 
 package com.neosyn.cg.serializer;
 
+/** Syntactic sequencer of the language: the generated one, with no customisation yet. */
 public class CgSyntacticSequencer extends AbstractCgSyntacticSequencer {
 }

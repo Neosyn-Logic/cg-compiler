@@ -9,9 +9,6 @@
 
 package com.neosyn.cg.instantiation;
 
-import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.EObject;
-
 import com.google.inject.ImplementedBy;
 import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.Module;
@@ -21,10 +18,11 @@ import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.dpn.Port;
 import com.neosyn.models.ir.Type;
 import com.neosyn.models.util.Executable;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This interface defines an instantiator.
- * 
  */
 @ImplementedBy(InstantiatorImpl.class)
 public interface IInstantiator {
@@ -37,30 +35,30 @@ public interface IInstantiator {
 	/**
 	 * Computes the type of the given object.
 	 * 
-	 * @param eObject
+	 * @param object
 	 *            an object
 	 * @return the type of the given object
 	 */
-	Type computeType(Entity entity, EObject eObject);
+	Type computeType(Entity entity, EObject object);
 
 	/**
 	 * Returns the value associated with the given object.
 	 * 
-	 * @param eObject
+	 * @param object
 	 *            an AST node
 	 * @return the value associated with the given object
 	 */
-	Object evaluate(Entity entity, EObject eObject);
+	Object evaluate(Entity entity, EObject object);
 
 	/**
 	 * Returns the integer value associated with the given object. Returns -1 if the value is not an
 	 * integer.
 	 * 
-	 * @param eObject
+	 * @param object
 	 *            an AST node
 	 * @return the integer value associated with the given object
 	 */
-	int evaluateInt(Entity entity, EObject eObject);
+	int evaluateInt(Entity entity, EObject object);
 
 	/**
 	 * Retrieves all IR entities associated to the given Cx entity, and for each <code>entity</code>
@@ -132,7 +130,7 @@ public interface IInstantiator {
 	Port getPort(Entity entity, VarRef ref);
 
 	/**
-	 * Registers one flattened field port of a struct-typed port (Tier 2.2).
+	 * Registers one flattened field port of a struct-typed port.
 	 * Called by the skeleton maker as it fans a struct port out to N scalar
 	 * field ports. Fields must be registered in struct declaration order.
 	 *
@@ -166,12 +164,11 @@ public interface IInstantiator {
 	 * skeleton maker as it fans the declaration out to N scalar element ports,
 	 * in index order.
 	 *
-	 * <p>
-	 * Unlike the struct fan-out, every element keeps the declared interface and
+	 * <p>Unlike the struct fan-out, every element keeps the declared interface and
 	 * therefore its OWN handshake: `in push u8 W[4]` is four independent push
 	 * ports, not one push whose remaining elements ride along as bare data. An
 	 * array port is sugar for "declare one port per element", which is what the
-	 * diagnostic used to tell people to write by hand (TRAPS T50).
+	 * diagnostic used to tell people to write by hand.
 	 *
 	 * @param entity
 	 *            the entity owning the port
@@ -207,7 +204,7 @@ public interface IInstantiator {
 
 	/**
 	 * Registers one flattened leaf field IR Var of a struct-typed STATE
-	 * variable (bug #11 — struct state fields). Called by {@code SkeletonMaker}
+	 * variable. Called by {@code SkeletonMaker}
 	 * while fanning a {@code struct} state var into scalar entity vars.
 	 */
 	void putStructStateField(Entity entity, com.neosyn.cg.cg.Variable structVar,

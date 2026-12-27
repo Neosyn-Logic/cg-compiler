@@ -12,12 +12,11 @@ package com.neosyn.neosynide.internal.generators;
 import static com.neosyn.core.IProperties.PROP_COPYRIGHT;
 import static com.neosyn.core.IProperties.PROP_JAVADOC;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.neosyn.models.dpn.Entity;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * What the header of a generated HDL file may say about who wrote the design. Everything comes
@@ -53,5 +52,14 @@ public final class GeneratedHeader {
 			}
 		}
 		return null;
+	}
+
+	/** The name of the {@code .cg} file the entity comes from (no folders), or {@code null} when it is not known. */
+	public static String sourceFile(Entity entity) {
+		String file = entity.getFileName();
+		if (file == null || file.isEmpty()) {
+			return null;
+		}
+		return file.substring(Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
 	}
 }

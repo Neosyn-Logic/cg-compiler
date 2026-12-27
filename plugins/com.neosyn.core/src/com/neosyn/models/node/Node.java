@@ -9,9 +9,8 @@
 
 package com.neosyn.models.node;
 
-import java.util.Iterator;
-
 import com.google.common.base.Strings;
+import java.util.Iterator;
 
 /**
  * This class defines a Node to create tree models. A Node has links to its parent, previous and
@@ -133,7 +132,7 @@ public class Node {
 	}
 
 	/**
-	 * Returns this node's content
+	 * Returns this node's content.
 	 * 
 	 * @return an object
 	 */

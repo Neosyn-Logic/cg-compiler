@@ -8,10 +8,22 @@
  */
 package com.neosyn.cg.ide.server;
 
+import com.neosyn.cg.CgUtil;
+import com.neosyn.cg.cg.Block;
+import com.neosyn.cg.cg.CgExpression;
+import com.neosyn.cg.cg.CgPackage;
+import com.neosyn.cg.cg.CgType;
+import com.neosyn.cg.cg.Inst;
+import com.neosyn.cg.cg.Instantiable;
+import com.neosyn.cg.cg.Network;
+import com.neosyn.cg.cg.Struct;
+import com.neosyn.cg.cg.VarDecl;
+import com.neosyn.cg.cg.VarRef;
+import com.neosyn.cg.cg.Variable;
+import com.neosyn.models.dpn.InterfaceType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.xtext.EcoreUtil2;
@@ -25,20 +37,6 @@ import org.eclipse.xtext.resource.XtextResource;
 import org.eclipse.xtext.scoping.IScope;
 import org.eclipse.xtext.scoping.IScopeProvider;
 import org.eclipse.xtext.service.OperationCanceledManager;
-
-import com.neosyn.cg.CgUtil;
-import com.neosyn.cg.cg.Block;
-import com.neosyn.cg.cg.CgExpression;
-import com.neosyn.cg.cg.CgPackage;
-import com.neosyn.cg.cg.CgType;
-import com.neosyn.cg.cg.Inst;
-import com.neosyn.cg.cg.Instantiable;
-import com.neosyn.cg.cg.Network;
-import com.neosyn.cg.cg.Struct;
-import com.neosyn.cg.cg.Variable;
-import com.neosyn.cg.cg.VarDecl;
-import com.neosyn.cg.cg.VarRef;
-import com.neosyn.models.dpn.InterfaceType;
 
 /**
  * Completion after a dot: the members of what is left of it, and nothing else.
@@ -362,7 +360,8 @@ public final class CgMemberCompletion {
 				out.add(method("read()", "read()", "Reads the port"
 						+ (iface != null && iface.isSync() ? "; waits for a value." : "'s current value.")));
 				if (iface != null && iface.isSync()) {
-					out.add(method("available()", "available()", "True when a value is waiting (does not consume it)."));
+					out.add(method("available()", "available()",
+							"True when a value is waiting (does not consume it)."));
 				}
 				if (CgUtil.isFramed(port)) {
 					out.add(new Member("last", "last", ContentAssistEntry.KIND_PROPERTY, "bool",

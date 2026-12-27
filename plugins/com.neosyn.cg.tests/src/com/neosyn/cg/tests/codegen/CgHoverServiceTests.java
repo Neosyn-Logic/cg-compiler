@@ -12,10 +12,6 @@ package com.neosyn.cg.tests.codegen;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import org.eclipse.xtext.testing.InjectWith;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-
 import com.neosyn.cg.cg.Bundle;
 import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.Inst;
@@ -30,15 +26,17 @@ import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.ide.server.CgHoverService;
 import com.neosyn.cg.tests.AbstractCxTest;
 import com.neosyn.cg.tests.CustomCgInjectorProvider;
-
+import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
  * Round-trip tests for {@link CgHoverService}: parse a fixture, walk to
  * specific AST nodes, ask the hover service for content, assert the markdown
  * matches expectations.
  *
- * The dispatch is exercised in-process; the JSON-RPC framing on top is the
+ * <p>The dispatch is exercised in-process; the JSON-RPC framing on top is the
  * upstream Xtext LanguageServer's responsibility (tested by Xtext itself).
  * Our concern here is that {@link CgHoverService#getContents} produces the
  * right markdown for each EObject type in C⏚.
@@ -46,6 +44,9 @@ import org.eclipse.xtext.testing.XtextRunner;
 @InjectWith(CustomCgInjectorProvider.class)
 @RunWith(XtextRunner.class)
 public class CgHoverServiceTests extends AbstractCxTest {
+
+	/** The instance of {@code HoverNetwork} whose hover the test reads. */
+	private static final String HOVERED_INSTANCE = "ht";
 
 	private final CgHoverService service = new CgHoverService();
 
@@ -100,7 +101,7 @@ public class CgHoverServiceTests extends AbstractCxTest {
 		Network network = findEntity(Network.class, "HoverNetwork");
 		Inst inst = null;
 		for (Inst candidate : network.getInstances()) {
-			if ("ht".equals(candidate.getName())) {
+			if (HOVERED_INSTANCE.equals(candidate.getName())) {
 				inst = candidate;
 				break;
 			}

@@ -14,13 +14,6 @@ import static com.neosyn.cg.internal.AstUtil.expr;
 import static com.neosyn.cg.internal.AstUtil.not;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.CgExpression;
@@ -29,11 +22,18 @@ import com.neosyn.cg.cg.Leave;
 import com.neosyn.cg.cg.StatementIf;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.scheduler.path.Path;
-import com.neosyn.models.node.Node;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.Transition;
+import com.neosyn.models.node.Node;
 import com.neosyn.models.util.Void;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This class develops a single transition with 'if' statements into multiple transitions according
@@ -50,18 +50,21 @@ public class IfDeveloper extends AbstractCycleScheduler {
 	/** While true, the branches of an undeveloped `if` are visited for their ports only. */
 	private boolean collecting;
 
+	/**
+	 * Creates a developer of the 'if' statements of {@code actor}.
+	 */
 	public IfDeveloper(IInstantiator instantiator, Actor actor) {
 		super(instantiator, actor);
 	}
 
 	@Override
-	protected Void associate(EObject eObject) {
+	protected Void associate(EObject object) {
 		if (collecting) {
 			return DONE; // the whole `if` is associated once, after its ports are recorded
 		}
 		Transition transition = schedule.getTransition();
-		transition.getBody().add(eObject);
-		transition.getScheduler().add(eObject);
+		transition.getBody().add(object);
+		transition.getScheduler().add(object);
 		return DONE;
 	}
 
@@ -112,8 +115,8 @@ public class IfDeveloper extends AbstractCycleScheduler {
 		// adds condition
 		transition.getScheduler().add(condition);
 
-		// visits branch -- with T45 option C, as CycleScheduler did when it scheduled this `if` as one
-		// cycle (registerSimpleIfPatterns). TRAPS T301: visitBranch put the guarded read in the
+		// visits branch -- with the push-read exemption, as CycleScheduler did when it scheduled this `if` as one
+		// Cycle (registerSimpleIfPatterns). visitBranch put the guarded read in the
 		// pattern, so a later plain read of the same port started a cycle HERE that CycleScheduler
 		// never made: that state had no incoming edge and the code after the `if` never ran.
 		// Decision 11-25: a guarded read then a plain read of the same port = the same word, same
@@ -124,26 +127,29 @@ public class IfDeveloper extends AbstractCycleScheduler {
 	}
 
 	/**
-	 * TRAPS T45 step 2b. Records the ports read and written in the branches of an `if` that is not
-	 * developed, on the transition being built. Until bare ports stopped making an `if` a schedule
-	 * modifier such an `if` held no port activity at all, and associating it whole lost nothing; now
-	 * it can write a bare output, and an action that does not list the port in its output pattern
-	 * keeps the write in the clocked process (CombinationalVisitor): ReadFrame's combinational
-	 * `address = addr` became `address <= addr`, a cycle late, and every Ethernet receive test
-	 * failed. One branch at a time, as CycleScheduler does: a port read in two branches is not two
-	 * reads in one cycle.
+	 * Records the ports read and written in the branches of an `if` that is not
+	 * developed, on the transition being built. Such an `if` can write a bare output, and an action
+	 * that does not list the port in its output pattern keeps the write in the clocked process
+	 * (CombinationalVisitor): a combinational `address = addr` would become `address <= addr`, a
+	 * cycle late. One branch at a time, as CycleScheduler does: a port read in two branches is not
+	 * two reads in one cycle.
 	 */
 	private void registerPorts(StatementIf stmt) {
 		boolean old = collecting;
 		collecting = true;
+		visitBranchesOneByOne(stmt);
+		collecting = old;
+	}
+
+	/** Visits each branch of {@code stmt} in a cycle of its own, then joins them. */
+	private void visitBranchesOneByOne(StatementIf stmt) {
 		IfBehavior behavior = new IfBehaviorMono(schedule);
 		Node fork = behavior.fork();
 		for (Branch branch : stmt.getBranches()) {
 			behavior.startBranch(fork);
-			schedule.visitSimpleBranch(this, branch); // T45 option C
+			schedule.visitSimpleBranch(this, branch);
 		}
 		behavior.join(fork);
-		collecting = old;
 	}
 
 	/**
@@ -166,17 +172,20 @@ public class IfDeveloper extends AbstractCycleScheduler {
 		// in the scheduler (its developed conditions and the statements of the chosen branches)
 		this.path = path;
 		List<EObject> scheduler = newTrans.getScheduler();
-		Map<EObject, List<EObject>> developed = new IdentityHashMap<>();
-		for (EObject eObject : transition.getBody()) {
-			if (eObject != null) {
+		// A body object can occur several times (the statements of a function called
+		// twice), so each keeps a queue, one entry per occurrence, in body order
+		Map<EObject, Deque<List<EObject>>> developed = new IdentityHashMap<>();
+		for (EObject object : transition.getBody()) {
+			if (object != null) {
 				int start = scheduler.size();
-				doSwitch(eObject);
-				developed.put(eObject, new ArrayList<>(scheduler.subList(start, scheduler.size())));
+				doSwitch(object);
+				developed.computeIfAbsent(object, k -> new ArrayDeque<>())
+						.add(new ArrayList<>(scheduler.subList(start, scheduler.size())));
 			}
 		}
 		schedule.promotePeeks(transition.getAction());
 
-		// TRAPS T203. The original scheduler can already hold body statements: includePreamble
+		// The original scheduler can already hold body statements: includePreamble
 		// (CycleScheduler) puts the statements that precede a multi-cycle `if` in front of that
 		// `if`'s condition, among them a whole single-cycle `if` that is developed HERE. Copying
 		// that scheduler and appending the developed body after it ran the preamble twice, and
@@ -187,16 +196,16 @@ public class IfDeveloper extends AbstractCycleScheduler {
 		// form now replaces that object where the scheduler has it; the body objects the
 		// scheduler does not hold follow, in body order, as before.
 		List<EObject> newScheduler = new ArrayList<>();
-		for (EObject eObject : transition.getScheduler()) {
-			List<EObject> objects = developed.remove(eObject);
+		for (EObject object : transition.getScheduler()) {
+			List<EObject> objects = pollDeveloped(developed, object);
 			if (objects == null) {
-				newScheduler.add(eObject);
+				newScheduler.add(object);
 			} else {
 				newScheduler.addAll(objects);
 			}
 		}
-		for (EObject eObject : transition.getBody()) {
-			List<EObject> objects = developed.remove(eObject);
+		for (EObject object : transition.getBody()) {
+			List<EObject> objects = pollDeveloped(developed, object);
 			if (objects != null) {
 				newScheduler.addAll(objects);
 			}
@@ -205,6 +214,13 @@ public class IfDeveloper extends AbstractCycleScheduler {
 		scheduler.addAll(newScheduler);
 
 		return newTrans;
+	}
+
+	/** The next developed form recorded for {@code object}, or null when none is left. */
+	private static List<EObject> pollDeveloped(Map<EObject, Deque<List<EObject>>> developed,
+			EObject object) {
+		Deque<List<EObject>> queue = developed.get(object);
+		return queue == null ? null : queue.pollFirst();
 	}
 
 }

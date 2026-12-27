@@ -12,7 +12,7 @@ package com.neosyn.cg.internal.scheduler;
 import com.neosyn.models.node.Node;
 
 /**
- * This interface defines methods to handle the scheduling of if statements:
+ * This interface defines methods to handle the scheduling of if statements. A behaviour offers:
  * <ul>
  * <li>fork</li>
  * <li>join</li>

@@ -13,6 +13,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.cg.Network;
+import com.neosyn.cg.cg.Task;
+import com.neosyn.cg.cg.Variable;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
@@ -20,16 +25,10 @@ import org.eclipse.xtext.testing.util.ParseHelper;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.cg.Network;
-import com.neosyn.cg.cg.Task;
-import com.neosyn.cg.cg.Variable;
-
 /**
  * Networks must be parameterizable, exactly like tasks.
  *
- * A network is the COMPOSITION unit: if only leaf tasks take const parameters,
+ * <p>A network is the COMPOSITION unit: if only leaf tasks take const parameters,
  * then nothing built out of them is parameterizable — no parameterized pipeline,
  * stack, or composite of any kind. Verilog parameterizes modules and VHDL
  * parameterizes entities, and in both that is the same construct you compose
@@ -38,12 +37,12 @@ import com.neosyn.cg.cg.Variable;
  * the first composite design to need it (AES-128/192/256, whose TopAes and
  * Expander are networks) could not express {@code new TopAes({Nk: 8, Nr: 14})}.
  *
- * Note a bundle is NOT the workaround: bundles already hold constants, but a
+ * <p>Note a bundle is NOT the workaround: bundles already hold constants, but a
  * bundle constant is one GLOBAL value — it gives you one AES, not a 128 and a
  * 256 in the same design. What is required is PER-INSTANCE parameterization,
  * which is an {@code Instantiable} concern that Task and Network both inherit.
  *
- * Built incrementally; this class grows a step at a time:
+ * <p>Built incrementally; this class grows a step at a time:
  *   1. a network can DECLARE a const param                        (this file)
  *   2. the const is usable inside the network body
  *   3. `new Child({W: W})` forwards a parent const to a child instance
@@ -59,7 +58,7 @@ public class NetworkConstParamTest {
 	/**
 	 * Baseline: a task const param parses. Guards the harness itself.
 	 *
-	 * Note {@code decls} holds functions as well as variables, so a task with a
+	 * <p>Note {@code decls} holds functions as well as variables, so a task with a
 	 * const and a setup() has two — assert on the const by name, not on the count.
 	 */
 	@Test
@@ -109,7 +108,7 @@ public class NetworkConstParamTest {
 	/**
 	 * Step 2: the const must be USABLE, not merely declarable.
 	 *
-	 * A port width is the realistic case — it is what `const int width` does for
+	 * <p>A port width is the realistic case — it is what `const int width` does for
 	 * every std.* built-in, and what AES needs for Nk/Nr. Declaring a const that
 	 * cannot be referenced would be a hollow feature.
 	 */
@@ -131,11 +130,11 @@ public class NetworkConstParamTest {
 	/**
 	 * Step 3: a parent's const must FORWARD into a child instance argument.
 	 *
-	 * This is the whole point of the feature. Without it a network can hold a
+	 * <p>This is the whole point of the feature. Without it a network can hold a
 	 * parameter but cannot pass it down, so a composite still cannot be
 	 * parameterized — `new TopAes({Nk: 8})` has to reach Expander and LoadKey.
 	 *
-	 * This test pins the SYNTAX only, and syntax is not the claim that matters:
+	 * <p>This test pins the SYNTAX only, and syntax is not the claim that matters:
 	 * it went green for a whole increment while instantiation still NPEd
 	 * underneath (Evaluator.caseExpressionVariable — isGlobal() is true for a
 	 * network's entity-scoped const, but the instantiator only ever mapped a
@@ -169,7 +168,7 @@ public class NetworkConstParamTest {
 	/**
 	 * Step 4: `<...>` formal-parameter sugar reaches parity with Task.
 	 *
-	 * Syntax only — the VALUE is proven by the GenNetworkSugarTest fixture, and
+	 * <p>Syntax only — the VALUE is proven by the GenNetworkSugarTest fixture, and
 	 * that distinction is not academic here: this syntax parsed for an entire
 	 * increment while `new SugarMid<6>()` silently handed the child its DEFAULT
 	 * instead of 6, because a `<...>` formal is not global and so took a

@@ -6,23 +6,10 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests.codegen;
 
 import static org.junit.Assert.assertTrue;
-
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.lsp4j.SemanticTokenTypes;
-import org.eclipse.xtext.ide.editor.syntaxcoloring.IHighlightedPositionAcceptor;
-import org.eclipse.xtext.ide.editor.syntaxcoloring.ISemanticHighlightingCalculator;
-import org.eclipse.xtext.resource.XtextResource;
-import org.eclipse.xtext.util.CancelIndicator;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-
-import org.eclipse.xtext.testing.InjectWith;
-import org.eclipse.xtext.testing.XtextRunner;
 
 import com.google.inject.Injector;
 import com.neosyn.cg.cg.Module;
@@ -30,6 +17,17 @@ import com.neosyn.cg.ide.CgIdeSetup;
 import com.neosyn.cg.ide.server.CgSemanticHighlightingCalculator;
 import com.neosyn.cg.tests.AbstractCxTest;
 import com.neosyn.cg.tests.CustomCgInjectorProvider;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.lsp4j.SemanticTokenTypes;
+import org.eclipse.xtext.ide.editor.syntaxcoloring.IHighlightedPositionAcceptor;
+import org.eclipse.xtext.ide.editor.syntaxcoloring.ISemanticHighlightingCalculator;
+import org.eclipse.xtext.resource.XtextResource;
+import org.eclipse.xtext.testing.InjectWith;
+import org.eclipse.xtext.testing.XtextRunner;
+import org.eclipse.xtext.util.CancelIndicator;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
  * Service-level tests for {@link CgSemanticHighlightingCalculator} (editor
@@ -70,7 +68,7 @@ public class CgSemanticTokenTests extends AbstractCxTest {
 		Module module = getModule("folding/FoldingFixture.cg");
 		XtextResource resource = (XtextResource) module.eResource();
 		assertTrue("fixture must parse: " + resource.getErrors(),
-			resource.getErrors().isEmpty());
+				resource.getErrors().isEmpty());
 		String text = resource.getParseResult().getRootNode().getText();
 		Capture capture = new Capture(text);
 		new CgSemanticHighlightingCalculator()
@@ -82,7 +80,7 @@ public class CgSemanticTokenTests extends AbstractCxTest {
 	public void tagsEntityNamesAsType() throws Exception {
 		List<String> types = highlight().textsOfType(SemanticTokenTypes.Type);
 		assertTrue("expected bundle/task/network/struct/enum names as type, got: " + types,
-			types.contains("Defs") && types.contains("Worker") && types.contains("Top")
+				types.contains("Defs") && types.contains("Worker") && types.contains("Top")
 				&& types.contains("Pair") && types.contains("Color"));
 	}
 
@@ -90,7 +88,7 @@ public class CgSemanticTokenTests extends AbstractCxTest {
 	public void tagsEnumLiteralsAsEnumMember() throws Exception {
 		List<String> members = highlight().textsOfType(SemanticTokenTypes.EnumMember);
 		assertTrue("expected RED/GREEN/BLUE as enumMember, got: " + members,
-			members.contains("RED") && members.contains("GREEN") && members.contains("BLUE"));
+				members.contains("RED") && members.contains("GREEN") && members.contains("BLUE"));
 	}
 
 	@Test
@@ -98,15 +96,15 @@ public class CgSemanticTokenTests extends AbstractCxTest {
 		List<String> props = highlight().textsOfType(SemanticTokenTypes.Property);
 		// `a` and `q` appear both at declaration and at the read/write use sites.
 		assertTrue("expected port names a and q as property, got: " + props,
-			props.contains("a") && props.contains("q"));
+				props.contains("a") && props.contains("q"));
 	}
 
 	@Test
 	public void lspInjectorBindsCgCalculator() {
 		Injector ide = new CgIdeSetup().createInjector();
 		ISemanticHighlightingCalculator bound =
-			ide.getInstance(ISemanticHighlightingCalculator.class);
+				ide.getInstance(ISemanticHighlightingCalculator.class);
 		assertTrue("LSP injector should bind CgSemanticHighlightingCalculator, got "
-			+ bound.getClass().getName(), bound instanceof CgSemanticHighlightingCalculator);
+				+ bound.getClass().getName(), bound instanceof CgSemanticHighlightingCalculator);
 	}
 }

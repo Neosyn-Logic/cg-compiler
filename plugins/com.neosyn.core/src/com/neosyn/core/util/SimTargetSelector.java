@@ -9,6 +9,8 @@
 
 package com.neosyn.core.util;
 
+import com.google.gson.JsonObject;
+import com.neosyn.models.dpn.Entity;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -17,18 +19,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import com.google.gson.JsonObject;
-import com.neosyn.models.dpn.Entity;
-
 /**
  * Decides which entity "Simulate" runs for a source file.
  *
  * <p>The simulate handler hands this EVERY entity of the project -- the IR of all its
  * files, and of its {@code cg.deps} -- but the question is about ONE file. Choosing
- * across the whole project was TRAPS T87: {@code TestFullStack.cg}, a network with no
- * {@code test} property, ran {@code Test_ArpSendHeader} from another file and reported
- * "Simulation completed successfully (8 checks)", while the ambiguity warning said the
- * file held four testbenches that were all in other files.
+ * across the whole project is wrong: a network with no {@code test} property would run a testbench
+ * from another file and report "Simulation completed successfully", while the ambiguity warning
+ * said the file held testbenches that were all in other files.
  *
  * <p>Auto-selection (no entity named in the request), in order:
  * <ol>
@@ -43,8 +41,8 @@ import com.neosyn.models.dpn.Entity;
  * It never borrows another file's testbench. A file without one runs its own entity,
  * and the handler's zero-check guard then reports that the run verified nothing.
  *
- * <p>An explicit entity name must match. It used to fall back to the project's first
- * entity, which silently ran an arbitrary design.
+ * <p>An explicit entity name must match: falling back to the project's first entity would silently
+ * run an arbitrary design.
  */
 public final class SimTargetSelector {
 
@@ -70,9 +68,12 @@ public final class SimTargetSelector {
 	}
 
 	private SimTargetSelector() {
+		// Static helpers only.
 	}
 
 	/**
+	 * Chooses the entity to simulate among the entities of a project.
+	 *
 	 * @param entities   every entity loaded for the project, in any order
 	 * @param targetFile the {@code .cg} file the user asked to simulate
 	 * @param targetName the entity name requested, or the file's base name

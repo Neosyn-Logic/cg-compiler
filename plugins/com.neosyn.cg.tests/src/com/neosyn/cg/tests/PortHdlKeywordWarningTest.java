@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static com.neosyn.cg.validation.IssueCodes.WARN_PORT_HDL_KEYWORD;
@@ -13,9 +14,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.AssertableDiagnostics;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
@@ -27,13 +31,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T27 (decision 2026-12-01: a warning, the HDL unchanged): a port named with a Verilog or VHDL
+ * A port named with a Verilog or VHDL
  * keyword is renamed by that backend ({@code edge} -> {@code edge_v} in Verilog only), silently.
  * The warning says which HDL renames it; a keyword of only one target also says the other keeps it.
  */
@@ -49,12 +48,13 @@ public class PortHdlKeywordWarningTest {
 
 	private ValidatorTester<CgValidator> validatorTester;
 
+	/** Gives each test a fresh validator tester. */
 	@Before
 	public void setUp() {
 		validatorTester = new ValidatorTester<>(injector.getInstance(CgValidator.class), injector);
 	}
 
-	/** The message of every T27 warning of {@code src}; the source must parse. */
+	/** The message of every warning of {@code src}; the source must parse. */
 	private List<String> warnings(String src) throws Exception {
 		Module m = parseHelper.parse(src);
 		assertNotNull(m);
@@ -102,7 +102,8 @@ public class PortHdlKeywordWarningTest {
 
 	@Test
 	public void everyPortOfACommaListIsChecked() throws Exception {
-		List<String> w = warnings(task("in u8 x; out push bool wire, y, next;", "wire.write(true); y.write(true); next.write(false);"));
+		List<String> w = warnings(task("in u8 x; out push bool wire, y, next;", "wire.write(true); y.write(true); "
+				+ "next.write(false);"));
 		assertEquals(w.toString(), 2, w.size());
 	}
 

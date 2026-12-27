@@ -186,19 +186,28 @@ class VerilogTestbenchPrinter {
 		«val terminates = printTerminatePaths(entity)»
 		«IF !terminates.empty»
 
-		  // Simulation end, from the design's `terminate:` test property. Without this the
-		  // testbench ran the clock forever and the harness could only time out -- which
-		  // cannot tell "the checker finished" from "the DUT produced nothing", so a
-		  // fixture with no vectors passed even with a dead DUT.
-		  //
-		  // On the FALLING edge (TRAPS T42): `finished` is set with a non-blocking assignment at a rising
-		  // edge, and a rising-edge hook saw it only at the NEXT rising edge -- where the checker's own
-		  // block ran once more first, so Verilog executed one loop() more than `simulate` and a KAT that
-		  // counts its checks failed AFTER its success marker. Half a cycle later nothing else has run.
+		  // Simulation end, from the design's `terminate:` test property. Checked on the falling
+		  // clock edge, half a cycle after `finished` is set.
 		  always @(negedge «clocks.head.asString») begin
 		    if («terminates.map[dutLabel + "." + it].join(" && ")») begin
 		      $display("[terminate] «terminates.join(" && ")» asserted at %0t", $time);
 		      $finish;
+		    end
+		  end
+		«ENDIF»
+		«val zeroCheckCycles = TestGenerator.getZeroCheckCycles(entity.properties)»
+		«IF zeroCheckCycles >= 0»
+
+		  // This test lists expected values for no output: fail once the stimulus is spent
+		  // plus a drain, counted from the DUT's reset release.
+		  integer zero_check_cycles = 0;
+		  always @(negedge «clocks.head.asString») begin
+		    if («resetNames.last») begin
+		      zero_check_cycles = zero_check_cycles + 1;
+		      if (zero_check_cycles == «zeroCheckCycles») begin
+		        $display("[verified nothing] the test checks no output: stopped after «zeroCheckCycles» cycles. List expected values for an output in test:, or check the design from a monitor task with terminate:");
+		        $fatal(1);
+		      end
 		    end
 		  end
 		«ENDIF»

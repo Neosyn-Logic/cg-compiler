@@ -16,17 +16,14 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.junit.Test;
-
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
-import com.google.gson.JsonObject;
 
 /**
  * Completion through the built jar, as VS Code sends it: {@code textDocument/completion} right after a dot,
@@ -67,15 +64,10 @@ public class LspCompletionTests {
 			String uri = pkg.resolve("Net.cg").toUri().toString();
 
 			lsp = new LspClient(lspJar, projectDir);
-			JsonObject init = new JsonObject();
-			init.add("processId", JsonNull.INSTANCE);
-			init.addProperty("rootUri", projectDir.toUri().toString());
-			init.add("capabilities", new JsonObject());
-			JsonObject initResult = lsp.request("initialize", init, 180);
+			JsonObject initResult = lsp.initialize(projectDir);
 			JsonElement provider = initResult.getAsJsonObject("capabilities").get("completionProvider");
 			assertTrue("the server does not advertise completionProvider: " + initResult,
 					provider != null && provider.isJsonObject());
-			lsp.notify("initialized", new JsonObject());
 
 			JsonObject doc = new JsonObject();
 			doc.addProperty("uri", uri);
@@ -91,7 +83,7 @@ public class LspCompletionTests {
 					ports.containsAll(List.of("address_a", "data_a", "q_a", "address_b", "data_b", "q_b")));
 			for (String l : ports) {
 				assertFalse("not a port of ram: " + l + " in " + ports, l.contains(".") || l.contains("_sink")
-						|| l.equals("aa") || l.equals("last"));
+						|| "aa".equals(l) || "last".equals(l));
 			}
 
 			assertEquals(List.of("write(value)"), complete(lsp, uri, 9, "\t\t\tlast.".length()));

@@ -8,8 +8,16 @@
  */
 package com.neosyn.cg.ide.server;
 
+import com.neosyn.cg.cg.CgEntity;
+import com.neosyn.cg.cg.CgPackage;
+import com.neosyn.cg.cg.ExpressionVariable;
+import com.neosyn.cg.cg.PortDecl;
+import com.neosyn.cg.cg.PortDef;
+import com.neosyn.cg.cg.StatementWrite;
+import com.neosyn.cg.cg.Struct;
+import com.neosyn.cg.cg.VarRef;
+import com.neosyn.cg.cg.Variable;
 import java.util.List;
-
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.lsp4j.SemanticTokenTypes;
 import org.eclipse.xtext.EcoreUtil2;
@@ -19,16 +27,6 @@ import org.eclipse.xtext.nodemodel.INode;
 import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.resource.XtextResource;
 import org.eclipse.xtext.util.CancelIndicator;
-
-import com.neosyn.cg.cg.CgEntity;
-import com.neosyn.cg.cg.CgPackage;
-import com.neosyn.cg.cg.ExpressionVariable;
-import com.neosyn.cg.cg.PortDecl;
-import com.neosyn.cg.cg.PortDef;
-import com.neosyn.cg.cg.StatementWrite;
-import com.neosyn.cg.cg.Struct;
-import com.neosyn.cg.cg.Variable;
-import com.neosyn.cg.cg.VarRef;
 
 /**
  * Semantic-highlighting calculator for C⏚ (editor polish, step 1.4).

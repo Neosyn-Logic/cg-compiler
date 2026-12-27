@@ -15,9 +15,13 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -27,19 +31,13 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T318. NetworkChecker's clock-domain check skipped every connection touching a combinational
+ * NetworkChecker's clock-domain check skipped every connection touching a combinational
  * instance: clk_a -&gt; combinational -&gt; clk_b compiled with no word (the direct wire is the blocking
  * "illegal crossing"), and a network input read in two clocks was never looked at. A combinational
  * instance now takes its drivers' domain, transitively; two driver domains, or its output read in
  * another clock, is the blocking crossing error with the path named. An input read in two clocks is
- * ERR_CLOCK_DOMAIN_INPUT_SPLIT, NOT blocking (decision pending), so the CLI prints it as a warning.
+ * ERR_CLOCK_DOMAIN_INPUT_SPLIT, NOT blocking, so the CLI prints it as a warning.
  * Repro cases: tools/qa/repro/T318/.
  */
 @RunWith(XtextRunner.class)
@@ -109,7 +107,8 @@ public class ClockDomainCombinationalTest {
 				+ "  pa = new Src({ clock: \"clk_a\" });\n  pb = new Src({ clock: \"clk_b\" });\n"
 				+ "  join = new task {\n    properties { type: \"combinational\" }\n"
 				+ "    in push u8 a, b; out push u8 s;\n"
-				+ "    void loop() { if (a.available() && b.available()) { s.write((u8)(a.read() + b.read())); } }\n  };\n"
+				+ "    void loop() { if (a.available() && b.available()) { s.write((u8)(a.read() + b.read())); } }\n  "
+				+ "};\n"
 				+ "  join.reads(pa.v, pb.v);\n  after = new Pass();\n  after.reads(join.s);\n"
 				+ "  cons = new Snk({ clock: \"clk_a\" });\n  cons.reads(after.q);\n  cons.writes(res);\n}\n");
 		assertEquals(d.toString(), 1, d.size());
@@ -125,7 +124,8 @@ public class ClockDomainCombinationalTest {
 				+ "  useB = new Snk({ clock: \"clk_b\" });\n  useB.reads(pass.q);\n  useB.writes(rb);\n}\n");
 		assertEquals(d.toString(), 1, d.size());
 		assertTrue(d.get(0), d.get(0).startsWith("ERROR " + ERR_CLOCK_DOMAIN_INPUT_SPLIT
-				+ ": Clock domain: network input 'cfg' is read in 2 clocks, clock 'clk_a' (useA.x) and clock 'clk_b' (pass -> useB.x)"));
+				+ ": Clock domain: network input 'cfg' is read in 2 clocks, clock 'clk_a' (useA.x) and clock 'clk_b' "
+				+ "(pass -> useB.x)"));
 	}
 
 	@Test

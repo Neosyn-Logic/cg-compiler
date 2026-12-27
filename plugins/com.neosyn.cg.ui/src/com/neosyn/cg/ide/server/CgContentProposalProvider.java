@@ -8,6 +8,14 @@
  */
 package com.neosyn.cg.ide.server;
 
+import com.google.inject.Inject;
+import com.neosyn.cg.CgConstants;
+import com.neosyn.cg.CgUtil;
+import com.neosyn.cg.cg.CgPackage;
+import com.neosyn.cg.cg.Inst;
+import com.neosyn.cg.cg.Task;
+import com.neosyn.cg.cg.Variable;
+import com.neosyn.cg.scoping.ComponentScope;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Map;
@@ -15,7 +23,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.xtext.ide.editor.contentassist.ContentAssistContext;
@@ -26,15 +33,6 @@ import org.eclipse.xtext.resource.IEObjectDescription;
 import org.eclipse.xtext.resource.XtextResource;
 import org.eclipse.xtext.scoping.IScope;
 import org.eclipse.xtext.service.OperationCanceledManager;
-
-import com.google.inject.Inject;
-import com.neosyn.cg.CgConstants;
-import com.neosyn.cg.CgUtil;
-import com.neosyn.cg.cg.CgPackage;
-import com.neosyn.cg.cg.Inst;
-import com.neosyn.cg.cg.Task;
-import com.neosyn.cg.cg.Variable;
-import com.neosyn.cg.scoping.ComponentScope;
 
 /**
  * C⏚ completion: what Xtext proposes, minus what a C⏚ user can never type, and real members after a dot.

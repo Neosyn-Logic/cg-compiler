@@ -12,9 +12,25 @@ package com.neosyn.cg.tests;
 import static com.neosyn.core.ICoreConstants.FILE_EXT_IR;
 import static com.neosyn.core.ICoreConstants.FOLDER_IR;
 
+import com.google.common.base.Function;
+import com.google.common.base.Predicates;
+import com.google.common.collect.Iterables;
+import com.google.gson.JsonPrimitive;
+import com.google.inject.Inject;
+import com.google.inject.Provider;
+import com.neosyn.cg.CgStandaloneSetup;
+import com.neosyn.cg.UriComputer;
+import com.neosyn.cg.cg.CgEntity;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.CgValidator;
+import com.neosyn.core.NeosynCore;
+import com.neosyn.models.dpn.Actor;
+import com.neosyn.models.dpn.DpnPackage;
+import com.neosyn.models.dpn.Entity;
+import com.neosyn.models.ir.impl.IrResourceFactoryImpl;
+import com.neosyn.models.ir.util.IrUtil;
 import java.nio.file.Paths;
 import java.util.Map;
-
 import org.eclipse.core.runtime.Path;
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.common.util.EList;
@@ -39,31 +55,9 @@ import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.runner.RunWith;
 
-import com.google.common.base.Function;
-import com.google.common.base.Predicates;
-import com.google.common.collect.Iterables;
-import com.google.gson.JsonPrimitive;
-import com.google.inject.Inject;
-import com.google.inject.Provider;
-import com.neosyn.core.NeosynCore;
-import com.neosyn.cg.CgStandaloneSetup;
-import com.neosyn.cg.UriComputer;
-import com.neosyn.cg.cg.CgEntity;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.CgValidator;
-import com.neosyn.models.dpn.Actor;
-import com.neosyn.models.dpn.DpnPackage;
-import com.neosyn.models.dpn.Entity;
-import com.neosyn.models.ir.impl.IrResourceFactoryImpl;
-import com.neosyn.models.ir.util.IrUtil;
-
 /**
- * This abstract class defines methods to use to test actor code generation.
- * 
-
- * 
- * @param <T>
- *            type of the top-level object of the AST
+ * Base of the tests that compile a {@code .cg} file under {@code tests/} to IR: it sets up the resource set, the
+ * output folder and the validator, and offers helpers to compile a file and to assert it is free of errors.
  */
 @InjectWith(CgInjectorProvider.class)
 @RunWith(XtextRunner.class)
@@ -71,13 +65,17 @@ public abstract class AbstractCxTest extends AbstractXtextTests {
 
 	private static final String CX_PLUGIN_ID = "com.neosyn.cg";
 
-	private static int failed, total;
+	private static int failed;
+
+	private static int total;
 
 	public static final String OUTPUT_NAME = "NeosynTest";
 
 	private static void ignore(Object o) {
+		// Referencing a package is what initialises it; the value itself is not needed.
 	}
 
+	/** Registers the IR resource factory and the packages, and maps the plugin URIs to the source folders. */
 	@BeforeClass
 	public static void init() {
 		Map<String, Object> extToFactoryMap = Resource.Factory.Registry.INSTANCE
@@ -99,6 +97,7 @@ public abstract class AbstractCxTest extends AbstractXtextTests {
 		map(NeosynCore.PLUGIN_ID, "../../fragments/com.neosyn.ide.libraries");
 	}
 
+	/** Maps {@code platform:/plugin/id/} to the folder at {@code relativePath}. */
 	protected static void map(String id, String relativePath) {
 		// from platform:/plugin/id URI
 		String name = "/" + id + "/";
@@ -112,6 +111,7 @@ public abstract class AbstractCxTest extends AbstractXtextTests {
 		URIMappingRegistryImpl.INSTANCE.put(from, uri);
 	}
 
+	/** Prints a failed test and its stack trace to both console streams. */
 	protected static void printFailure(String name, Throwable t) {
 		System.err.println("test " + name + " failed");
 		System.out.println("[FAILURE] test " + name + " failed: " + t.getMessage());
@@ -121,6 +121,7 @@ public abstract class AbstractCxTest extends AbstractXtextTests {
 		System.out.flush();
 	}
 
+	/** Prints the share of tests that passed over the whole class. */
 	@AfterClass
 	public static void printStats() {
 		float total = AbstractCxTest.total;
@@ -133,9 +134,10 @@ public abstract class AbstractCxTest extends AbstractXtextTests {
 				"*******************************************************************************");
 	}
 
+	/** Adds a test series to the totals and fails if any of it failed. */
 	protected static void testEnded(int failed, int length) {
 		AbstractCxTest.failed += failed;
-		AbstractCxTest.total += length;
+		total += length;
 
 		if (failed != 0) {
 			float total = length;
@@ -254,9 +256,9 @@ public abstract class AbstractCxTest extends AbstractXtextTests {
 		// load actor
 		try {
 			Resource irResource = resourceSet.getResource(uriIr, true);
-			EObject eObject = irResource.getContents().get(0);
-			assertNotNull(eObject);
-			return (Entity) eObject;
+			EObject irObject = irResource.getContents().get(0);
+			assertNotNull(irObject);
+			return (Entity) irObject;
 		} catch (WrappedException e) {
 			// could not load IR entity
 			// happens when entity is not top level

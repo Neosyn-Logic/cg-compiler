@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,12 +28,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T222: a constant-false conjunct (`!we && false`) in the first condition of an if / else-if /
+ * A constant-false conjunct (`!we && false`) in the first condition of an if / else-if /
  * else chain whose last branch waits on a `fence`. The constant folder replaced a nested operand
  * without deleting it, the dropped half kept its use of `we`, and inlining `we` later walked into
  * that detached tree: NullPointerException in simulate and generate. Fixture tools/qa/repro/T222 is
@@ -91,7 +90,8 @@ public class AndFalseTests {
 			find(out, "AndFalse.tb.vhd", log);
 			List<String> files;
 			try (Stream<Path> walk = Files.walk(out)) {
-				files = walk.map(Path::toString).filter(p -> p.endsWith(".vhd") && !(p.contains("/vhdl-gen/") && p.endsWith("/AndFalse.vhd"))).sorted().collect(Collectors.toList());
+				files = walk.map(Path::toString).filter(p -> p.endsWith(".vhd") && !(p.contains("/vhdl-gen/")
+						&& p.endsWith("/AndFalse.vhd"))).sorted().collect(Collectors.toList());
 			}
 			Files.createDirectories(out.resolve("w"));
 			List<String> imp = new ArrayList<>(List.of("ghdl", "-i", "--std=08", "--workdir=w"));
@@ -99,7 +99,8 @@ public class AndFalseTests {
 			String i = run(imp, out);
 			String m = run(List.of("ghdl", "-m", "--std=08", "--workdir=w", "AndFalse_tb"), out);
 			assertTrue("ghdl build failed\n" + i + m, lastExit == 0);
-			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "AndFalse_tb", "--stop-time=10us"), out));
+			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "AndFalse_tb", "--stop-time=10us"),
+					out));
 		} finally {
 			deleteRecursive(project);
 		}
@@ -120,7 +121,8 @@ public class AndFalseTests {
 		Path project = Files.createTempDirectory("t222-");
 		Files.createDirectories(project.resolve("src/t222"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t222</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t222</name></projectDescription>\n");
 		Files.copy(fixture, project.resolve("src/t222/AndFalse.cg"));
 		return project;
 	}

@@ -1,6 +1,7 @@
 /**
  * Title      : Generated from com.neosyn.test.golden.MultiChainCombinational by Neosyn IDE
  * File       : com.neosyn.test.golden.MultiChainCombinational.v
+ * Source     : GoldenCombinational.cg
  * Standard   : Verilog-2001
  */
 
@@ -33,26 +34,18 @@ module MultiChainCombinational(
   input [7 : 0] a2,
   input [7 : 0] b1,
   input [7 : 0] b2,
-  input  a1_valid,
-  input  a2_valid,
-  input  b1_valid,
-  input  b2_valid,
+  input a1_valid,
+  input a2_valid,
+  input b1_valid,
+  input b2_valid,
   output reg [7 : 0] half1,
   output reg [7 : 0] half2,
   output reg [1 : 0] enabled
 );
 
+  // State variables
 
-  /**
-   * State variables
-   */
-  
-  
-  
-  
-  /**
-   * Combinational process
-   */
+  // Combinational process
   always @(a1 or a2 or b1 or b2 or a1_valid or a2_valid or b1_valid or b2_valid) begin
     half1 = 8'b0;
     half2 = 8'b0;
@@ -62,21 +55,12 @@ module MultiChainCombinational(
       reg [7 : 0] va2;
       reg [7 : 0] vb1;
       reg [7 : 0] vb2;
-      reg  v_a1;
-      reg  v_a2;
-      reg  v_b1;
-      reg  v_b2;
+      reg v_a1;
+      reg v_a2;
+      reg v_b1;
+      reg v_b2;
       reg [1 : 0] en;
-      va1 = 0;
-      va2 = 0;
-      vb1 = 0;
-      vb2 = 0;
-      v_a1 = 0;
-      v_a2 = 0;
-      v_b1 = 0;
-      v_b2 = 0;
-      en = 0;
-    
+
       // Read port values first (required before use)
       va1 = a1;
       va2 = a2;
@@ -94,7 +78,7 @@ module MultiChainCombinational(
       end else if (v_a2) begin
         half1 = va2;
       end else begin
-        en = (en & 2'h2);
+        en = en & 2'h2;
       end
       // Second chain: select half2 from b1 or b2
       if (v_b1) begin
@@ -102,11 +86,10 @@ module MultiChainCombinational(
       end else if (v_b2) begin
         half2 = vb2;
       end else begin
-        en = (en & 2'h1);
+        en = en & 2'h1;
       end
       enabled = en;
     end
   end
-  
 
 endmodule //MultiChainCombinational

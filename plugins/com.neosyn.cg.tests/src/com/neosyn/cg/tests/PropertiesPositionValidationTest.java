@@ -15,9 +15,12 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.AssertableDiagnostics;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
@@ -28,11 +31,6 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.CgValidator;
 
 /**
  * The `properties` block may appear ANYWHERE among an entity's members, and at most once.
@@ -60,6 +58,7 @@ public class PropertiesPositionValidationTest {
 
 	private ValidatorTester<CgValidator> validatorTester;
 
+	/** Gives each test a fresh validator tester. */
 	@Before
 	public void setUp() {
 		validatorTester = new ValidatorTester<>(injector.getInstance(CgValidator.class), injector);

@@ -9,10 +9,6 @@
 
 package com.neosyn.cg.internal.scheduler.path;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.Iterator;
-
 import com.google.common.base.Function;
 import com.google.common.base.Joiner;
 import com.google.common.collect.Iterables;
@@ -20,6 +16,9 @@ import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.cg.services.CgPrinter;
 import com.neosyn.models.node.Node;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.Iterator;
 
 /**
  * This class defines a code path as an iterable over StatementCond.
@@ -31,10 +30,16 @@ public class Path {
 
 	private Iterator<Branch> it;
 
+	/**
+	 * Creates an empty path.
+	 */
 	public Path() {
 		conds = new ArrayDeque<>();
 	}
 
+	/**
+	 * Adds {@code node} to the path; a branch node becomes one more condition of the path.
+	 */
 	public void add(Node node) {
 		Object content = node.getContent();
 		if (content instanceof Branch) {

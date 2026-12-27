@@ -77,6 +77,12 @@ public class TypePrinter extends IrSwitch<Void> {
 		return DONE;
 	}
 
+	/**
+	 * Returns the textual form of a type.
+	 *
+	 * @param type the type to print
+	 * @return the text
+	 */
 	public String toString(Type type) {
 		builder = new StringBuilder();
 		doSwitch(type);

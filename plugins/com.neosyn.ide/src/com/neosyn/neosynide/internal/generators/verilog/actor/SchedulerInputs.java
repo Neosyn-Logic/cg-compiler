@@ -9,25 +9,24 @@
 
 package com.neosyn.neosynide.internal.generators.verilog.actor;
 
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
-
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.dpn.Port;
 import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.Use;
 import com.neosyn.models.ir.Var;
+import com.neosyn.neosynide.internal.generators.verilog.SensitivityInputs;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import org.eclipse.emf.ecore.EObject;
 
 /**
- * The module signals a scheduler function reads, which it takes as INPUTS (TRAPS T147).
+ * The module signals a scheduler function reads, which it takes as INPUTS.
  *
- * A scheduler that is not inlined is printed as a Verilog function and called from the
+ * <p>A scheduler that is not inlined is printed as a Verilog function and called from the
  * combinational process, {@code always @(*)}. IEEE 1364 makes {@code @(*)} sensitive to a
  * function's ARGUMENTS only, not to the signals its body reads -- so with no real arguments the
  * process did not re-run when, say, a counter the condition depends on changed, and an
@@ -36,9 +35,13 @@ import com.neosyn.models.ir.Var;
  * its own name (the input shadows the module signal, so the body is printed unchanged), puts
  * them in the sensitivity list.
  *
- * Left out: the scheduler's own locals; arrays (Verilog-2001 cannot pass one to a function);
+ * <p>Left out: the scheduler's own locals; arrays (Verilog-2001 cannot pass one to a function);
  * and constant state variables, which are printed as {@code localparam}. Input ports are kept,
- * bare ones included (T271).
+ * bare ones included.
+ *
+ * <p>in an actor that prints a combinational process, also the arrays the scheduler
+ * reads (as their {@code _sense_} wire) and the state the functions it calls read, see
+ * {@link SensitivityInputs}.
  */
 final class SchedulerInputs {
 
@@ -57,15 +60,21 @@ final class SchedulerInputs {
 					continue;
 				}
 				// a constant state variable (a localparam) -- but NOT an input port, which is not
-				// assignable either and is owned by the entity too (TRAPS T271: a bare input such as
+				// assignable either and is owned by the entity too (a bare input such as
 				// `drained` was left out, so @(*) never re-ran when it changed)
-				if (!variable.isAssignable() && variable.eContainer() instanceof Entity && !(variable instanceof Port)) {
+				boolean constantState = !variable.isAssignable() && variable.eContainer() instanceof Entity
+						&& !(variable instanceof Port);
+				if (constantState) {
 					continue;
 				}
 				vars.add(variable);
 			}
 		}
-		return new ArrayList<>(vars);
+		List<Var> inputs = new ArrayList<>(vars);
+		// and, when the actor has a combinational process, the arrays it reads and the
+		// state the functions it calls read (printed by SensitivityInputs.declaration/argument)
+		inputs.addAll(SensitivityInputs.extraForScheduler(action, inputs));
+		return inputs;
 	}
 
 }

@@ -86,9 +86,13 @@
           <includes>
             <!-- Always run: no external tools needed -->
             <include>**/CgIRGenerationTest.java</include>
+            <include>**/CgIROperatorGenerationTest.java</include>
+            <include>**/CgIRDeclarationGenerationTest.java</include>
             <include>**/InstantiatorEntityTypeTest.java</include>
             <include>**/GoldenFileTests.java</include>
             <include>**/VerilogCastSimplificationTest.java</include>
+            <include>**/VerilogReadabilityTest.java</include>
+            <include>**/VhdlSliceReadabilityTest.java</include>
             <include>**/VerilogAssertMessageTest.java</include>
             <include>**/VerilogAssertInSchedulerTest.java</include>
             <include>**/VerilogAssertOnUnknownTest.java</include>
@@ -98,12 +102,16 @@
             <include>**/VerilogCommentPlacementTest.java</include>
             <include>**/VerilogTempNamesTest.java</include>
             <include>**/GeneratedNoiseTest.java</include>
+            <include>**/HdlSourceMapTest.java</include>
             <include>**/ArrayWritePortTest.java</include>
+            <include>**/SchedulerArrayForwarderTest.java</include>
+            <include>**/TransformationShapeTest.java</include>
             <include>**/DeadActionTest.java</include>
             <include>**/HeldProducerHandshakeTest.java</include>
             <include>**/ConstantLoopUnrollTest.java</include>
             <include>**/LoopControlValidationTest.java</include>
             <include>**/BuiltinPortTypeResolverTest.java</include>
+            <include>**/ValueComputeTest.java</include>
             <!-- REFACTOR 1.2c: renamed .java.disabled in Jan 2026 with no reason given; 28 tests of the same resolver -->
             <include>**/BuiltinEntityDetectionTest.java</include>
             <include>**/FastSimSupportTest.java</include>
@@ -127,6 +135,8 @@
             <include>**/NetworkEnumLiteralScopeTest.java</include>
             <include>**/FenceNoEffectWarningTest.java</include>
             <include>**/UnconnectedInputValidationTest.java</include>
+            <include>**/PushIntoSlowBuiltinWarningTest.java</include>
+            <include>**/ValidationMessagesCharacterisationTest.java</include>
             <!-- T172: present for months, never run until 2026-10-19 (all pass); XFailTests joined once T174 was fixed (`0215849`) -->
             <include>**/CgGoToDefinitionTests.java</include>
             <include>**/CgHoverServiceTests.java</include>
@@ -134,6 +144,7 @@
             <include>**/IrGeneratorEntityLoadTest.java</include>
             <include>**/RuntimeClassLoadingTest.java</include>
             <include>**/ScheduleNullPortTest.java</include>
+            <include>**/ScheduleFindingsForgetTest.java</include>
             <include>**/XFailTests.java</include>
             <include>**/VhdlNeverWrittenOutputTest.java</include>
             <include>**/VhdlAssertMessageTest.java</include>
@@ -142,13 +153,21 @@
             <include>**/PushInputMissedCheckTest.java</include>
             <include>**/PushWriteOnceFixTest.java</include>
             <include>**/SumWrapsWarningTest.java</include>
+            <include>**/AlwaysSameCompareWarningTest.java</include>
             <include>**/FirstErrorPerLineTests.java</include>
             <include>**/WideMultiplyLintTest.java</include>
+            <include>**/UnsignedWidenedToSignedTest.java</include>
+            <include>**/ArrayInFlipFlopsHintTest.java</include>
+            <include>**/WarningAllowTest.java</include>
+            <include>**/UnusedAllowPragmaTest.java</include>
+            <include>**/ComposedAllowPragmaTest.java</include>
+            <include>**/LongArithmeticChainHintTest.java</include>
             <include>**/StructSentinelValidationTest.java</include>
             <include>**/EnumSentinelValidationTest.java</include>
             <include>**/EnumLiteralAmbiguousTest.java</include>
             <include>**/PortConnectedTwiceValidationTest.java</include>
             <include>**/PortDirectionValidationTest.java</include>
+            <include>**/PortInitialValueTest.java</include>
             <include>**/StructWholeValueBlockingTest.java</include>
             <include>**/DuplicatePropertiesBlockingTest.java</include>
             <include>**/ResetAndClockNameBlockingTest.java</include>
@@ -156,23 +175,32 @@
             <include>**/ClockDomainCombinationalTest.java</include>
             <include>**/MulSextTernaryTests.java</include>
             <include>**/FormalAssertTests.java</include>
+            <include>**/GraphClocksTest.java</include>
+            <include>**/GraphFromNetworkTest.java</include>
             <include>**/ConstantArrayIndexRangeTest.java</include>
             <include>**/IdleConstantBlockingTest.java</include>
             <include>**/ConstAndArityBlockingTest.java</include>
             <include>**/GenericArgValidationTest.java</include>
             <include>**/NetworkConstParamTest.java</include>
             <include>**/PortWidthMismatchValidationTest.java</include>
+            <include>**/PositionalBindingHintTest.java</include>
             <include>**/CyclicImportValidationTest.java</include>
+            <include>**/ModulePackagesTest.java</include>
             <include>**/CgFoldingRangeTests.java</include>
             <include>**/CgInlayHintTests.java</include>
             <include>**/CgCompletionTests.java</include>
+            <include>**/CgSignatureHelpTests.java</include>
             <include>**/CgCodeActionTests.java</include>
             <include>**/CgSemanticTokenTests.java</include>
             <include>**/CgSyntaxErrorTest.java</include>
+            <include>**/CgSyntaxMessageTest.java</include>
+            <include>**/CgReservedWordSyntaxTest.java</include>
+            <include>**/CgArrayInitSyntaxTest.java</include>
             <!-- Bytecode simulation (Java-based, no external tools) -->
             <include>**/BytecodePassTests.java</include>
             <include>**/BytecodeTimingTests.java</include>
             <include>**/CrossTaskBytecodeTest.java</include>
+            <include>**/PushStarvationReportTest.java</include>
             <!-- Cross-task write IR diagnostics -->
             <include>**/CrossTaskWriteTest.java</include>
             <!-- Scheduler and transformation tests -->
@@ -181,9 +209,13 @@
             <include>**/SchedulerIntegrationTest.java</include>
             <include>**/AddBufferedInputsTest.java</include>
             <include>**/ComprehensiveSchedulerTest.java</include>
+            <include>**/ComprehensiveSchedulerControlFlowTest.java</include>
+            <include>**/ComprehensiveSchedulerPatternTest.java</include>
             <include>**/FsmGenerationTest.java</include>
+            <include>**/FsmElseIfAndInputPatternTest.java</include>
             <!-- Verilog VALUE gate (iverilog + vvp: runs the generated testbench) -->
             <include>**/IverilogPassTests.java</include>
+            <include>**/BoolInitTests.java</include>
             <!-- VHDL VALUE gate (ghdl -a/-e/-r). Skips itself if ghdl is absent.
                  Until S165 this class existed but was NOT listed here, so it had never run
                  once (feedback §28) and VHDL had ZERO automated coverage — which is how the
@@ -193,6 +225,8 @@
             <include>**/LibraryFifoHdlTests.java</include>
             <!-- LSP-path regression gates (skipped if releng/lsp-server jar absent) -->
             <include>**/B7CrossFileResolutionTests.java</include>
+            <include>**/B7CrossFileRefusalTests.java</include>
+            <include>**/B7ProjectRootTests.java</include>
             <include>**/UdpStackCompilerRegressionTests.java</include>
             <!-- TRAPS T97: one driver per VHDL signal (LSP generate; skipped if the jar is absent) -->
             <include>**/VhdlSingleDriverTests.java</include>
@@ -212,12 +246,31 @@
             <include>**/StaleLocalTests.java</include>
             <include>**/LostWriteTests.java</include>
             <include>**/CastWrapTests.java</include>
+            <include>**/InlinedMeaningTests.java</include>
+            <include>**/SignedUnsignedCompareTests.java</include>
+            <include>**/ConditionalNotTests.java</include>
+            <include>**/WiderNotTests.java</include>
+            <include>**/StructAcrossStepTests.java</include>
+            <include>**/ConstantNotTests.java</include>
+            <include>**/BoolTextTests.java</include>
+            <include>**/ArrayWholeValueBlockingTest.java</include>
+            <include>**/CombinationalSensitivityTests.java</include>
+            <include>**/StimulusWidthTests.java</include>
+            <include>**/GeneratedNameTests.java</include>
+            <include>**/ReadShortCircuitTests.java</include>
             <include>**/AndFalseTests.java</include>
+            <include>**/OutResetTests.java</include>
+            <!-- T369: a constant array read from a file, in Fast Sim, iverilog and GHDL; the file errors -->
+            <include>**/ArrayFileInitTests.java</include>
+            <include>**/ArrayFileInitValidationTest.java</include>
             <include>**/IndexPastEndTests.java</include>
             <include>**/StreamReadyLoopTests.java</include>
+            <include>**/StreamReadyDependencyTests.java</include>
             <include>**/SmallFifoTests.java</include>
             <include>**/BundleEnumLiteralTests.java</include>
+            <include>**/NegAbsTests.java</include>
             <include>**/TerminateFormTests.java</include>
+            <include>**/ZeroCheckHarnessTests.java</include>
             <include>**/BuiltinNetworkValidationTests.java</include>
             <include>**/AsyncFifoBuildTests.java</include>
             <include>**/StructPortValidationTests.java</include>
@@ -225,8 +278,10 @@
             <include>**/RequestReplyDeadlockTests.java</include>
             <include>**/TypeErrorsBlockTests.java</include>
             <include>**/OptionalPackageTests.java</include>
+            <include>**/CharEscapeSimTests.java</include>
             <include>**/SwitchRefusalTests.java</include>
             <include>**/NamedWiringRefusalTests.java</include>
+            <include>**/ConnectDiagnosticsTests.java</include>
             <include>**/StructPortPositionalWiringTests.java</include>
             <include>**/T259BlockingTests.java</include>
             <include>**/HeldBuiltinStreamTests.java</include>
@@ -236,6 +291,8 @@
             <include>**/FramedVhdlTests.java</include>
             <include>**/FramedSimulatorTests.java</include>
             <include>**/FramedTestVectorsTests.java</include>
+            <include>**/SetupTestVectorsTests.java</include>
+            <include>**/HarnessDiagnosticsTests.java</include>
             <!-- TRAPS T13/T324: a relative generate output folder is under the current directory, not the project (skipped without the jar) -->
             <include>**/GenerateOutputPathTests.java</include>
             <!-- Target vendor parameter (S181): reset release synchronizer in design roots only -->
@@ -250,9 +307,19 @@
             <include>**/LspCompletionTests.java</include>
             <!-- TRAPS T326: a network edited into a task must not throw while re-indexing -->
             <include>**/LspEntityKindChangeTests.java</include>
+            <!-- TRAPS T31 in the editor: the refusal as an error with a quick fix, from generateIR -->
+            <include>**/LspRequestReplyQuickFixTests.java</include>
+            <include>**/LspSignatureHelpTests.java</include>
+            <!-- an OPENED file the CLI skips (build/ copy, builtin-cg model) gets no errors in the editor -->
+            <include>**/LspOpenedStrayFileTests.java</include>
+            <!-- the properties checker's messages (missing test values, T330, T244) reach the editor -->
+            <include>**/LspCheckerDiagnosticsTests.java</include>
             <!-- TRAPS T186: a terminate: test runs until its terminate holder, not its first monitor -->
             <include>**/TerminateHolderTests.java</include>
             <include>**/SimulateSafetyTest.java</include>
+            <include>**/SimulateSafetyParseGuardTests.java</include>
+            <include>**/SimulateSafetyLanguageTests.java</include>
+            <include>**/SimulateSafetyBundleArrayTests.java</include>
             <!-- Slow tests: skipped when -Dneosyn.skipSlowTests=true -->
             <include>**/VerilatorPassTests.java</include>
             <include>**/YosysSynthesisTests.java</include>

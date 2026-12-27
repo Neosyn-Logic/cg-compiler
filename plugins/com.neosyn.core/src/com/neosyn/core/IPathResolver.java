@@ -11,6 +11,9 @@ package com.neosyn.core;
 
 import com.neosyn.models.dpn.Entity;
 
+/**
+ * Resolves where a built-in library file or a generated file lives.
+ */
 public interface IPathResolver {
 
 	/**

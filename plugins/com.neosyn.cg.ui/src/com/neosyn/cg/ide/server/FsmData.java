@@ -17,197 +17,240 @@ import java.util.List;
  */
 public class FsmData {
 
-    private String taskName;
-    private String initialState;
-    private List<StateData> states = new ArrayList<>();
-    private List<TransitionData> transitions = new ArrayList<>();
-    private String error;
+	private String taskName;
+	private String initialState;
+	private List<StateData> states = new ArrayList<>();
+	private List<TransitionData> transitions = new ArrayList<>();
+	private String error;
 
-    public FsmData() {
-    }
+	/** Creates an empty instance; the JSON binding fills the fields. */
+	public FsmData() {
+		// Empty on purpose: the JSON binding fills the fields.
+	}
 
-    public String getTaskName() {
-        return taskName;
-    }
+	/** Returns the task name. */
+	public String getTaskName() {
+		return taskName;
+	}
 
-    public void setTaskName(String taskName) {
-        this.taskName = taskName;
-    }
+	/** Sets the task name. */
+	public void setTaskName(String taskName) {
+		this.taskName = taskName;
+	}
 
-    public String getInitialState() {
-        return initialState;
-    }
+	/** Returns the initial state. */
+	public String getInitialState() {
+		return initialState;
+	}
 
-    public void setInitialState(String initialState) {
-        this.initialState = initialState;
-    }
+	/** Sets the initial state. */
+	public void setInitialState(String initialState) {
+		this.initialState = initialState;
+	}
 
-    public List<StateData> getStates() {
-        return states;
-    }
+	/** Returns the states. */
+	public List<StateData> getStates() {
+		return states;
+	}
 
-    public void setStates(List<StateData> states) {
-        this.states = states;
-    }
+	/** Sets the states. */
+	public void setStates(List<StateData> states) {
+		this.states = states;
+	}
 
-    public List<TransitionData> getTransitions() {
-        return transitions;
-    }
+	/** Returns the transitions. */
+	public List<TransitionData> getTransitions() {
+		return transitions;
+	}
 
-    public void setTransitions(List<TransitionData> transitions) {
-        this.transitions = transitions;
-    }
+	/** Sets the transitions. */
+	public void setTransitions(List<TransitionData> transitions) {
+		this.transitions = transitions;
+	}
 
-    public String getError() {
-        return error;
-    }
+	/** Returns the error. */
+	public String getError() {
+		return error;
+	}
 
-    public void setError(String error) {
-        this.error = error;
-    }
+	/** Sets the error. */
+	public void setError(String error) {
+		this.error = error;
+	}
 
-    /**
-     * State data for FSM visualization.
-     */
-    public static class StateData {
-        private String name;
-        private boolean isInitial;
-        private int x;
-        private int y;
-        private int line;
-        private int endLine;
-        private List<String> actions = new ArrayList<>();
-        private List<Integer> lines = new ArrayList<>();
+	/**
+	 * State data for FSM visualization.
+	 */
+	public static class StateData {
+		private String name;
+		private boolean isInitial;
+		private int x;
+		private int y;
+		private int line;
+		private int endLine;
+		private List<String> actions = new ArrayList<>();
+		private List<Integer> lines = new ArrayList<>();
 
-        public StateData() {
-        }
+		/** Creates an empty instance; the JSON binding fills the fields. */
+		public StateData() {
+			// Empty on purpose: the JSON binding fills the fields.
+		}
 
-        public StateData(String name) {
-            this.name = name;
-        }
+		/** Creates an instance with the given values. */
+		public StateData(String name) {
+			this.name = name;
+		}
 
-        public String getName() {
-            return name;
-        }
+		/** Returns the name. */
+		public String getName() {
+			return name;
+		}
 
-        public void setName(String name) {
-            this.name = name;
-        }
+		/** Sets the name. */
+		public void setName(String name) {
+			this.name = name;
+		}
 
-        public boolean isInitial() {
-            return isInitial;
-        }
+		/** Returns whether initial. */
+		public boolean isInitial() {
+			return isInitial;
+		}
 
-        public void setInitial(boolean initial) {
-            isInitial = initial;
-        }
+		/** Sets the initial. */
+		public void setInitial(boolean initial) {
+			isInitial = initial;
+		}
 
-        public int getLine() {
-            return line;
-        }
+		/** Returns the line. */
+		public int getLine() {
+			return line;
+		}
 
-        public void setLine(int line) {
-            this.line = line;
-        }
+		/** Sets the line. */
+		public void setLine(int line) {
+			this.line = line;
+		}
 
-        public int getEndLine() {
-            return endLine;
-        }
+		/** Returns the end line. */
+		public int getEndLine() {
+			return endLine;
+		}
 
-        public void setEndLine(int endLine) {
-            this.endLine = endLine;
-        }
+		/** Sets the end line. */
+		public void setEndLine(int endLine) {
+			this.endLine = endLine;
+		}
 
-        public int getX() {
-            return x;
-        }
+		/** Returns the x. */
+		public int getX() {
+			return x;
+		}
 
-        public void setX(int x) {
-            this.x = x;
-        }
+		/** Sets the x. */
+		public void setX(int x) {
+			this.x = x;
+		}
 
-        public int getY() {
-            return y;
-        }
+		/** Returns the y. */
+		public int getY() {
+			return y;
+		}
 
-        public void setY(int y) {
-            this.y = y;
-        }
+		/** Sets the y. */
+		public void setY(int y) {
+			this.y = y;
+		}
 
-        public List<String> getActions() {
-            return actions;
-        }
+		/** Returns the actions. */
+		public List<String> getActions() {
+			return actions;
+		}
 
-        public void setActions(List<String> actions) {
-            this.actions = actions;
-        }
+		/** Sets the actions. */
+		public void setActions(List<String> actions) {
+			this.actions = actions;
+		}
 
-        /** Distinct 0-based source line numbers covered by this state's body. */
-        public List<Integer> getLines() {
-            return lines;
-        }
+		/** Distinct 0-based source line numbers covered by this state's body. */
+		public List<Integer> getLines() {
+			return lines;
+		}
 
-        public void setLines(List<Integer> lines) {
-            this.lines = lines;
-        }
-    }
+		/** Sets the lines. */
+		public void setLines(List<Integer> lines) {
+			this.lines = lines;
+		}
+	}
 
-    /**
-     * Transition data for FSM visualization.
-     */
-    public static class TransitionData {
-        private String source;
-        private String target;
-        private String action;
-        private String label;
-        private List<Integer> lines = new ArrayList<>();
+	/**
+	 * Transition data for FSM visualization.
+	 */
+	public static class TransitionData {
+		private String source;
+		private String target;
+		private String action;
+		private String label;
+		private List<Integer> lines = new ArrayList<>();
 
-        public TransitionData() {
-        }
+		/** Creates an empty instance; the JSON binding fills the fields. */
+		public TransitionData() {
+			// Empty on purpose: the JSON binding fills the fields.
+		}
 
-        public TransitionData(String source, String target) {
-            this.source = source;
-            this.target = target;
-        }
+		/** Creates an instance with the given values. */
+		public TransitionData(String source, String target) {
+			this.source = source;
+			this.target = target;
+		}
 
-        public String getSource() {
-            return source;
-        }
+		/** Returns the source. */
+		public String getSource() {
+			return source;
+		}
 
-        public void setSource(String source) {
-            this.source = source;
-        }
+		/** Sets the source. */
+		public void setSource(String source) {
+			this.source = source;
+		}
 
-        public String getTarget() {
-            return target;
-        }
+		/** Returns the target. */
+		public String getTarget() {
+			return target;
+		}
 
-        public void setTarget(String target) {
-            this.target = target;
-        }
+		/** Sets the target. */
+		public void setTarget(String target) {
+			this.target = target;
+		}
 
-        public String getAction() {
-            return action;
-        }
+		/** Returns the action. */
+		public String getAction() {
+			return action;
+		}
 
-        public void setAction(String action) {
-            this.action = action;
-        }
+		/** Sets the action. */
+		public void setAction(String action) {
+			this.action = action;
+		}
 
-        public String getLabel() {
-            return label;
-        }
+		/** Returns the label. */
+		public String getLabel() {
+			return label;
+		}
 
-        public void setLabel(String label) {
-            this.label = label;
-        }
+		/** Sets the label. */
+		public void setLabel(String label) {
+			this.label = label;
+		}
 
-        public List<Integer> getLines() {
-            return lines;
-        }
+		/** Returns the lines. */
+		public List<Integer> getLines() {
+			return lines;
+		}
 
-        public void setLines(List<Integer> lines) {
-            this.lines = lines;
-        }
-    }
+		/** Sets the lines. */
+		public void setLines(List<Integer> lines) {
+			this.lines = lines;
+		}
+	}
 }

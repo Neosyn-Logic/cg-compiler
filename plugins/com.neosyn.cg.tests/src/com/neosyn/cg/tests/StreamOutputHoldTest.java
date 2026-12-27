@@ -17,7 +17,6 @@ import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
 import org.junit.Assume;
@@ -25,7 +24,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /**
- * TRAPS T117. A task's stream output that leaves the design is read by a consumer the compiler
+ * A task's stream output that leaves the design is read by a consumer the compiler
  * does not generate, and such a consumer may lower {@code ready} on any cycle. The rule for a
  * source (AXI-Stream's among others): once {@code valid} is up it stays up, with the same data,
  * until the cycle {@code valid && ready}. The generated code held a value only while its

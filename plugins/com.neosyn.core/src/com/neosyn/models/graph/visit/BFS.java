@@ -9,10 +9,9 @@
 
 package com.neosyn.models.graph.visit;
 
+import com.neosyn.models.graph.Vertex;
 import java.util.ArrayDeque;
 import java.util.Deque;
-
-import com.neosyn.models.graph.Vertex;
 
 /**
  * This class defines Breadth-First Search (BFS) for a graph.

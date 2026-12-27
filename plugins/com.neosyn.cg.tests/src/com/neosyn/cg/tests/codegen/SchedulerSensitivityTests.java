@@ -9,12 +9,12 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
 import java.io.File;
 import java.io.IOException;
@@ -27,12 +27,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T147: a Verilog scheduler function must take the signals it reads as inputs.
+ * A Verilog scheduler function must take the signals it reads as inputs.
  *
  * <p>A scheduler that is not inlined is printed as a function and called from the combinational
  * process, {@code always @(*)}. IEEE 1364 makes {@code @(*)} sensitive to a function's arguments
@@ -59,13 +58,14 @@ public class SchedulerSensitivityTests {
 			+ "                if (b != n) { bad = true; print(\"T147 byte \", n, \" got \", b, \"\\n\"); }\n"
 			+ "                n = (u8) (n + 1);\n"
 			+ "            }\n"
-			+ "            if (!finished && n == 40) { print(\"T147 done bad=\", bad, \"\\n\"); assert(!bad); finished = true; }\n"
+			+ "            if (!finished && n == 40) { print(\"T147 done bad=\", bad, \"\\n\"); assert(!bad); "
+			+ "finished = true; }\n"
 			+ "        }\n"
 			+ "    };\n"
 			+ "}\n";
 
 	/**
-	 * TRAPS T271: the read decision depends on a BARE input from another task ({@code gt.g}),
+	 * The read decision depends on a BARE input from another task ({@code gt.g}),
 	 * through a flag updated before it -- the shape of a miner's front end waiting for
 	 * {@code drained}. While the flag waits, nothing else the function reads changes; when only
 	 * {@code gt_g} rose, {@code @(*)} did not re-run, {@code ready} stayed 0, the clocked block
@@ -88,7 +88,8 @@ public class SchedulerSensitivityTests {
 			+ "                n = (u8) (n + 1);\n"
 			+ "                waiting = true;\n"
 			+ "            }\n"
-			+ "            if (!finished && n == 40) { print(\"T271 done bad=\", bad, \"\\n\"); assert(!bad); finished = true; }\n"
+			+ "            if (!finished && n == 40) { print(\"T271 done bad=\", bad, \"\\n\"); assert(!bad); "
+			+ "finished = true; }\n"
 			+ "        }\n"
 			+ "    };\n"
 			+ "}\n";

@@ -14,10 +14,6 @@ import static com.neosyn.models.util.SwitchUtil.DONE;
 import static org.eclipse.xtext.nodemodel.util.NodeModelUtils.getNode;
 import static org.eclipse.xtext.nodemodel.util.NodeModelUtils.getTokenText;
 
-import java.util.Iterator;
-
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Array;
 import com.neosyn.cg.cg.CgExpression;
@@ -25,6 +21,7 @@ import com.neosyn.cg.cg.Element;
 import com.neosyn.cg.cg.ExpressionBinary;
 import com.neosyn.cg.cg.ExpressionBoolean;
 import com.neosyn.cg.cg.ExpressionCast;
+import com.neosyn.cg.cg.ExpressionFile;
 import com.neosyn.cg.cg.ExpressionFloat;
 import com.neosyn.cg.cg.ExpressionIf;
 import com.neosyn.cg.cg.ExpressionInteger;
@@ -42,20 +39,27 @@ import com.neosyn.cg.cg.VarRef;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.cg.util.CgSwitch;
 import com.neosyn.models.util.Void;
+import java.util.Iterator;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This class defines a simple Cx pretty printer (a lightweight alternative to the whole Xtext
  * serialization thing).
- * 
  */
 public class CgPrinter extends CgSwitch<Void> {
 
 	private StringBuilder builder;
 
+	/** Creates a printer that writes into a new buffer. */
 	public CgPrinter() {
 		this.builder = new StringBuilder();
 	}
 
+	/**
+	 * Creates a printer that appends to {@code builder}.
+	 *
+	 * @param builder receives the text
+	 */
 	public CgPrinter(StringBuilder builder) {
 		this.builder = builder;
 	}
@@ -118,6 +122,16 @@ public class CgPrinter extends CgSwitch<Void> {
 		doSwitch(expr.getThen());
 		builder.append(':');
 		doSwitch(expr.getElse());
+		builder.append(')');
+		return DONE;
+	}
+
+	@Override
+	public Void caseExpressionFile(ExpressionFile expr) {
+		builder.append(expr.getFunction()).append("(\"").append(expr.getPath()).append('"');
+		if (expr.getFormat() != null) {
+			builder.append(", ").append(expr.getFormat());
+		}
 		builder.append(')');
 		return DONE;
 	}
@@ -196,7 +210,7 @@ public class CgPrinter extends CgSwitch<Void> {
 	}
 
 	@Override
-	public Void caseNull(Null null_) {
+	public Void caseNull(Null nullLiteral) {
 		builder.append("null");
 		return DONE;
 	}
@@ -307,17 +321,23 @@ public class CgPrinter extends CgSwitch<Void> {
 	}
 
 	@Override
-	public Void doSwitch(EObject eObject) {
-		if (eObject == null) {
+	public Void doSwitch(EObject object) {
+		if (object == null) {
 			builder.append("null");
 			return DONE;
 		} else {
-			return doSwitch(eObject.eClass(), eObject);
+			return doSwitch(object.eClass(), object);
 		}
 	}
 
-	public String toString(EObject eObject) {
-		doSwitch(eObject);
+	/**
+	 * Prints {@code object}, then returns everything printed so far.
+	 *
+	 * @param object the element to print
+	 * @return the text
+	 */
+	public String toString(EObject object) {
+		doSwitch(object);
 		return builder.toString();
 	}
 

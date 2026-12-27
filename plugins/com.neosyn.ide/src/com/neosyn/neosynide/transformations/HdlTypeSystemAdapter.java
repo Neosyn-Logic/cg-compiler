@@ -11,14 +11,12 @@ package com.neosyn.neosynide.transformations;
 
 import static java.math.BigInteger.ONE;
 
-import java.math.BigInteger;
-
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.neosyn.models.ir.ExprInt;
-import com.neosyn.models.ir.IrFactory;
 import com.neosyn.models.ir.Expression;
+import com.neosyn.models.ir.IrFactory;
 import com.neosyn.models.ir.util.TypeUtil;
+import java.math.BigInteger;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * Specialises {@link TypeSystemAdapter} for HDL targets: it additionally sizes integer

@@ -14,18 +14,13 @@ import static com.neosyn.cg.CgConstants.PROP_LENGTH;
 import static com.neosyn.models.ir.util.TypeUtil.getSize;
 import static com.neosyn.models.ir.util.ValueUtil.getType;
 
-import java.lang.reflect.Array;
-import java.math.BigDecimal;
-import java.math.BigInteger;
-
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.cg.cg.CgFactory;
 import com.neosyn.cg.cg.ExpressionBinary;
 import com.neosyn.cg.cg.ExpressionBoolean;
 import com.neosyn.cg.cg.ExpressionCast;
+import com.neosyn.cg.cg.ExpressionFile;
 import com.neosyn.cg.cg.ExpressionFloat;
 import com.neosyn.cg.cg.ExpressionIf;
 import com.neosyn.cg.cg.ExpressionInteger;
@@ -36,6 +31,7 @@ import com.neosyn.cg.cg.ExpressionVariable;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.cg.util.CgSwitch;
 import com.neosyn.cg.instantiation.IInstantiator;
+import com.neosyn.cg.internal.services.Typer;
 import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.ir.OpBinary;
 import com.neosyn.models.ir.OpUnary;
@@ -43,17 +39,21 @@ import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.TypeInt;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.util.ValueUtil;
+import java.lang.reflect.Array;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import org.eclipse.emf.ecore.EObject;
 
 /**
- * This class defines an expression evaluator.
- * 
+ * Evaluates source expressions to runtime values (Boolean, BigDecimal, BigInteger, String or arrays of them), as
+ * far as they are compile-time constants.
  */
 public class Evaluator extends CgSwitch<Object> {
 
 	/**
 	 * Returns the Cx value that matches the given runtime value. Value is expected to be one of
 	 * Boolean, BigDecimal, BigInteger, String, or Array.
-	 * 
+	 *
 	 * @param value
 	 *            a runtime value
 	 * @return a Cx value (ValueExpr or ValueList)
@@ -76,15 +76,19 @@ public class Evaluator extends CgSwitch<Object> {
 			expr.setValue((String) value);
 			return expr;
 		} else if (ValueUtil.isList(value)) {
-			ExpressionList list = CgFactory.eINSTANCE.createExpressionList();
-			int length = Array.getLength(value);
-			for (int i = 0; i < length; i++) {
-				list.getValues().add(getCxExpression(Array.get(value, i)));
-			}
-			return list;
+			return arrayToCxList(value);
 		} else {
 			return null;
 		}
+	}
+
+	private static ExpressionList arrayToCxList(Object array) {
+		ExpressionList list = CgFactory.eINSTANCE.createExpressionList();
+		int length = Array.getLength(array);
+		for (int i = 0; i < length; i++) {
+			list.getValues().add(getCxExpression(Array.get(array, i)));
+		}
+		return list;
 	}
 
 	private Entity entity;
@@ -100,7 +104,37 @@ public class Evaluator extends CgSwitch<Object> {
 		OpBinary op = OpBinary.getOperator(expression.getOperator());
 		Object val1 = doSwitch(expression.getLeft());
 		Object val2 = doSwitch(expression.getRight());
-		return ValueUtil.compute(val1, op, val2);
+		Object operand1 = asAtRunTime(op, expression.getLeft(), val1, expression.getRight());
+		Object operand2 = asAtRunTime(op, expression.getRight(), val2, expression.getLeft());
+		return ValueUtil.compute(operand1, op, operand2);
+	}
+
+	/**
+	 * The value an operand has at run time, where that is not the number it spells: a `~` of literals, or a
+	 * negative literal under a bitwise operator ({@link Typer#takesWiderOperandsType}), takes the type of a
+	 * wider operand ({@code M == ~0} is true for a u8 M of 255), and a `~` of literals in a compare holds the
+	 * bits of its own width when the other operand is not wider. Without this a constant is evaluated on
+	 * unbounded integers, where {@code ~0} is -1. Between literals alone nothing has a declared width, and
+	 * the arithmetic stays exact.
+	 */
+	private Object asAtRunTime(OpBinary op, CgExpression operand, Object value, CgExpression other) {
+		boolean applies = ValueUtil.isInt(value) && Typer.takesWiderOperandsType(op, operand)
+				&& !Typer.isLiteralOnly(other);
+		if (!applies) {
+			return value;
+		}
+
+		Type type = instantiator.computeType(entity, operand);
+		Type otherType = instantiator.computeType(entity, other);
+		Type result = Typer.widenLiteral(op, operand, type, otherType);
+		// kept in a compare with a number of the other signedness, `~5` stays -6, as the hardware has it
+		boolean takesTheOthers = result != type;
+		boolean comparedInItsWidth = op.isComparison() && type instanceof TypeInt own
+				&& otherType instanceof TypeInt theirs && own.isSigned() == theirs.isSigned();
+		if (!(result instanceof TypeInt integer) || !takesTheOthers && !comparedInItsWidth) {
+			return value;
+		}
+		return wrapToWidth((BigInteger) value, integer.getSize(), integer.isSigned());
 	}
 
 	@Override
@@ -109,11 +143,10 @@ public class Evaluator extends CgSwitch<Object> {
 	}
 
 	/**
-	 * TRAPS T208. There was no case for a cast, so {@code (u32) START} evaluated to null and a
-	 * state variable initialised with it silently started at 0 -- in the simulator and in the
-	 * generated reset -- while {@code u32 c = START;} was right. A cast of an integer to an
-	 * integer type wraps it to that type's width and signedness, as the cast does at run time; a
-	 * cast to bool is a test against 0; any other value is returned unchanged.
+	 * Evaluates a cast, so that {@code (u32) START} is not null: a state variable initialised with a null would
+	 * silently start at 0, in the simulator and in the generated reset, while {@code u32 c = START;} was right. A
+	 * cast of an integer to an integer type wraps it to that type's width and signedness, as the cast does at run
+	 * time; a cast to bool is a test against 0; any other value is returned unchanged.
 	 */
 	@Override
 	public Object caseExpressionCast(ExpressionCast expression) {
@@ -136,9 +169,13 @@ public class Evaluator extends CgSwitch<Object> {
 		if (size <= 0) {
 			return value;
 		}
+		return wrapToWidth(v, size, ((TypeInt) type).isSigned());
+	}
+
+	private static BigInteger wrapToWidth(BigInteger v, int size, boolean signed) {
 		BigInteger modulus = BigInteger.ONE.shiftLeft(size);
 		BigInteger wrapped = v.mod(modulus);
-		if (((TypeInt) type).isSigned() && wrapped.testBit(size - 1)) {
+		if (signed && wrapped.testBit(size - 1)) {
 			wrapped = wrapped.subtract(modulus);
 		}
 		return wrapped;
@@ -162,6 +199,20 @@ public class Evaluator extends CgSwitch<Object> {
 		} else {
 			return null;
 		}
+	}
+
+	/**
+	 * <code>= file("w1.hex")</code>: the file's words, read now, as the array the literals
+	 * would have been. An unloadable file gives null; the validator reports why.
+	 */
+	@Override
+	public Object caseExpressionFile(ExpressionFile expression) {
+		if (!(expression.eContainer() instanceof Variable)) {
+			return null;
+		}
+		Type type = instantiator.computeType(entity, (Variable) expression.eContainer());
+		ArrayFileLoader.Result result = ArrayFileLoader.load(expression, type);
+		return result.isError() ? null : result.values.toArray();
 	}
 
 	@Override
@@ -190,8 +241,7 @@ public class Evaluator extends CgSwitch<Object> {
 	public Object caseExpressionUnary(ExpressionUnary expression) {
 		CgExpression subExpr = expression.getExpression();
 		if (NAME_SIZEOF.equals(expression.getOperator())) {
-			if (subExpr instanceof ExpressionVariable) {
-				ExpressionVariable expr = (ExpressionVariable) subExpr;
+			if (subExpr instanceof ExpressionVariable expr) {
 				Type typeSource = instantiator.computeType(entity, expr.getSource());
 				if (typeSource != null && typeSource.isArray()) {
 					Type type = instantiator.computeType(entity, subExpr);
@@ -215,65 +265,60 @@ public class Evaluator extends CgSwitch<Object> {
 	public Object caseExpressionVariable(ExpressionVariable expression) {
 		Variable variable = expression.getSource().getVariable();
 
-		// An unresolved cross-file reference (e.g. an imported symbol whose
-		// defining resource was not loaded) leaves the variable null. We cannot
-		// evaluate it to a compile-time constant — return null rather than NPE
-		// in isConstant(). The real fix is to load the resource (see
-		// ServerUtils.findProjectRoot); this is defence in depth.
+		// An unresolved cross-file reference (an imported symbol whose defining resource was not loaded) leaves the
+		// variable null. It cannot be evaluated to a compile-time constant: return null rather than NPE in
+		// isConstant(). The real fix is to load the resource (see ServerUtils.findProjectRoot); this is defence in
+		// depth.
 		if (variable == null) {
 			return null;
 		}
 
-		// L2 — enum literal is a compile-time constant. Iter #1 used the
-		// literal's index; iter #2 honours explicit `LIT = N` values.
-		// See .claude/L2_ENUM_DESIGN.md §6.
+		// An enum literal is a compile-time constant: its explicit `LIT = N` value, else its index. (The Enum is
+		// written in full because it clashes with java.lang.Enum.)
 		if (variable.eContainer() instanceof com.neosyn.cg.cg.Enum) {
 			return CgUtil.getEnumLiteralValue(instantiator, entity, variable);
 		}
 
-		Object value;
-		if (CgUtil.isConstant(variable)) {
-			// only returns the value for constants
-			// no cross-variable initializations
-			if (CgUtil.isFunction(variable)) {
-				// one day we should probably implement an evaluator for functions
-				// until then we'll just return null
-				return null;
-			}
-
-			// An entity-scoped const must be read from the IR Var the instantiator
-			// already mapped, NOT from the AST. EntityMapper.setValues specializes an
-			// entity by mutating the AST value only for the duration of createSkeleton
-			// and then RESTORING it, so the AST holds the default again afterwards.
-			// The mapped Var is the durable record of the specialized value.
-			//
-			// A `const` in a VarDecl is global and always took this path. An
-			// angle-bracket formal (INSTANTIABLE__PARAMS) is NOT global, so it fell
-			// through to the AST below: fine for a task, whose body compiles inside
-			// the setValues window, but wrong for a network, whose child instance
-			// args are evaluated outside it — `new Mid<6>()` then silently handed the
-			// child the DEFAULT instead of 6.
-			if (CgUtil.isGlobal(variable)) {
-				// Deliberately NOT null-guarded: a global is mapped up front, so a
-				// null mapping here means the instantiator skipped an entity's decls
-				// and the loud NPE is how that gets found (it is what surfaced the
-				// network-const forwarding gap). Do not soften this.
-				Var var = instantiator.getMapping(entity, variable);
-				value = ValueUtil.getValue(var.getInitialValue());
-			} else if (CgUtil.isEntityParam(variable)) {
-				Var var = instantiator.getMapping(entity, variable);
-				value = var == null
-						// Not skeletonized yet — the AST still holds either the
-						// setValues-specialized value or the declared default.
-						? doSwitch(variable.getValue())
-						: ValueUtil.getValue(var.getInitialValue());
-			} else {
-				value = doSwitch(variable.getValue());
-			}
-		} else {
+		// Only constants have a value, and there is no evaluator for functions yet: a constant function gives null.
+		boolean evaluable = CgUtil.isConstant(variable) && !CgUtil.isFunction(variable);
+		if (!evaluable) {
 			return null;
 		}
 
+		Object value = constantValue(variable);
+		return applyIndexesAndProperty(expression, value);
+	}
+
+	/** Returns the value of a constant, from the mapped IR variable when the entity has one. */
+	private Object constantValue(Variable variable) {
+		// An entity-scoped const must be read from the IR Var the instantiator already mapped, not from the AST:
+		// EntityMapper.setValues specialises an entity by mutating the AST value only for the duration of
+		// createSkeleton and then restoring it, so the AST holds the default again afterwards. The mapped Var is the
+		// durable record of the specialised value.
+		//
+		// A `const` in a VarDecl is global and always took this path. An angle-bracket formal is not global, so it
+		// fell through to the AST below: fine for a task, whose body compiles inside the setValues window, but wrong
+		// for a network, whose child instance args are evaluated outside it (`new Mid<6>()` handed the child the
+		// default instead of 6).
+		if (CgUtil.isGlobal(variable)) {
+			// Deliberately not null-guarded: a global is mapped up front, so a null mapping here means the
+			// instantiator skipped an entity's declarations, and the loud NPE is how that gets found.
+			Var var = instantiator.getMapping(entity, variable);
+			return ValueUtil.getValue(var.getInitialValue());
+		}
+
+		if (CgUtil.isEntityParam(variable)) {
+			Var var = instantiator.getMapping(entity, variable);
+			// Not skeletonised yet: the AST still holds the specialised value or the declared default.
+			return var == null ? doSwitch(variable.getValue()) : ValueUtil.getValue(var.getInitialValue());
+		}
+
+		return doSwitch(variable.getValue());
+	}
+
+	/** Applies the indexes of the reference to an array value, then its {@code length} property if any. */
+	private Object applyIndexesAndProperty(ExpressionVariable expression, Object arrayOrValue) {
+		Object value = arrayOrValue;
 		for (CgExpression index : expression.getIndexes()) {
 			Object indexValue = doSwitch(index);
 			if (!ValueUtil.isList(value)) {
@@ -296,24 +341,26 @@ public class Evaluator extends CgSwitch<Object> {
 	}
 
 	@Override
-	public Object doSwitch(EObject eObject) {
-		if (eObject == null) {
+	public Object doSwitch(EObject object) {
+		if (object == null) {
 			return null;
 		}
 
-		return super.doSwitch(eObject);
+		return super.doSwitch(object);
 	}
 
 	/**
 	 * Returns the integer value associated with the given object using its URI. Returns -1 if the
 	 * value is not an integer.
-	 * 
-	 * @param eObject
+	 *
+	 * @param entity
+	 *            the entity the object belongs to
+	 * @param object
 	 *            an AST node
 	 * @return the integer value associated with the given object
 	 */
-	int getIntValue(Entity entity, EObject eObject) {
-		Object value = getValue(entity, eObject);
+	int getIntValue(Entity entity, EObject object) {
+		Object value = getValue(entity, object);
 		if (value != null && ValueUtil.isInt(value)) {
 			BigInteger intExpr = (BigInteger) value;
 			if (intExpr.bitLength() < Integer.SIZE) {
@@ -321,22 +368,24 @@ public class Evaluator extends CgSwitch<Object> {
 			}
 		}
 
-		// evaluated ok, but not as an integer
+		// It evaluated, but not to an integer.
 		return -1;
 	}
 
 	/**
 	 * Returns the value associated with the given object using its URI.
-	 * 
-	 * @param eObject
+	 *
+	 * @param entity
+	 *            the entity the object belongs to
+	 * @param object
 	 *            an AST node
 	 * @return the value associated with the given object
 	 */
-	Object getValue(Entity entity, EObject eObject) {
+	Object getValue(Entity entity, EObject object) {
 		Entity oldEntity = this.entity;
 		this.entity = entity;
 		try {
-			return doSwitch(eObject);
+			return doSwitch(object);
 		} catch (IllegalArgumentException e) {
 			return null;
 		} finally {

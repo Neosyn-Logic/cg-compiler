@@ -32,7 +32,15 @@ import com.neosyn.cg.validation.CgValidator;
 import com.neosyn.cg.validation.BlockingIssueCodes;
 
 import org.eclipse.xtext.diagnostics.Severity;
+import org.eclipse.xtext.workspace.IProjectConfig;
+import org.eclipse.xtext.workspace.ISourceFolder;
+import org.eclipse.xtext.workspace.ProjectConfigAdapter;
+import java.nio.file.Paths;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
+import org.eclipse.emf.common.util.URI;
+import com.neosyn.cg.validation.ValidationContextKeys;
 
 /**
  * Makes the live editor run the declarative {@link CgValidator} (@Checks:
@@ -89,7 +97,14 @@ public class CgResourceValidator extends ResourceValidatorImpl {
 
     @Override
     public List<Issue> validate(Resource resource, CheckMode mode, CancelIndicator monitor) {
+        // The extension's copy of a built-in model (builtin-cg/Mem.cg ...), opened by go-to-definition or the
+        // Network View: a read-only view of what the compiler loads from its jar, unchecked there. Checked as
+        // user code it showed 12 errors ("The variable size must have an initial value ...").
+        if (isBuiltinModelCopy(resource.getURI())) {
+            return new ArrayList<>();
+        }
         List<Issue> issues = new ArrayList<>(super.validate(resource, mode, monitor));
+        Predicate<URI> notCompiled = notCompiledIn(resource);
 
         // Only run the (heavier) declarative @Checks on a NORMAL pass — the FAST
         // pass fires on every keystroke and is meant to stay cheap.
@@ -112,7 +127,11 @@ public class CgResourceValidator extends ResourceValidatorImpl {
                 // MissingResourceException (mirrors ValidationHelper).
                 org.eclipse.emf.common.util.BasicDiagnostic chain =
                         new org.eclipse.emf.common.util.BasicDiagnostic();
-                diagnostician.validate(root, chain, diagnostician.createDefaultContext());
+                Map<Object, Object> context = diagnostician.createDefaultContext();
+                if (notCompiled != null) {
+                    context.put(ValidationContextKeys.NOT_COMPILED, notCompiled);
+                }
+                diagnostician.validate(root, chain, context);
                 for (Diagnostic child : chain.getChildren()) {
                     issueFromEValidatorDiagnostic(child, acceptor);
                 }
@@ -120,9 +139,13 @@ public class CgResourceValidator extends ResourceValidatorImpl {
             // Avoid duplicating anything super already reported (same line+message).
             for (Issue e : extra) {
                 // Demote non-blocking @Check ERRORs to WARNINGs (CLI policy), so
-                // idiomatic narrowing doesn't turn valid designs red.
+                // idiomatic narrowing doesn't turn valid designs red. An UNCODED error is
+                // demoted too, as the CLI does (ValidationHelper). The null test is load-bearing:
+                // CODES is a Set.of, whose contains(null) THROWS -- one uncoded error ("missing
+                // test values for port", from the properties checker) dropped EVERY @Check issue
+                // of its file in the editor, T330's "this test checks nothing" and T244 included.
                 if (e.getSeverity() == Severity.ERROR
-                        && !BLOCKING_ISSUE_CODES.contains(e.getCode())
+                        && (e.getCode() == null || !BLOCKING_ISSUE_CODES.contains(e.getCode()))
                         && e instanceof Issue.IssueImpl) {
                     ((Issue.IssueImpl) e).setSeverity(Severity.WARNING);
                 }
@@ -138,11 +161,70 @@ public class CgResourceValidator extends ResourceValidatorImpl {
                     issues.add(e);
                 }
             }
+            if (notCompiled != null && notCompiled.test(resource.getURI())) {
+                issues.add(notCompiledWarning(resource.getURI()));
+            }
         } catch (Exception e) {
             ServerUtils.debugLog("[CgResourceValidator] @Check pass failed (falling back to syntax-only): "
-                    + e.getMessage());
+                    + e); // e, not getMessage(): an NPE logged as "null"
         }
         return issues;
+    }
+
+    /**
+     * True for a file of the workspace the CLI does not compile ({@link ServerUtils#isCompiledBelow}, asked of
+     * the source folder holding it): the editor indexes it only because it is open. Null outside a project.
+     */
+    private static Predicate<URI> notCompiledIn(Resource resource) {
+        ProjectConfigAdapter adapter = resource.getResourceSet() == null ? null
+                : ProjectConfigAdapter.findInEmfObject(resource.getResourceSet());
+        IProjectConfig project = adapter == null ? null : adapter.getProjectConfig();
+        if (project == null) {
+            return null;
+        }
+        return uri -> {
+            if (uri == null || !uri.isFile()) {
+                return false;
+            }
+            ISourceFolder folder = project.findSourceFolderContaining(uri);
+            if (folder == null || folder.getPath() == null || !folder.getPath().isFile()) {
+                return false;
+            }
+            try {
+                return !ServerUtils.isCompiledBelow(Paths.get(folder.getPath().toFileString()),
+                        Paths.get(uri.toFileString()));
+            } catch (RuntimeException e) {
+                return false;
+            }
+        };
+    }
+
+    /** One warning on an opened file the build skips, so its silence is explained. */
+    private static Issue notCompiledWarning(URI uri) {
+        Issue.IssueImpl issue = new Issue.IssueImpl();
+        issue.setSeverity(Severity.WARNING);
+        issue.setType(CheckType.NORMAL);
+        issue.setCode(NOT_COMPILED_CODE);
+        issue.setUriToProblem(uri);
+        issue.setLineNumber(1);
+        issue.setColumn(1);
+        issue.setOffset(0);
+        issue.setLength(0);
+        issue.setLineNumberEnd(1);
+        issue.setColumnEnd(1);
+        issue.setMessage("This file is not compiled: generate and simulate skip it (a project marked by src/"
+                + " compiles only its src/ folder; hidden folders are skipped). Its definitions do not count.");
+        return issue;
+    }
+
+    static final String NOT_COMPILED_CODE = "neosyn.notCompiled";
+
+    private static final Set<String> BUILTIN_MODELS = Set.of("Mem.cg", "Fifo.cg", "Lib.cg", "Math.cg");
+
+    private static boolean isBuiltinModelCopy(URI uri) {
+        return uri != null && uri.isFile() && uri.segmentCount() >= 2
+                && "builtin-cg".equals(uri.segment(uri.segmentCount() - 2))
+                && BUILTIN_MODELS.contains(uri.lastSegment());
     }
 
     /** Lazily build a {@link Diagnostician} that actually runs {@link CgValidator}. */

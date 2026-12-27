@@ -9,14 +9,13 @@
 
 package com.neosyn.neosynide;
 
-import org.eclipse.xtend2.lib.StringConcatenation;
-
 import com.google.inject.AbstractModule;
 import com.google.inject.name.Names;
 import com.neosyn.core.ICodeGenerator;
 import com.neosyn.core.IFileWriter;
 import com.neosyn.neosynide.internal.NativeFileWriter;
 import com.neosyn.neosynide.internal.generators.verilog.VerilogCodeGenerator;
+import org.eclipse.xtend2.lib.StringConcatenation;
 
 /**
  * This class defines the module for Neosyn IDE.
@@ -30,6 +29,7 @@ public class NeosynIdeModule extends AbstractModule {
 
 	public static final String VHDL = "VHDL";
 
+	/** Creates the module; the line separator is forced to {@code \n} while Xtend's string class loads. */
 	public NeosynIdeModule() {
 		// set line separator to \n
 		String oldLineSeparator = System.setProperty("line.separator", "\n");

@@ -9,5 +9,6 @@
 
 package com.neosyn.cg.serializer;
 
+/** Semantic sequencer of the language: the generated one, with no customisation yet. */
 public class CgSemanticSequencer extends AbstractCgSemanticSequencer {
 }

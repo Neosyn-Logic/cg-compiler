@@ -17,7 +17,6 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
 import org.junit.Test;
@@ -77,11 +76,13 @@ public class HeldProducerHandshakeTest extends AbstractVerilogCodegenTest {
 
 		// The producer advances (loading the next value) only when the current one is accepted
 		// (dout_ready) or none is presented yet (!dout_valid); otherwise every register holds.
-		// TRAPS T281 (decision 11-20: a stream output is a one-value slot): the value is HELD until taken
+		// The value is HELD until taken
 		// (`valid <= valid && !ready`), and each action that writes it (or a push) waits for the slot.
-		assertTrue("held producer must hold its value until taken and gate its writing actions on (!dout_valid || dout_ready) "
+		assertTrue("held producer must hold its value until taken and gate its writing actions on (!dout_valid || "
+				+ "dout_ready) "
 				+ "so it does not advance/overwrite the un-taken value under backpressure",
-				v.contains("dout_valid <= dout_valid && !dout_ready;") && v.contains("(!dout_valid || dout_ready)) begin"));
+				v.contains("dout_valid <= dout_valid && !dout_ready;") && Pattern.compile("\\bif "
+						+ "\\([^\\n]*!dout_valid \\|\\| dout_ready\\)+ begin").matcher(v).find());
 	}
 
 	/**
@@ -115,15 +116,16 @@ public class HeldProducerHandshakeTest extends AbstractVerilogCodegenTest {
 				v.contains("din_ready = (dout_ready || !dout_valid)"));
 		// The relay must also hold its FSM on the same condition.
 		assertTrue("relay must hold its value until taken and gate the action that writes it on the output slot (T281)",
-				v.contains("dout_valid <= dout_valid && !dout_ready;") && v.contains("(!dout_valid || dout_ready)) begin"));
+				v.contains("dout_valid <= dout_valid && !dout_ready;") && Pattern.compile("\\bif "
+						+ "\\([^\\n]*!dout_valid \\|\\| dout_ready\\)+ begin").matcher(v).find());
 	}
 
 	/**
-	 * Since 2026-09-15 std.fifo.SynchronousFIFO HOLDS its output until taken (first-word-fall-through,
-	 * TRAPS T103 / T57), so both ends of a FIFO link use the held handshake. This test used to pin
-	 * the opposite -- a FIFO-fed reader pulsing {@code ready = !valid} -- which only matched the old
-	 * FIFO: it popped on ready and presented each value for one cycle, and a producer writing into
-	 * it took the stall path and overwrote values while it was full (TestSynchronousFIFO lost 45).
+	 * The std.fifo.SynchronousFIFO HOLDS its output until taken (first-word-fall-through),
+	 * so both ends of a FIFO link use the held handshake. A FIFO-fed reader must not pulse
+	 * {@code ready = !valid}: that only suits a FIFO that pops on ready and presents each value for one
+	 * cycle, and a producer writing into a held FIFO would take the stall path and overwrite values while
+	 * it is full.
 	 *
 	 * <p>Sink reads {@code fifo.dout}: no branch that READS (guarded by {@code inp_valid}) may pulse
 	 * {@code inp_ready = !inp_valid}, because a held FIFO keeps valid high and that pulse would never
@@ -149,7 +151,9 @@ public class HeldProducerHandshakeTest extends AbstractVerilogCodegenTest {
 				"app", "fifos", "Fib.v")), StandardCharsets.UTF_8)
 				.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("(?m)//.*$", "");
 		assertTrue("a producer writing into a FIFO must hold its value until taken "
-				+ "(valid held until ready; the writing action waits for the slot, T281), or it overwrites while the FIFO is full",
-				fib.contains("dout_valid <= dout_valid && !dout_ready;") && fib.contains("(!dout_valid || dout_ready)) begin"));
+				+ "(valid held until ready; the writing action waits for the slot, T281), or it overwrites while the "
+				+ "FIFO is full",
+				fib.contains("dout_valid <= dout_valid && !dout_ready;") && Pattern.compile("\\bif "
+						+ "\\([^\\n]*!dout_valid \\|\\| dout_ready\\)+ begin").matcher(fib).find());
 	}
 }

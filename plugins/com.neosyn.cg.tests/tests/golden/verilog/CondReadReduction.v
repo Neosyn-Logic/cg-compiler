@@ -1,6 +1,7 @@
 /**
  * Title      : Generated from com.neosyn.test.golden.CondReadReduction by Neosyn IDE
  * File       : com.neosyn.test.golden.CondReadReduction.v
+ * Source     : GoldenReduction.cg
  * Standard   : Verilog-2001
  */
 
@@ -34,46 +35,36 @@ module CondReadReduction(
   output reg y_valid
 );
 
-
-  /**
-   * State variables
-   */
+  // State variables
   reg signed [31 : 0] cnt;
   reg signed [31 : 0] acc;
-  reg  stall;
-  reg  internal_a_valid;
+  reg stall;
+  reg internal_a_valid;
   reg signed [31 : 0] internal_a;
-  reg  internal_bias_valid;
+  reg internal_bias_valid;
   reg signed [31 : 0] internal_bias;
-  
-  
-  
-  
-  /**
-   * Combinational process
-   */
+
+  // Combinational process
   always @(*) begin
     a_ready = 1'b0;
     bias_ready = 1'b0;
-    if ((((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid)) && ((cnt == 32'sh0) && (cnt == 32'sh1)))) begin // line 27
+    if ((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid) && (cnt == 32'sh0) && (cnt == 32'sh1)) begin // line 27
       bias_ready = ((y_ready || !y_valid) && !stall);
       a_ready = ((y_ready || !y_valid) && !stall);
-    end else if ((((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid)) && ((cnt == 32'sh0) && !(cnt == 32'sh1)))) begin // line 27
+    end else if ((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid) && (cnt == 32'sh0) && (cnt != 32'sh1)) begin
       bias_ready = !stall;
       a_ready = !stall;
-    end else if (((internal_a_valid || a_valid) && (!(cnt == 32'sh0) && (cnt == 32'sh1)))) begin // line 28
+    end else if ((internal_a_valid || a_valid) && (cnt != 32'sh0) && (cnt == 32'sh1)) begin
       a_ready = ((y_ready || !y_valid) && !stall);
-    end else if (((internal_a_valid || a_valid) && (!(cnt == 32'sh0) && !(cnt == 32'sh1)))) begin // line 28
+    end else if ((internal_a_valid || a_valid) && (cnt != 32'sh0) && (cnt != 32'sh1)) begin
       a_ready = !stall;
     end else begin
       bias_ready = (!stall && !(internal_bias_valid || bias_valid));
       a_ready = (!stall && !(internal_a_valid || a_valid));
     end
   end
-  
-  /**
-   * Synchronous process
-   */
+
+  // Synchronous process
   always @(negedge reset_n or posedge clock) begin // body of CondReadReduction
     if (~reset_n) begin
       cnt <= 32'sh0;
@@ -90,13 +81,12 @@ module CondReadReduction(
         internal_a_valid <= 1'b1;
         internal_a <= a;
       end
-      
+
       if (bias_valid) begin
         internal_bias_valid <= 1'b1;
         internal_bias <= bias;
       end
-      
-      
+
       // Each stream output stays presented until THAT output is taken (valid && ready).
       y_valid <= y_valid && !y_ready;
       if (stall && (!y_valid || y_ready)) begin
@@ -104,29 +94,29 @@ module CondReadReduction(
       end
       // The scheduler runs every cycle. An action that writes a back-pressured stream output
       // additionally requires that output's slot to be free -- see its own guard below.
-      if ((((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid)) && ((cnt == 32'sh0) && (cnt == 32'sh1))) && (!y_valid || y_ready)) begin // line 27
-        y <= ((internal_bias_valid ? internal_bias : bias) + (internal_a_valid ? internal_a : a));
+      if (((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid) && (cnt == 32'sh0) && (cnt == 32'sh1)) && (!y_valid || y_ready)) begin // line 27
+        y <= (internal_bias_valid ? internal_bias : bias) + (internal_a_valid ? internal_a : a);
         y_valid <= 1'b1;
         cnt <= 32'sh0;
         acc <= 32'sh0;
         stall <= !y_ready;
         internal_a_valid <= 1'b0;
         internal_bias_valid <= 1'b0;
-      end else if ((((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid)) && ((cnt == 32'sh0) && !(cnt == 32'sh1)))) begin // line 27
-        acc <= ((internal_bias_valid ? internal_bias : bias) + (internal_a_valid ? internal_a : a));
-        cnt <= (cnt + 32'sh1);
+      end else if ((internal_bias_valid || bias_valid) && (internal_a_valid || a_valid) && (cnt == 32'sh0) && (cnt != 32'sh1)) begin
+        acc <= (internal_bias_valid ? internal_bias : bias) + (internal_a_valid ? internal_a : a);
+        cnt <= cnt + 32'sh1;
         internal_a_valid <= 1'b0;
         internal_bias_valid <= 1'b0;
-      end else if (((internal_a_valid || a_valid) && (!(cnt == 32'sh0) && (cnt == 32'sh1))) && (!y_valid || y_ready)) begin // line 28
-        y <= (acc + (internal_a_valid ? internal_a : a));
+      end else if (((internal_a_valid || a_valid) && (cnt != 32'sh0) && (cnt == 32'sh1)) && (!y_valid || y_ready)) begin
+        y <= acc + (internal_a_valid ? internal_a : a);
         y_valid <= 1'b1;
         cnt <= 32'sh0;
         acc <= 32'sh0;
         stall <= !y_ready;
         internal_a_valid <= 1'b0;
-      end else if (((internal_a_valid || a_valid) && (!(cnt == 32'sh0) && !(cnt == 32'sh1)))) begin // line 28
-        acc <= (acc + (internal_a_valid ? internal_a : a));
-        cnt <= (cnt + 32'sh1);
+      end else if ((internal_a_valid || a_valid) && (cnt != 32'sh0) && (cnt != 32'sh1)) begin
+        acc <= acc + (internal_a_valid ? internal_a : a);
+        cnt <= cnt + 32'sh1;
         internal_a_valid <= 1'b0;
       end
     end

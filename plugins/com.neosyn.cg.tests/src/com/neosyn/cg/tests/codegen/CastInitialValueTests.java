@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,12 +28,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T208: a state variable initialised through a cast -- {@code u32 count = (u32) START;} with a generic
+ * A state variable initialised through a cast -- {@code u32 count = (u32) START;} with a generic
  * START -- started at 0 in the simulator AND in the generated reset, because the instantiation evaluator had
  * no case for a cast. Fixture tools/qa/repro/T208 checks a plain cast, an unsigned wrap (300 to 44), a signed
  * narrowing (200 to -56) and a negative to unsigned (-1 to 15) with the compiler's own test vectors, in the
@@ -94,7 +93,8 @@ public class CastInitialValueTests {
 			String i = run(imp, out);
 			String m = run(List.of("ghdl", "-m", "--std=08", "--workdir=w", "CastInit_tb"), out);
 			assertTrue("ghdl build failed\n" + i + m, lastExit == 0);
-			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "CastInit_tb", "--stop-time=10us"), out));
+			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "CastInit_tb", "--stop-time=10us"),
+					out));
 		} finally {
 			deleteRecursive(project);
 		}
@@ -116,7 +116,8 @@ public class CastInitialValueTests {
 		Path project = Files.createTempDirectory("t208-");
 		Files.createDirectories(project.resolve("src/t208"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t208</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t208</name></projectDescription>\n");
 		Files.copy(fixture, project.resolve("src/t208/CastInit.cg"));
 		return project;
 	}

@@ -6,24 +6,23 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.neosyn.cg.ide.server.CgSourceFolder;
+import com.neosyn.cg.ide.server.CgSourceSet;
+import com.neosyn.cg.ide.server.ServerUtils;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
-
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-
-import com.neosyn.cg.ide.server.CgSourceFolder;
-import com.neosyn.cg.ide.server.CgSourceSet;
-import com.neosyn.cg.ide.server.ServerUtils;
 
 /**
  * Guards {@link ServerUtils#findProjectRoot}, which drives the cross-file
@@ -41,11 +40,13 @@ public class ProjectRootResolutionTest {
 
 	private Path tmp;
 
+	/** Creates the scratch directory each test builds its project tree in. */
 	@Before
 	public void setUp() throws IOException {
 		tmp = Files.createTempDirectory("cg-root-test");
 	}
 
+	/** Removes the scratch tree so the tests leave nothing behind. */
 	@After
 	public void tearDown() throws IOException {
 		if (tmp != null && Files.exists(tmp)) {
@@ -140,7 +141,7 @@ public class ProjectRootResolutionTest {
 	}
 
 	/**
-	 * A DIRECTORY argument roots at that directory, not its parent (TRAPS T63).
+	 * A DIRECTORY argument roots at that directory, not its parent.
 	 * Before this, `generate <proj>` began the walk one level above the project and
 	 * resolved to the parent, so the CLI compiled sibling projects and wrote output
 	 * outside the project it was given.
@@ -157,7 +158,7 @@ public class ProjectRootResolutionTest {
 	}
 
 	/**
-	 * TRAPS T296: a marker-less DIRECTORY roots at itself, even when an ANCESTOR holds a src/ (here a
+	 * A marker-less DIRECTORY roots at itself, even when an ANCESTOR holds a src/ (here a
 	 * TypeScript one, as vscode-cg/src). It resolved to that ancestor, so `generate examples/sha256`
 	 * compiled every .cg below vscode-cg -- builtin-cg/Fifo.cg, examples/test.cg -- into sha256's output.
 	 */
@@ -181,7 +182,7 @@ public class ProjectRootResolutionTest {
 	}
 
 	/**
-	 * T297: a project marked by src/ alone compiles only its src/. A user's Maven-style app
+	 * A project marked by src/ alone compiles only its src/. a Maven-style app
 	 * (`generate src/main/cg`) rooted at the app folder and compiled the stale copies under build/
 	 * too (duplicate definitions). The root itself is unchanged: outputs and imports still hang off it.
 	 * A root marked by .project keeps the whole-root walk (the test plugin's tests/ beside a Java src/).
@@ -190,7 +191,8 @@ public class ProjectRootResolutionTest {
 	public void srcMarkedProjectCompilesOnlyItsSrc() throws IOException {
 		Path app = tmp.resolve("rgmiiMac");
 		Path mac = writeCg(app.resolve("src").resolve("main").resolve("cg").resolve("mac"), "MacRx.cg", "mac");
-		writeCg(app.resolve("build").resolve("repro").resolve("src").resolve("main").resolve("cg").resolve("mac"), "MacRx.cg", "mac");
+		Path macDir = app.resolve("build").resolve("repro").resolve("src").resolve("main").resolve("cg").resolve("mac");
+		writeCg(macDir, "MacRx.cg", "mac");
 		writeCg(app, "Stray.cg", "stray");
 
 		Path asked = app.resolve("src").resolve("main").resolve("cg");
@@ -207,7 +209,7 @@ public class ProjectRootResolutionTest {
 	}
 
 	/**
-	 * Plane #250: the EDITOR indexes the files the CLI compiles. A {@code src/}-marked root's stale
+	 * The EDITOR indexes the files the CLI compiles. A {@code src/}-marked root's stale
 	 * {@code build/} copy and a hidden folder are left out of {@link CgSourceFolder}, so the editor no
 	 * longer reports "also defined" on the copy and its original; and the URIs keep the workspace
 	 * folder's spelling (its trailing '/' once gave .../app//src/..., a second resource per file).
@@ -233,7 +235,7 @@ public class ProjectRootResolutionTest {
 	}
 
 	/**
-	 * Plane #250 step 2: VS Code opened on a FOLDER OF PROJECTS (cg-ip-cores/). A src-only project nested in
+	 * VS Code opened on a FOLDER OF PROJECTS (cg-ip-cores/). A src-only project nested in
 	 * it contributes only its src/: RISC-V/build/rv32im/synth/*.cg made the editor report "also defined" on
 	 * 3 copies and their 3 originals. A .project-marked sibling is still walked whole, and a folder INSIDE a
 	 * src/ tree that holds its own src/ is source, not a project: nothing in it is dropped.
@@ -245,7 +247,8 @@ public class ProjectRootResolutionTest {
 		writeCg(cores.resolve("RISC-V").resolve("build").resolve("synth"), "Cpu.cg", "core");
 		writeCg(cores.resolve("RISC-V"), "Stray.cg", "stray");
 		writeCg(cores.resolve(".trap"), "Draft.cg", "core");
-		Path deep = writeCg(cores.resolve("UART").resolve("src").resolve("gen").resolve("src").resolve("x"), "Deep.cg", "x");
+		Path deepDir = cores.resolve("UART").resolve("src").resolve("gen").resolve("src").resolve("x");
+		Path deep = writeCg(deepDir, "Deep.cg", "x");
 		Path deepSibling = writeCg(cores.resolve("UART").resolve("src").resolve("gen").resolve("other"), "Sib.cg", "x");
 		Path plugin = cores.resolve("plugin");
 		Path main = writeCg(plugin.resolve("src"), "Main.cg", "m");
@@ -259,7 +262,7 @@ public class ProjectRootResolutionTest {
 		}
 		assertEquals(want, got);
 
-		// control: the nested project opened ON ITS OWN still gives the same single file (T297)
+		// Control: the nested project opened ON ITS OWN still gives the same single file
 		assertEquals(List.of(cpu.toUri().toString()), ServerUtils.walkCgUris(cores.resolve("RISC-V")));
 	}
 
@@ -274,7 +277,7 @@ public class ProjectRootResolutionTest {
 	}
 
 	/**
-	 * T189: a project UNDER a hidden directory (~/.local/..., a dotted workspace folder) finds its
+	 * A project UNDER a hidden directory (~/.local/..., a dotted workspace folder) finds its
 	 * files. The walk tested the absolute path for "/.", so it found none and generate, generate-ir
 	 * and simulate all failed with "No .cg files found".
 	 */
@@ -303,9 +306,9 @@ public class ProjectRootResolutionTest {
 	}
 
 	/**
-	 * T193: a folder of LOOSE files (no .project, no src/) does not own a project below it -- a loose
-	 * file reported, and refused on, that project's errors. A folder holding only projects (T191's
-	 * shape) is still walked into every one of them.
+	 * A folder of LOOSE files (no .project, no src/) does not own a project below it -- a loose
+	 * file reported, and refused on, that project's errors. A folder holding only projects (the shape of a
+	 * folder of projects) is still walked into every one of them.
 	 */
 	@Test
 	public void looseFolderSkipsTheProjectsBelowIt() throws IOException {
@@ -327,7 +330,7 @@ public class ProjectRootResolutionTest {
 	}
 
 	/**
-	 * T190: a project reached through a SYMLINK (macOS /tmp and $TMPDIR are links) finds its files,
+	 * A project reached through a SYMLINK (macOS /tmp and $TMPDIR are links) finds its files,
 	 * and its siblings count as in the project. Files.walk did not enter the linked start directory
 	 * (simulate, generate-ir: "No .cg files found"), and generate compared the real file paths with
 	 * the root as spelled, so no sibling was checked and a blocking error was built behind "Success!".

@@ -13,9 +13,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.ArrayList;
 import java.util.List;
-
+import java.util.Locale;
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.AssertableDiagnostics;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
@@ -27,13 +31,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T259 part 3: a fence is never an error; it is warned about only where it ends no cycle. Each shape
+ * A fence is never an error; it is warned about only where it ends no cycle. Each shape
  * here is one row of tools/qa/repro/T259-fence (run.sh), which measured the cycles a fence adds on the
  * bytecode sim, iverilog and GHDL -- all three agree. The old check called 54 of 57 census fences
  * "illegal", among them shapes that add a cycle (first in an else: load-bearing in the 8088 ExecutionUnit).
@@ -50,6 +49,7 @@ public class FenceNoEffectWarningTest {
 
 	private ValidatorTester<CgValidator> validatorTester;
 
+	/** Creates the validator tester that checks sources against the compiler's validator. */
 	@Before
 	public void setUp() {
 		validatorTester = new ValidatorTester<>(injector.getInstance(CgValidator.class), injector);
@@ -66,7 +66,8 @@ public class FenceNoEffectWarningTest {
 		AssertableDiagnostics diagnostics = validatorTester.validate(m);
 		List<String> out = new ArrayList<>();
 		for (Diagnostic d : diagnostics.getDiagnostic().getChildren()) {
-			String code = d instanceof AbstractValidationDiagnostic ? ((AbstractValidationDiagnostic) d).getIssueCode() : null;
+			String code = d instanceof AbstractValidationDiagnostic
+					? ((AbstractValidationDiagnostic) d).getIssueCode() : null;
 			out.add((d.getSeverity() == Diagnostic.ERROR ? "ERROR " : "WARNING ") + code + ": " + d.getMessage());
 		}
 		return out;
@@ -77,7 +78,8 @@ public class FenceNoEffectWarningTest {
 		List<String> d = diagnostics(loopBody);
 		long n = d.stream().filter(s -> s.startsWith("WARNING " + WARN_FENCE_NO_EFFECT + ":")).count();
 		assertEquals(loopBody + "\n" + d, warnings, n);
-		assertTrue(d.toString(), d.stream().noneMatch(s -> s.startsWith("ERROR") && s.toLowerCase().contains("fence")));
+		assertTrue(d.toString(), d.stream().noneMatch(s -> s.startsWith("ERROR")
+				&& s.toLowerCase(Locale.ROOT).contains("fence")));
 		return d;
 	}
 

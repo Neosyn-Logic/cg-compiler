@@ -14,13 +14,6 @@ import static com.neosyn.cg.internal.AstUtil.expr;
 import static com.neosyn.cg.internal.AstUtil.not;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
-
-import org.eclipse.emf.common.util.EList;
-import org.eclipse.emf.ecore.EObject;
-
 import com.google.common.collect.ImmutableList;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Block;
@@ -47,6 +40,11 @@ import com.neosyn.models.graph.Edge;
 import com.neosyn.models.node.Node;
 import com.neosyn.models.util.SwitchUtil;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This class defines a cycle scheduler.
@@ -69,9 +67,9 @@ public class CycleScheduler extends AbstractCycleScheduler {
 	}
 
 	@Override
-	protected Void associate(EObject eObject) {
+	protected Void associate(EObject object) {
 		if (associate) {
-			super.associate(eObject);
+			super.associate(object);
 		}
 		return DONE;
 	}
@@ -115,7 +113,8 @@ public class CycleScheduler extends AbstractCycleScheduler {
 	 * 'else' branch if the statement does not have one.
 	 * 
 	 * @param stmtIf
-	 * @return
+	 *            an 'if' statement
+	 * @return its branches
 	 */
 	protected Iterable<Branch> getBranches(StatementIf stmtIf) {
 		List<Branch> branches = stmtIf.getBranches();
@@ -124,36 +123,36 @@ public class CycleScheduler extends AbstractCycleScheduler {
 			return branches;
 		} else {
 			Branch branch = CgFactory.eINSTANCE.createBranch();
-			return ImmutableList.<Branch> builder().addAll(branches).add(branch).build();
+			return ImmutableList.<Branch>builder().addAll(branches).add(branch).build();
 		}
 	}
 
 	/**
-	 * Includes the tBefore transition in the given transition.
+	 * Includes the before transition in the given transition.
 	 * 
-	 * @param tBefore
+	 * @param before
 	 *            transition before a multi-cycle if
 	 * @param transition
 	 *            first transition of the current branch
 	 */
-	private void includePreamble(Transition tBefore, Transition transition) {
-		// we visit tBefore to register any reads/writes
+	private void includePreamble(Transition before, Transition transition) {
+		// we visit before to register any reads/writes
 		// also incidentally this copies any statement to transition's body
-		List<EObject> body = tBefore.getBody();
+		List<EObject> body = before.getBody();
 		SwitchUtil.visit(this, body);
 
-		// TRAPS T300: tBefore also carries peeks that no statement of its body made -- a `while`
+		// TBefore also carries peeks that no statement of its body made -- a `while`
 		// header's condition is visited on it before the body starts. Re-visiting the body does not
-		// register them, and tBefore is removed below, so the branches tested `din.read() != 0` in
+		// register them, and before is removed below, so the branches tested `din.read() != 0` in
 		// their guard without waiting on `din` or consuming it (wrong loop count). Carry them over;
 		// the branch's visit promotes them to reads, as the loop without the `if` does.
-		transition.getAction().getPeekPattern().add(tBefore.getAction().getPeekPattern());
+		transition.getAction().getPeekPattern().add(before.getAction().getPeekPattern());
 
-		// we also add tBefore's scheduler and body to transition's scheduler and body
+		// we also add before's scheduler and body to transition's scheduler and body
 		// (but this time we just copy it the simple way)
 		//
-		// ORDER MATTERS (TRAPS T137). tBefore's scheduler already holds the statements that
-		// precede its own conditions (an outer includePreamble put them there), and tBefore's
+		// ORDER MATTERS. before's scheduler already holds the statements that
+		// precede its own conditions (an outer includePreamble put them there), and before's
 		// body holds copies of those same statements followed by the branch's statements, which
 		// come AFTER the conditions in the source. Prepending the whole body in front of the
 		// scheduler made the outer guard read the variables after the branch had updated them:
@@ -162,16 +161,18 @@ public class CycleScheduler extends AbstractCycleScheduler {
 		// and both back ends hung. Simply swapping the two (scheduler, then the whole body) was
 		// tried and is wrong too: the duplicated preceding statements ran a second time after
 		// the guard, and the Intel-8088 InstrDecode guard read another action's stale local.
-		// Source order is: tBefore's scheduler as it is, then only the body statements it does
+		// Source order is: before's scheduler as it is, then only the body statements it does
 		// not already contain, then (added by the caller) this branch's condition.
 		List<EObject> rest = new ArrayList<>();
-		for (EObject eObject : body) {
-			if (!tBefore.getScheduler().contains(eObject)) {
-				rest.add(eObject);
+		// A statement may occur twice (a function called twice): match occurrences
+		List<EObject> held = new ArrayList<>(before.getScheduler());
+		for (EObject object : body) {
+			if (!held.remove(object)) {
+				rest.add(object);
 			}
 		}
 		transition.getScheduler().addAll(0, rest);
-		transition.getScheduler().addAll(0, tBefore.getScheduler());
+		transition.getScheduler().addAll(0, before.getScheduler());
 	}
 
 	/**
@@ -181,7 +182,7 @@ public class CycleScheduler extends AbstractCycleScheduler {
 	 * 
 	 * @param stmtIf
 	 *            'if' statement
-	 * @return
+	 * @return whether the 'if' needs a cycle break before its branches
 	 */
 	protected boolean isBreakRequired(StatementIf stmtIf) {
 		if (schedule.hasMultipleTransitions()) {
@@ -236,14 +237,13 @@ public class CycleScheduler extends AbstractCycleScheduler {
 		}
 	}
 
+	/** Actor property: the index of the FSM state where loop() starts, set when the task has a setup(). */
+	public static final String PROP_LOOP_STATE = "setup_loop_state";
+
 	/**
-	 * Schedules the 'setup' and then the 'loop' function for synchronous actors.
-	 * Note: Combinational actors use CombinationalScheduler instead.
-	 *
-	 * @param setup
-	 *            setup function
-	 * @param loop
-	 *            loop function
+	 * Schedules the 'setup' and then the 'loop' function for synchronous actors, ending each cycle where a
+	 * read or write needs a new clock. Combinational actors use CombinationalScheduler instead. A null
+	 * {@code setup} means the task has none.
 	 */
 	public void schedule(Variable setup, Variable loop) {
 		// visit setup
@@ -255,6 +255,11 @@ public class CycleScheduler extends AbstractCycleScheduler {
 		// capture loop's initial state BEFORE scheduling the body
 		// (scheduling may create new states via fence/reads, moving the current state forward)
 		State loopInitial = schedule.getTransition().getSource();
+		if (setup != null) {
+			// Where loop() starts, so a test harness can wait out the setup cycles
+			((Actor) schedule.getFsm().eContainer()).getProperties().addProperty(PROP_LOOP_STATE,
+					schedule.getFsm().getStates().indexOf(loopInitial));
+		}
 
 		// visit loop
 		if (loop != null) {
@@ -274,7 +279,7 @@ public class CycleScheduler extends AbstractCycleScheduler {
 	}
 
 	/**
-	 * TRAPS T77: a loop whose header follows a cycle boundary is entered through a cycle that does
+	 * A loop whose header follows a cycle boundary is entered through a cycle that does
 	 * nothing but its init (`i = 0`), because the header's test cannot read a register written in
 	 * the same cycle. `loop() { for (i = 0; i < 4; i++) o.write(i); }` was
 	 *
@@ -283,16 +288,16 @@ public class CycleScheduler extends AbstractCycleScheduler {
 	 * F: if (i &lt; 4) { o = i; i++; goto F } else goto S
 	 * </pre>
 	 *
-	 * The init is moved onto the edges that ENTER S instead (here F's exit edge becomes `else { i =
+	 * <p>The init is moved onto the edges that ENTER S instead (here F's exit edge becomes `else { i =
 	 * 0; goto F }`), so the header is reached with `i` already set: same values, same writes, one
 	 * clock less per loop entry. S is removed when nothing else reaches it; the FSM's initial state
 	 * keeps its init cycle for the entry out of reset.
 	 *
-	 * Only when the entry transition is ALL init: no guard, no port read/peek/write, and a body made
+	 * <p>Only when the entry transition is ALL init: no guard, no port read/peek/write, and a body made
 	 * only of scalar assignments and declarations (and the Enter/Leave of a parameterless call)
-	 * that read no port, array, struct member or function (see {@link #isPureScalar}). Appending such statements at the end of a predecessor's
-	 * body is sequential composition inside one cycle, which the back ends already implement for
-	 * any straight-line code. Anything else keeps its own cycle, as before.
+	 * that read no port, array, struct member or function (see {@link #isPureScalar}). Appending such
+	 * statements at the end of a predecessor's body is sequential composition inside one cycle, which
+	 * the back ends already implement for any straight-line code. Anything else keeps its own cycle.
 	 */
 	private void foldLoopEntries(FSM fsm) {
 		for (Transition entry : loopEntries) {
@@ -356,7 +361,7 @@ public class CycleScheduler extends AbstractCycleScheduler {
 			} else if (object instanceof Enter) {
 				// the loop is in a called function. A call WITHOUT parameters only marks lines, so it
 				// composes like two calls in one cycle do. Not one with parameters: Enter creates
-				// the parameters' IR locals itself, without the T220 declaration grouping
+				// the parameters' IR locals itself, without the declaration grouping
 				// VariablePromoter needs when the same Enter lands in two actions, and the second
 				// copy lost its store (`emit(k)` with `for (i = base; ...)`: the re-entry edge set
 				// `i` but never `base`, wrong values on every back end)
@@ -395,40 +400,34 @@ public class CycleScheduler extends AbstractCycleScheduler {
 				&& expr.getPropertyName() == null;
 	}
 
+	/**
+	 * Returns the last statement of {@code body} when it is an 'if' whose last branch is exactly one goto, or null.
+	 */
 	protected final StatementIf getIfWithGotos(EList<EObject> body) {
 		if (!body.isEmpty()) {
 			EObject last = body.get(body.size() - 1);
 			if (last instanceof StatementIf) {
-				StatementIf _if = (StatementIf) last;
+				StatementIf ifStmt = (StatementIf) last;
 				boolean hasGoto = false;
-				for (Branch branch : _if.getBranches()) {
+				for (Branch branch : ifStmt.getBranches()) {
 					Block branchBody = branch.getBody();
 					if (branchBody == null) {
-						// A parse error can leave a branch with NO body at all -- an `if`
-						// whose body failed to parse, which a reserved word used as a
-						// variable is enough to cause (`int<32> out = ...; if (out < 0)
-						// out = 0;`). This used to throw
-						// "Cannot invoke Block.getStmts() because Branch.getBody() is null"
-						// ABOVE the real diagnostic, naming the scheduler for what is one
-						// bad token in the source -- the same misdirection the null-name
-						// guards in IrBuilder remove, reached through a different route.
-						//
-						// A bodyless branch is definitively not "a branch that is exactly
-						// one goto", so the answer here is simply no.
+						// A parse error can leave a branch with NO body at all (a reserved word used
+						// as a variable is enough: `int<32> out = ...; if (out < 0) out = 0;`).
+						// Throwing here would print a scheduler error ABOVE the real diagnostic,
+						// naming the wrong layer for one bad token in the source.
+						// A bodyless branch is not "a branch that is exactly one goto": the
+						// answer is no.
 						hasGoto = false;
 						break;
 					}
 
 					List<Statement> stmts = branchBody.getStmts();
-					if (stmts.size() == 1 && stmts.get(0) instanceof StatementGoto) {
-						hasGoto = true;
-					} else {
-						hasGoto = false;
-					}
+					hasGoto = stmts.size() == 1 && stmts.get(0) instanceof StatementGoto;
 				}
 
 				if (hasGoto) {
-					return _if;
+					return ifStmt;
 				}
 			}
 		}
@@ -445,10 +444,10 @@ public class CycleScheduler extends AbstractCycleScheduler {
 				transition.getBody().add(stGoto);
 			} else {
 				// otherwise, add a "else" branch
-				Branch _branch = CgFactory.eINSTANCE.createBranch();
-				stIf.getBranches().add(_branch);
+				Branch newBranch = CgFactory.eINSTANCE.createBranch();
+				stIf.getBranches().add(newBranch);
 				Block block = CgFactory.eINSTANCE.createBlock();
-				_branch.setBody(block);
+				newBranch.setBody(block);
 				block.getStmts().add(stGoto);
 			}
 		}
@@ -458,21 +457,22 @@ public class CycleScheduler extends AbstractCycleScheduler {
 	 * Translates a multi-cycle if statement.
 	 * 
 	 * @param stmtIf
+	 *            an 'if' statement that spans several cycles
 	 */
 	protected void translateMultiCycleIf(StatementIf stmtIf) {
 		// must compute before any modification of the schedule
 		// if no break is required, we will include the 'before' transition
 		boolean breakRequired = isBreakRequired(stmtIf);
 
-		Transition tBefore = null;
+		Transition before = null;
 		State fork;
 
 		// updates fork
 		if (breakRequired) {
 			fork = schedule.fence();
 		} else {
-			tBefore = schedule.getTransition();
-			fork = tBefore.getSource();
+			before = schedule.getTransition();
+			fork = before.getSource();
 		}
 
 		IfBehavior behavior = new IfBehaviorMulti(schedule, fork);
@@ -485,7 +485,7 @@ public class CycleScheduler extends AbstractCycleScheduler {
 			Transition transition = schedule.getTransition();
 
 			if (!breakRequired) {
-				includePreamble(tBefore, transition);
+				includePreamble(before, transition);
 			}
 
 			// reverse previous conditions
@@ -510,9 +510,9 @@ public class CycleScheduler extends AbstractCycleScheduler {
 			schedule.visitBranch(this, branch);
 		}
 
-		// when no break is required, we must remove the 'tBefore' transition and action
+		// when no break is required, we must remove the 'before' transition and action
 		if (!breakRequired) {
-			schedule.getFsm().remove(tBefore);
+			schedule.getFsm().remove(before);
 		}
 
 		behavior.join(forkNode);
@@ -522,6 +522,7 @@ public class CycleScheduler extends AbstractCycleScheduler {
 	 * Translates a simple if statement (that does not span over multiple cycles).
 	 * 
 	 * @param stmtIf
+	 *            an 'if' statement that fits in one cycle
 	 */
 	protected void translateSimpleIf(StatementIf stmtIf) {
 		// don't actually associate any object when visiting branches
@@ -531,7 +532,7 @@ public class CycleScheduler extends AbstractCycleScheduler {
 		this.associate = false;
 
 		if (schedule.hasMultipleTransitions()) {
-			// TRAPS T136: after an `if` in which only some branches broke the cycle
+			// After an `if` in which only some branches broke the cycle
 			// (`if (c) { idle(3); }`, `if (c) { fence; }`), several transitions are open, and they
 			// ARE the current node's children. The join below clears the fork's children, so run
 			// on that node it wiped every open path: this `if`, everything after it and the
@@ -562,7 +563,7 @@ public class CycleScheduler extends AbstractCycleScheduler {
 		Node fork = behavior.fork();
 		for (Branch branch : stmtIf.getBranches()) {
 			behavior.startBranch(fork);
-			schedule.visitSimpleBranch(this, branch); // T45 option C
+			schedule.visitSimpleBranch(this, branch);
 		}
 		behavior.join(fork);
 	}

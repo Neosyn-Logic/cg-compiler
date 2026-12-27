@@ -9,12 +9,12 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -29,12 +29,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T206: a design's own stream output -- generated with nothing in the project consuming it -- must
+ * A design's own stream output -- generated with nothing in the project consuming it -- must
  * hold its value until a standard valid/ready consumer takes it. It kept the registered stall path and a
  * one-line relay lost 77 of 79 values against tools/qa/repro/T206/tb_relay.v, a consumer whose ready is
  * 1,1,0,0,0,... Two shapes: a task generated alone, and a root network whose output an inner task drives.
@@ -61,7 +60,8 @@ public class RootStreamOutputTests {
 		try {
 			Files.createDirectories(project.resolve("src/t206"));
 			writeUtf8(project.resolve(".project"),
-					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t206</name></projectDescription>\n");
+					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+							+ "<projectDescription><name>t206</name></projectDescription>\n");
 			// ALONE in its project: nothing else may consume the output
 			Files.copy(fixtures.resolve(top + ".cg"), project.resolve("src/t206/" + top + ".cg"));
 			Path out = project.resolve("out");

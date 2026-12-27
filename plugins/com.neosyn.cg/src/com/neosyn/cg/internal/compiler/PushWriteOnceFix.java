@@ -6,20 +6,10 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.internal.compiler;
 
 import static com.neosyn.cg.CgConstants.NAME_LOOP;
-
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.xtext.EcoreUtil2;
-import org.eclipse.xtext.nodemodel.ICompositeNode;
-import org.eclipse.xtext.nodemodel.INode;
-import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Block;
@@ -29,10 +19,19 @@ import com.neosyn.cg.cg.StatementWrite;
 import com.neosyn.cg.cg.Task;
 import com.neosyn.cg.cg.TypeDecl;
 import com.neosyn.cg.cg.Variable;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.xtext.EcoreUtil2;
+import org.eclipse.xtext.nodemodel.ICompositeNode;
+import org.eclipse.xtext.nodemodel.INode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 
 /**
- * TRAPS T227, the quick fix for {@link PushInputMissedCheck}: rewrite every write of one port in
- * {@code loop()} into "decide in a local, write once at the end" --
+ * The quick fix for {@link PushInputMissedCheck}: rewrite every write of one port in
+ * {@code loop()} into "decide in a local, write once at the end", as sketched here.
  *
  * <pre>
  * bool b_send = false;       // first statements of loop()
@@ -41,7 +40,7 @@ import com.neosyn.cg.cg.Variable;
  * if (b_send) { b.write(b_value); }  // last statement of loop()
  * </pre>
  *
- * The value is evaluated where the write was, so a `x.read()` in it stays in its branch. If two
+ * <p>The value is evaluated where the write was, so a `x.read()` in it stays in its branch. If two
  * writes run in one pass the rewrite keeps the LAST value (the original wrote both, over two
  * cycles) -- the fix's title says it assumes at most one write per pass.
  *
@@ -54,7 +53,10 @@ public final class PushWriteOnceFix {
 
 	/** One text replacement, in 0-based LSP line/character positions. */
 	public static final class Edit {
-		public final int startLine, startChar, endLine, endChar;
+		public final int startLine;
+		public final int startChar;
+		public final int endLine;
+		public final int endChar;
 		public final String text;
 
 		Edit(int startLine, int startChar, int endLine, int endChar, String text) {
@@ -221,13 +223,15 @@ public final class PushWriteOnceFix {
 	}
 
 	private static Edit replace(String src, int from, int to, String text) {
-		int[] a = position(src, from), b = position(src, to);
+		int[] a = position(src, from);
+		int[] b = position(src, to);
 		return new Edit(a[0], a[1], b[0], b[1], text);
 	}
 
 	/** 0-based {line, character} of {@code offset}. */
 	private static int[] position(String src, int offset) {
-		int line = 0, lineStart = 0;
+		int line = 0;
+		int lineStart = 0;
 		for (int i = 0; i < offset && i < src.length(); i++) {
 			if (src.charAt(i) == '\n') {
 				line++;

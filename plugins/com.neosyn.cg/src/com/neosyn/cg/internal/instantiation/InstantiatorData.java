@@ -9,7 +9,19 @@
 
 package com.neosyn.cg.internal.instantiation;
 
+import static com.neosyn.core.util.DebugLogger.Category.IR;
+
+import com.neosyn.cg.CgUtil;
+import com.neosyn.cg.cg.CgEntity;
+import com.neosyn.cg.cg.Inst;
+import com.neosyn.cg.cg.Network;
+import com.neosyn.cg.cg.Variable;
+import com.neosyn.core.util.DebugLogger;
+import com.neosyn.models.dpn.Entity;
+import com.neosyn.models.dpn.Port;
+import com.neosyn.models.ir.Var;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -17,37 +29,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-
+import java.util.TreeMap;
+import java.util.function.BiConsumer;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.xtext.EcoreUtil2;
 
-import com.neosyn.cg.CgUtil;
-import com.neosyn.cg.cg.CgEntity;
-import com.neosyn.cg.cg.Inst;
-import com.neosyn.cg.cg.Network;
-import com.neosyn.cg.cg.Variable;
-import com.neosyn.models.dpn.Entity;
-import com.neosyn.core.util.DebugLogger;
-import static com.neosyn.core.util.DebugLogger.Category.IR;
-
 /**
- * This class contains data used by the instantiator and defines methods to access it.
- * 
+ * The data the instantiator builds up: the mappings between source entities and IR entities, between source
+ * objects and IR objects, and the ports an aggregate or built-in port was flattened into.
  */
 public class InstantiatorData {
 
 	private Map<Entity, Map<Object, EObject>> mapCxToIr;
 
-	/**
-	 * map Cx entity -> IR entity
-	 */
+	/** Maps a source entity to its IR entity. */
 	private Map<CgEntity, Entity> mapEntities;
 
-	/**
-	 * map (Cx entity, instantiation context) -> IR entity
-	 */
+	/** Maps a source entity and an instantiation context to the specialised IR entity. */
 	private Map<CgEntity, Map<InstantiationContext, Entity>> mapSpecialized;
 
 	private Map<URI, CgEntity> uriMap;
@@ -56,15 +56,15 @@ public class InstantiatorData {
 	 * Map for built-in entity port mappings.
 	 * Key: DPN (parent network), Value: Map of "instanceName.portName" -> Port
 	 */
-	private Map<Entity, Map<String, com.neosyn.models.dpn.Port>> builtinPortMappings;
+	private Map<Entity, Map<String, Port>> builtinPortMappings;
 
 	/**
-	 * Struct-typed ports flattened to N scalar field ports (Tier 2.2).
+	 * Struct-typed ports flattened to N scalar field ports.
 	 * Key: IR entity, Value: (struct port Variable -> ordered field-name -> IR Port).
 	 * The inner map is a LinkedHashMap so iteration follows struct field
 	 * declaration order (deterministic for IrPathDriftTests).
 	 */
-	private Map<Entity, Map<Variable, Map<String, com.neosyn.models.dpn.Port>>> structPortMap;
+	private Map<Entity, Map<Variable, Map<String, Port>>> structPortMap;
 
 	/**
 	 * Element ports of each ARRAY port, per entity (port variable -> element
@@ -73,17 +73,18 @@ public class InstantiatorData {
 	 * a non-null struct lookup, and an array port must not be mistaken for a
 	 * struct (their handshake rules differ -- see IInstantiator#putArrayPort).
 	 */
-	private Map<Entity, Map<Variable, java.util.List<com.neosyn.models.dpn.Port>>> arrayPortMap;
+	private Map<Entity, Map<Variable, List<Port>>> arrayPortMap;
 
 	/**
 	 * Struct-typed STATE variables flattened to N scalar field state Vars
-	 * (bug #11). Key: IR entity, Value: (struct state Variable -> ordered
+	 * Key: IR entity, Value: (struct state Variable -> ordered
 	 * field-name -> IR Var). Mirrors {@link #structPortMap} for ports;
 	 * consumed by {@code ActorBuilder}, which imports these into IrBuilder's
 	 * {@code structFieldMap} so `state.field` access resolves like a local.
 	 */
-	private Map<Entity, Map<Variable, Map<String, com.neosyn.models.ir.Var>>> structStateMap;
+	private Map<Entity, Map<Variable, Map<String, Var>>> structStateMap;
 
+	/** Creates empty data. */
 	public InstantiatorData() {
 		mapCxToIr = new HashMap<>();
 		mapEntities = new HashMap<>();
@@ -151,13 +152,14 @@ public class InstantiatorData {
 	public Iterable<Entity> getEntities(CgEntity cxEntity) {
 		Objects.requireNonNull(cxEntity, "cxEntity must not be null in getEntities");
 
-		String cxName = cxEntity.getName() != null ? cxEntity.getName() : "(anonymous:" + cxEntity.getClass().getSimpleName() + ")";
-		DebugLogger.log(IR, "[InstantiatorData] getEntities called for: " + cxName + " (hashCode=" + System.identityHashCode(cxEntity) + ")");
+		String cxName = displayName(cxEntity);
+		DebugLogger.log(IR, "[InstantiatorData] getEntities called for: " + cxName + " (hashCode="
+				+ System.identityHashCode(cxEntity) + ")");
 		DebugLogger.log(IR, "[InstantiatorData]   mapEntities keys: " + mapEntities.size());
 		DebugLogger.log(IR, "[InstantiatorData]   mapSpecialized keys: " + mapSpecialized.size());
 		for (CgEntity key : mapSpecialized.keySet()) {
-			String keyName = key.getName() != null ? key.getName() : "(anonymous:" + key.getClass().getSimpleName() + ")";
-			DebugLogger.log(IR, "[InstantiatorData]     specialized key: " + keyName + " (hashCode=" + System.identityHashCode(key) + ")");
+			DebugLogger.log(IR, "[InstantiatorData]     specialized key: " + displayName(key) + " (hashCode="
+					+ System.identityHashCode(key) + ")");
 		}
 
 		List<Entity> entities = new ArrayList<>();
@@ -180,6 +182,23 @@ public class InstantiatorData {
 	}
 
 	/**
+	 * Returns all Cx-to-IR entity mappings.
+	 * Used for looking up entities by name when the Cx entity is not available.
+	 *
+	 * @return the map of Cx entities to IR entities
+	 */
+	public Map<CgEntity, Entity> getEntities() {
+		return mapEntities;
+	}
+
+	private static String displayName(CgEntity cxEntity) {
+		if (cxEntity.getName() != null) {
+			return cxEntity.getName();
+		}
+		return "(anonymous:" + cxEntity.getClass().getSimpleName() + ")";
+	}
+
+	/**
 	 * Returns the IR entity that is currently associated with the given Cx instantiable.
 	 * 
 	 * @param instantiable
@@ -191,15 +210,9 @@ public class InstantiatorData {
 	}
 
 	/**
-	 * Returns all Cx-to-IR entity mappings.
-	 * Used for looking up entities by name when the Cx entity is not available.
-	 *
-	 * @return the map of Cx entities to IR entities
+	 * Returns the IR object mapped to the given source object in the given IR entity, falling back to the
+	 * entities that contain it, or null.
 	 */
-	public Map<CgEntity, Entity> getEntities() {
-		return mapEntities;
-	}
-
 	public <T extends EObject> T getMapping(Entity entity, Object cxObj) {
 		Objects.requireNonNull(entity, "entity must not be null in getMapping");
 
@@ -247,7 +260,7 @@ public class InstantiatorData {
 	 *         if the same context object recurs, which it does not)
 	 */
 	public Iterable<Entity> getAllSpecializedEntities() {
-		java.util.List<Entity> all = new java.util.ArrayList<>();
+		List<Entity> all = new ArrayList<>();
 		for (Map<InstantiationContext, Entity> byCtx : mapSpecialized.values()) {
 			all.addAll(byCtx.values());
 		}
@@ -265,7 +278,7 @@ public class InstantiatorData {
 	 * @param consumer
 	 *            receives (template cx entity, specialized IR entity)
 	 */
-	public void forEachSpecialization(java.util.function.BiConsumer<CgEntity, Entity> consumer) {
+	public void forEachSpecialization(BiConsumer<CgEntity, Entity> consumer) {
 		for (Map.Entry<CgEntity, Map<InstantiationContext, Entity>> e : mapSpecialized.entrySet()) {
 			for (Entity entity : e.getValue().values()) {
 				consumer.accept(e.getKey(), entity);
@@ -307,15 +320,15 @@ public class InstantiatorData {
 	}
 
 	/**
-	 * Registers one flattened field port of a struct-typed port (Tier 2.2).
+	 * Registers one flattened field port of a struct-typed port.
 	 * Fields must be registered in struct declaration order to keep the inner
 	 * map's iteration deterministic.
 	 */
 	public void putStructPort(Entity entity, Variable portVar, String fieldName,
-			com.neosyn.models.dpn.Port port) {
-		Map<Variable, Map<String, com.neosyn.models.dpn.Port>> byVar =
+			Port port) {
+		Map<Variable, Map<String, Port>> byVar =
 				structPortMap.computeIfAbsent(entity, e -> new HashMap<>());
-		Map<String, com.neosyn.models.dpn.Port> byField =
+		Map<String, Port> byField =
 				byVar.computeIfAbsent(portVar, v -> new LinkedHashMap<>());
 		byField.put(fieldName, port);
 	}
@@ -324,9 +337,9 @@ public class InstantiatorData {
 	 * Returns the ordered field-name -> IR Port map for a struct-typed port,
 	 * or null if {@code portVar} is not a flattened struct port on {@code entity}.
 	 */
-	public Map<String, com.neosyn.models.dpn.Port> getStructPortFields(Entity entity,
+	public Map<String, Port> getStructPortFields(Entity entity,
 			Variable portVar) {
-		Map<Variable, Map<String, com.neosyn.models.dpn.Port>> byVar = structPortMap.get(entity);
+		Map<Variable, Map<String, Port>> byVar = structPortMap.get(entity);
 		return byVar == null ? null : byVar.get(portVar);
 	}
 
@@ -335,11 +348,11 @@ public class InstantiatorData {
 	 * in ascending index order so the list index IS the port index.
 	 */
 	public void putArrayPort(Entity entity, Variable portVar, int index,
-			com.neosyn.models.dpn.Port port) {
-		Map<Variable, java.util.List<com.neosyn.models.dpn.Port>> byVar =
+			Port port) {
+		Map<Variable, List<Port>> byVar =
 				arrayPortMap.computeIfAbsent(entity, e -> new HashMap<>());
-		java.util.List<com.neosyn.models.dpn.Port> elements =
-				byVar.computeIfAbsent(portVar, v -> new java.util.ArrayList<>());
+		List<Port> elements =
+				byVar.computeIfAbsent(portVar, v -> new ArrayList<>());
 		while (elements.size() <= index) {
 			elements.add(null);
 		}
@@ -350,30 +363,30 @@ public class InstantiatorData {
 	 * Returns the index-ordered element ports of an array port, or null if
 	 * {@code portVar} is not an array port on {@code entity}.
 	 */
-	public java.util.List<com.neosyn.models.dpn.Port> getArrayPortElements(Entity entity,
+	public List<Port> getArrayPortElements(Entity entity,
 			Variable portVar) {
-		Map<Variable, java.util.List<com.neosyn.models.dpn.Port>> byVar = arrayPortMap.get(entity);
+		Map<Variable, List<Port>> byVar = arrayPortMap.get(entity);
 		return byVar == null ? null : byVar.get(portVar);
 	}
 
 	/**
 	 * The struct- and array-typed ports of {@code entity} by their DECLARED name, each with its leaf IR
 	 * ports in order (struct fields in declaration order, array elements by index). Empty when the
-	 * entity has none. T265: named wiring and the connectivity messages speak of `d`, never `d$len`.
+	 * entity has none. Named wiring and the connectivity messages speak of `d`, never `d$len`.
 	 */
-	public Map<String, java.util.List<com.neosyn.models.dpn.Port>> getAggregatePorts(Entity entity) {
-		Map<String, java.util.List<com.neosyn.models.dpn.Port>> result = new java.util.TreeMap<>();
-		Map<Variable, Map<String, com.neosyn.models.dpn.Port>> structs = structPortMap.get(entity);
+	public Map<String, List<Port>> getAggregatePorts(Entity entity) {
+		Map<String, List<Port>> result = new TreeMap<>();
+		Map<Variable, Map<String, Port>> structs = structPortMap.get(entity);
 		if (structs != null) {
-			for (Map.Entry<Variable, Map<String, com.neosyn.models.dpn.Port>> e : structs.entrySet()) {
-				result.put(e.getKey().getName(), new java.util.ArrayList<>(e.getValue().values()));
+			for (Map.Entry<Variable, Map<String, Port>> e : structs.entrySet()) {
+				result.put(e.getKey().getName(), new ArrayList<>(e.getValue().values()));
 			}
 		}
-		Map<Variable, java.util.List<com.neosyn.models.dpn.Port>> arrays = arrayPortMap.get(entity);
+		Map<Variable, List<Port>> arrays = arrayPortMap.get(entity);
 		if (arrays != null) {
-			for (Map.Entry<Variable, java.util.List<com.neosyn.models.dpn.Port>> e : arrays.entrySet()) {
-				java.util.List<com.neosyn.models.dpn.Port> leaves = new java.util.ArrayList<>();
-				for (com.neosyn.models.dpn.Port port : e.getValue()) {
+			for (Map.Entry<Variable, List<Port>> e : arrays.entrySet()) {
+				List<Port> leaves = new ArrayList<>();
+				for (Port port : e.getValue()) {
 					if (port != null) {
 						leaves.add(port);
 					}
@@ -386,14 +399,14 @@ public class InstantiatorData {
 
 	/**
 	 * Registers one flattened leaf field Var of a struct-typed STATE variable
-	 * (bug #11). Fields are registered in struct declaration order so the inner
+	 * Fields are registered in struct declaration order so the inner
 	 * map's iteration stays deterministic (for IrPathDriftTests).
 	 */
 	public void putStructStateField(Entity entity, Variable structVar, String fieldName,
-			com.neosyn.models.ir.Var var) {
-		Map<Variable, Map<String, com.neosyn.models.ir.Var>> byVar =
+			Var var) {
+		Map<Variable, Map<String, Var>> byVar =
 				structStateMap.computeIfAbsent(entity, e -> new HashMap<>());
-		Map<String, com.neosyn.models.ir.Var> byField =
+		Map<String, Var> byField =
 				byVar.computeIfAbsent(structVar, v -> new LinkedHashMap<>());
 		byField.put(fieldName, var);
 	}
@@ -403,9 +416,9 @@ public class InstantiatorData {
 	 * given entity, or an empty map. Consumed by {@code ActorBuilder} to seed
 	 * its {@code structFieldMap}.
 	 */
-	public Map<Variable, Map<String, com.neosyn.models.ir.Var>> getStructStateVars(Entity entity) {
-		Map<Variable, Map<String, com.neosyn.models.ir.Var>> byVar = structStateMap.get(entity);
-		return byVar == null ? java.util.Collections.emptyMap() : byVar;
+	public Map<Variable, Map<String, Var>> getStructStateVars(Entity entity) {
+		Map<Variable, Map<String, Var>> byVar = structStateMap.get(entity);
+		return byVar == null ? Collections.emptyMap() : byVar;
 	}
 
 	/**
@@ -416,8 +429,8 @@ public class InstantiatorData {
 	 * @param portKey the key in format "instanceName.portName" (e.g., "line1.q")
 	 * @param port the IR Port from the built-in entity
 	 */
-	public void putBuiltinPortMapping(Entity dpn, String portKey, com.neosyn.models.dpn.Port port) {
-		Map<String, com.neosyn.models.dpn.Port> map = builtinPortMappings.get(dpn);
+	public void putBuiltinPortMapping(Entity dpn, String portKey, Port port) {
+		Map<String, Port> map = builtinPortMappings.get(dpn);
 		if (map == null) {
 			map = new HashMap<>();
 			builtinPortMappings.put(dpn, map);
@@ -432,8 +445,8 @@ public class InstantiatorData {
 	 * @param portKey the key in format "instanceName.portName" (e.g., "line1.q")
 	 * @return the IR Port, or null if not found
 	 */
-	public com.neosyn.models.dpn.Port getBuiltinPortMapping(Entity dpn, String portKey) {
-		Map<String, com.neosyn.models.dpn.Port> map = builtinPortMappings.get(dpn);
+	public Port getBuiltinPortMapping(Entity dpn, String portKey) {
+		Map<String, Port> map = builtinPortMappings.get(dpn);
 		if (map == null) {
 			return null;
 		}
@@ -442,8 +455,10 @@ public class InstantiatorData {
 
 	/**
 	 * Removes info about all specialized entities that can be reached from the given entity.
-	 * 
+	 *
 	 * @param cxEntity
+	 *            the entity whose specialisations are removed; may be null
+	 * @return the contexts of the removed specialisations
 	 */
 	public Iterable<InstantiationContext> removeSpecialized(CgEntity cxEntity) {
 		List<InstantiationContext> contexts = new ArrayList<>();
@@ -454,8 +469,8 @@ public class InstantiatorData {
 		Set<CgEntity> entities = new LinkedHashSet<>();
 		collectEntities(entities, cxEntity);
 
-		for (CgEntity aCxEntity : entities) {
-			Map<InstantiationContext, Entity> map = mapSpecialized.remove(aCxEntity);
+		for (CgEntity reachable : entities) {
+			Map<InstantiationContext, Entity> map = mapSpecialized.remove(reachable);
 			if (map != null) {
 				contexts.addAll(map.keySet());
 				mapCxToIr.keySet().removeAll(map.values());
@@ -465,14 +480,17 @@ public class InstantiatorData {
 		return contexts;
 	}
 
+	/**
+	 * Records that the IR entity is the translation of the source entity, for the given context (null when the
+	 * entity is not specialised).
+	 */
 	public void updateMapping(CgEntity cxEntity, Entity entity, InstantiationContext ctx) {
 		Objects.requireNonNull(cxEntity, "cxEntity must not be null in updateMapping");
 
-		String cxName = cxEntity.getName() != null ? cxEntity.getName() : "(anonymous:" + cxEntity.getClass().getSimpleName() + ")";
 		String entityName = entity.getName() != null ? entity.getName() : "(anonymous IR)";
-		DebugLogger.log(IR, "[InstantiatorData] updateMapping called: cxEntity=" + cxName +
-			" (hashCode=" + System.identityHashCode(cxEntity) + "), entity=" + entityName +
-			", ctx=" + (ctx != null ? ctx.getName() : "null"));
+		DebugLogger.log(IR, "[InstantiatorData] updateMapping called: cxEntity=" + displayName(cxEntity)
+				+ " (hashCode=" + System.identityHashCode(cxEntity) + "), entity=" + entityName
+				+ ", ctx=" + (ctx != null ? ctx.getName() : "null"));
 
 		URI uri = EcoreUtil.getURI(cxEntity);
 		CgEntity oldEntity = uriMap.get(uri);

@@ -9,14 +9,12 @@
 
 package com.neosyn.models.graph.visit;
 
-import java.util.List;
-import java.util.ListIterator;
-
-import org.eclipse.emf.ecore.EReference;
-
 import com.neosyn.models.graph.Edge;
 import com.neosyn.models.graph.GraphPackage;
 import com.neosyn.models.graph.Vertex;
+import java.util.List;
+import java.util.ListIterator;
+import org.eclipse.emf.ecore.EReference;
 
 /**
  * This class defines Depth-First Search (DFS) for a graph.
@@ -27,7 +25,7 @@ public class DFS extends Ordering {
 	private boolean containsCycle = false;
 
 	/**
-	 * current number. Starts at one.
+	 * Current number. Starts at one.
 	 */
 	private int num = 1;
 
@@ -66,7 +64,7 @@ public class DFS extends Ordering {
 	 * 
 	 * @param vertex
 	 *            a vertex
-	 * @see {@link #DFS(Vertex, boolean)}
+	 * @see #DFS(Vertex, boolean)
 	 */
 	public DFS(Vertex vertex) {
 		this(vertex, false);

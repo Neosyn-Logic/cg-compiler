@@ -12,15 +12,6 @@ package com.neosyn.cg.internal;
 import static com.neosyn.cg.cg.CgFactory.eINSTANCE;
 import static org.eclipse.emf.ecore.util.EcoreUtil.resolveAll;
 
-import java.math.BigInteger;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map.Entry;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
-
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.cg.cg.CgType;
@@ -30,16 +21,21 @@ import com.neosyn.cg.cg.ExpressionCast;
 import com.neosyn.cg.cg.ExpressionInteger;
 import com.neosyn.cg.cg.ExpressionUnary;
 import com.neosyn.cg.cg.ExpressionVariable;
+import com.neosyn.cg.cg.Named;
 import com.neosyn.cg.cg.StatementAssign;
 import com.neosyn.cg.cg.StatementGoto;
 import com.neosyn.cg.cg.TypeDecl;
 import com.neosyn.cg.cg.VarRef;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.models.dpn.State;
+import java.math.BigInteger;
+import java.util.List;
+import java.util.Map.Entry;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil.Copier;
 
 /**
  * This class defines methods to manipulate the AST.
- * 
  */
 public class AstUtil {
 
@@ -79,10 +75,6 @@ public class AstUtil {
 
 	/**
 	 * Creates an assign statement.
-	 * 
-	 * @param variable
-	 * @param value
-	 * @return
 	 */
 	public static StatementAssign assign(Variable variable, CgExpression value) {
 		StatementAssign assign = eINSTANCE.createStatementAssign();
@@ -92,9 +84,16 @@ public class AstUtil {
 		return assign;
 	}
 
-	public static <T extends EObject> T copy(T eObject) {
+	/**
+	 * Returns a deep copy of {@code object}, with its references and adapters copied too.
+	 *
+	 * @param <T> the type of the object
+	 * @param object the element to copy
+	 * @return the copy
+	 */
+	public static <T extends EObject> T copy(T object) {
 		Copier copier = new Copier();
-		EObject result = copier.copy(eObject);
+		EObject result = copier.copy(object);
 		copier.copyReferences();
 
 		addAdapters(copier);
@@ -102,21 +101,6 @@ public class AstUtil {
 		@SuppressWarnings("unchecked")
 		T t = (T) result;
 		return t;
-	}
-
-	private static <T extends EObject> Collection<T> copyAll(Collection<? extends T> eObjects) {
-		Copier copier = new Copier();
-		Collection<T> result = new ArrayList<>(eObjects.size());
-		for (EObject eObject : eObjects) {
-			@SuppressWarnings("unchecked")
-			T copy = (T) copier.copy(eObject);
-			result.add(copy);
-		}
-
-		copier.copyReferences();
-		addAdapters(copier);
-
-		return result;
 	}
 
 	/**
@@ -133,14 +117,14 @@ public class AstUtil {
 		return copy(expression);
 	}
 
-	private static CgExpression createArithmetic(Variable variable, List<CgExpression> indexes,
-			String op, CgExpression value) {
+	/** {@code (T) (target op value)}: the value `target op= value` assigns, T being the target's declared type. */
+	private static CgExpression createArithmetic(ExpressionVariable target, String op, CgExpression value) {
 		ExpressionBinary exprBin = eINSTANCE.createExpressionBinary();
 
-		ExpressionVariable left = expr(variable);
-		if (!indexes.isEmpty()) {
-			left.getIndexes().addAll(copyAll(indexes));
-		}
+		// The left side reads exactly what is written: the whole path, `ps[i].x` as much as `x`. A copy has
+		// no node model to resolve its references from, so they are resolved first.
+		resolveAll(target);
+		ExpressionVariable left = copy(target);
 
 		exprBin.setLeft(left);
 		exprBin.setOperator(op);
@@ -148,10 +132,19 @@ public class AstUtil {
 
 		// add cast
 		ExpressionCast cast = eINSTANCE.createExpressionCast();
-		CgType type = copy(CgUtil.getType(variable));
+		CgType type = copy(CgUtil.getType(writtenVariable(target)));
 		cast.setType(type);
 		cast.setExpression(exprBin);
 		return cast;
+	}
+
+	/** The variable or struct field an assignment target writes: the last member, else the referenced one. */
+	private static Variable writtenVariable(ExpressionVariable target) {
+		List<Named> members = target.getMembers();
+		if (members.isEmpty()) {
+			return target.getSource().getVariable();
+		}
+		return (Variable) members.get(members.size() - 1);
 	}
 
 	/**
@@ -219,32 +212,35 @@ public class AstUtil {
 	 */
 	public static CgExpression getAssignValue(StatementAssign assign) {
 		String op = assign.getOp();
-		Variable variable = assign.getTarget().getSource().getVariable();
-		List<CgExpression> indexes = assign.getTarget().getIndexes();
 		CgExpression value = assign.getValue();
 		if (value == null) {
 			// handle post-decrement/increment
 			if ("++".equals(op)) {
-				value = createArithmetic(variable, indexes, "+", expr(1));
-			} else if ("--".equals(op)) {
-				value = createArithmetic(variable, indexes, "-", expr(1));
+				return createArithmetic(assign.getTarget(), "+", expr(1));
 			}
-		} else {
-			// compound op
-			if (op.length() > 1) {
-				// resolve value now, because proxies in "value" can't be
-				// resolved by Xtext since no node model is attached to the AST
-				// nodes created
-				resolveAll(value);
+			return "--".equals(op) ? createArithmetic(assign.getTarget(), "-", expr(1)) : null;
+		}
 
-				String binOp = op.substring(0, op.length() - 1);
-				value = createArithmetic(variable, indexes, binOp, value);
-			}
+		// compound op
+		if (op.length() > 1) {
+			// resolve value now, because proxies in "value" can't be
+			// resolved by Xtext since no node model is attached to the AST
+			// nodes created
+			resolveAll(value);
+
+			String binOp = op.substring(0, op.length() - 1);
+			return createArithmetic(assign.getTarget(), binOp, value);
 		}
 
 		return value;
 	}
 
+	/**
+	 * Creates a goto statement.
+	 *
+	 * @param target the state to go to
+	 * @return the new statement
+	 */
 	public static StatementGoto gotoState(State target) {
 		StatementGoto stmtGoto = eINSTANCE.createStatementGoto();
 		stmtGoto.setTarget(target);
@@ -260,9 +256,6 @@ public class AstUtil {
 
 	/**
 	 * Returns <code>!expression</code>.
-	 * 
-	 * @param expression
-	 * @return
 	 */
 	public static CgExpression not(CgExpression expression) {
 		if (expression instanceof ExpressionUnary) {
@@ -280,9 +273,6 @@ public class AstUtil {
 
 	/**
 	 * Returns <code>expression != 0</code>.
-	 * 
-	 * @param expression
-	 * @return
 	 */
 	public static ExpressionBinary notZero(CgExpression expr) {
 		ExpressionBinary cmp = eINSTANCE.createExpressionBinary();

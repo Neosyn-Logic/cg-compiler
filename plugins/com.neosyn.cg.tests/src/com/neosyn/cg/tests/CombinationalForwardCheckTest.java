@@ -15,14 +15,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import java.util.List;
-
-import org.eclipse.xtext.testing.InjectWith;
-import org.eclipse.xtext.testing.XtextRunner;
-import org.eclipse.xtext.testing.util.ParseHelper;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-
 import com.google.inject.Inject;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgEntity;
@@ -35,9 +27,15 @@ import com.neosyn.cg.internal.compiler.CombinationalForwardCheck;
 import com.neosyn.cg.internal.scheduler.CombinationalScheduler;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.Entity;
+import java.util.List;
+import org.eclipse.xtext.testing.InjectWith;
+import org.eclipse.xtext.testing.XtextRunner;
+import org.eclipse.xtext.testing.util.ParseHelper;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
- * TRAPS T160: a combinational task that forwards a handshaked input without `available` presents
+ * A combinational task that forwards a handshaked input without `available` presents
  * its output as valid every cycle -- the Ethernet MAC's ReceiveData did, and no frame ever got
  * through (T158). The warning, its line, and the shapes that must stay silent.
  */

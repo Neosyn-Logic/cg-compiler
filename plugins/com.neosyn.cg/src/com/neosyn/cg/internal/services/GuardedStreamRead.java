@@ -14,16 +14,6 @@ import static com.neosyn.cg.CgConstants.NAME_LOOP_DEPRECATED;
 import static com.neosyn.cg.CgConstants.PROP_AVAILABLE;
 import static com.neosyn.cg.CgConstants.PROP_READ;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.xtext.EcoreUtil2;
-
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Block;
 import com.neosyn.cg.cg.Branch;
@@ -42,6 +32,14 @@ import com.neosyn.cg.cg.Task;
 import com.neosyn.cg.cg.TypeDecl;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.models.dpn.InterfaceType;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.xtext.EcoreUtil2;
 
 /**
  * T45 option C step 3.1 + 3.2: when a STREAM read guarded by its own {@code available()} may stay inside
@@ -76,7 +74,10 @@ public final class GuardedStreamRead {
 	private GuardedStreamRead() {
 	}
 
-	/** Whether a read of {@code port} in {@code branch} (whose condition has {@code port.available()} as a conjunct) stays in the if. */
+	/**
+	 * Whether a read of {@code port} in {@code branch} (whose condition has {@code port.available()} as a
+	 * conjunct) stays in the if.
+	 */
 	public static boolean accepts(Branch branch, Variable port) {
 		if (!isScalarStreamInput(port) || !armQualifies(branch, port)) {
 			return false;
@@ -178,7 +179,10 @@ public final class GuardedStreamRead {
 		return false;
 	}
 
-	/** Whether {@code stmt} may change one of {@code stateVars}: it assigns one, or calls a function with side effects. */
+	/**
+	 * Whether {@code stmt} may change one of {@code stateVars}: it assigns one, or calls a function with side
+	 * effects.
+	 */
 	private static boolean touches(EObject stmt, Set<Variable> stateVars) {
 		for (Iterator<EObject> it = EcoreUtil2.eAll(stmt); it.hasNext();) {
 			EObject o = it.next();
@@ -210,7 +214,9 @@ public final class GuardedStreamRead {
 				continue;
 			}
 			ExpressionVariable v = (ExpressionVariable) o;
-			if (!PROP_READ.equals(v.getPropertyName()) || v.getSource() == null || v.getSource().getVariable() != port) {
+			boolean readsThePort = PROP_READ.equals(v.getPropertyName()) && v.getSource() != null
+					&& v.getSource().getVariable() == port;
+			if (!readsThePort) {
 				continue;
 			}
 			if (v.eContainer() instanceof StatementAssign && ((StatementAssign) v.eContainer()).getTarget() == v) {

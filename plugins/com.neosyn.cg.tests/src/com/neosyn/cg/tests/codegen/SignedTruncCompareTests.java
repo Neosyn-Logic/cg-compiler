@@ -9,12 +9,12 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
 import java.io.File;
 import java.io.IOException;
@@ -27,12 +27,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T209: a signed value narrowed by the Verilog back end must stay signed where signedness matters.
+ * A signed value narrowed by the Verilog back end must stay signed where signedness matters.
  *
  * <p>The back end narrows a wider signed temporary with a part-select, {@code v[4 : 0]}, and a Verilog
  * part-select is ALWAYS unsigned. Compared with a signed literal, the whole comparison became unsigned:
@@ -61,17 +60,21 @@ public class SignedTruncCompareTests {
 			+ "network SignedCmpTop {\n"
 			+ "    properties { test: { terminate: \"mon.finished\" } }\n"
 			+ "    dut = new SignedCmp();\n"
-			+ "    drv = new task { out push u4 a; u2 i; void loop() { if (i < 3) { a.write(i == 0 ? 1 : i == 1 ? 4 : 12); i = (u2) (i + 1); } } };\n"
+			+ "    drv = new task { out push u4 a; u2 i; void loop() { if (i < 3) { a.write(i == 0 ? 1 : i == 1 ? 4 "
+			+ ": 12); i = (u2) (i + 1); } } };\n"
 			+ "    mon = new task {\n"
 			+ "        in push bool neg; in push bool pos; in push bool far; in push bool same;\n"
 			+ "        bool finished; bool bad; u2 i;\n"
 			+ "        void loop() {\n"
 			+ "            bool n = neg.read(); bool p = pos.read(); bool f = far.read(); bool s = same.read();\n"
 			+ "            if (!finished) {\n"
-			+ "                // x = 1: b = -6, r = -19 | x = 4: b = 0, r = -16 | x = 12: b = 16 -> -16 in int<5>, r = -8\n"
+			+ "                // x = 1: b = -6, r = -19 | x = 4: b = 0, r = -16 | x = 12: b = 16 -> -16 in int<5>, "
+			+ "r = -8\n"
 			+ "                bool en = i != 1; bool ep = false; bool ef = i == 2; bool es = i == 0;\n"
-			+ "                if (n != en || p != ep || f != ef || s != es) { bad = true; print(\"T209 wrong at \", i, \"\\n\"); }\n"
-			+ "                if (i == 2) { print(\"T209 done bad=\", bad, \"\\n\"); assert(!bad); finished = true; }\n"
+			+ "                if (n != en || p != ep || f != ef || s != es) { bad = true; print(\"T209 wrong at "
+			+ "\", i, \"\\n\"); }\n"
+			+ "                if (i == 2) { print(\"T209 done bad=\", bad, \"\\n\"); assert(!bad); finished = "
+			+ "true; }\n"
 			+ "                i = (u2) (i + 1);\n"
 			+ "            }\n"
 			+ "        }\n"
@@ -89,7 +92,8 @@ public class SignedTruncCompareTests {
 			Path pkgDir = projectDir.resolve("src/p");
 			Files.createDirectories(pkgDir);
 			writeUtf8(projectDir.resolve(".project"),
-					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>signed-trunc</name></projectDescription>\n");
+					"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+							+ "<projectDescription><name>signed-trunc</name></projectDescription>\n");
 			writeUtf8(pkgDir.resolve("SignedCmp.cg"), SIGNED_CMP);
 
 			Path outputDir = projectDir.resolve("out");
@@ -98,14 +102,16 @@ public class SignedTruncCompareTests {
 			Path tb;
 			List<String> files;
 			try (Stream<Path> walk = Files.walk(outputDir)) {
-				tb = walk.filter(f -> f.getFileName().toString().equals("SignedCmpTop.tb.v")).findFirst()
+				tb = walk.filter(f -> "SignedCmpTop.tb.v".equals(f.getFileName().toString())).findFirst()
 						.orElseThrow(() -> new AssertionError("no testbench: " + log));
 			}
 			try (Stream<Path> walk = Files.walk(gen)) {
-				files = walk.filter(f -> f.toString().endsWith(".v") && !f.getFileName().toString().equals("SignedCmpTop.v"))
+				files = walk.filter(f -> f.toString().endsWith(".v")
+						&& !"SignedCmpTop.v".equals(f.getFileName().toString()))
 						.map(Path::toString).collect(Collectors.toList());
 			}
-			List<String> compile = new ArrayList<>(List.of("iverilog", "-g2012", "-s", "SignedCmpTop_tb", "-o", "t.vvp", tb.toString()));
+			List<String> compile = new ArrayList<>(List.of("iverilog", "-g2012", "-s", "SignedCmpTop_tb", "-o",
+					"t.vvp", tb.toString()));
 			compile.addAll(files);
 			try (Stream<Path> walk = Files.walk(gen)) {
 				walk.filter(Files::isDirectory).forEach(d -> compile.add(2, "-I" + d));
@@ -113,13 +119,16 @@ public class SignedTruncCompareTests {
 			String built = run(compile, outputDir);
 			assertTrue("iverilog failed\n" + built, lastExit == 0);
 			String sim = run(List.of("vvp", "-n", "t.vvp"), outputDir);
-			assertFalse("TRAPS T209: a narrowed signed compare is unsigned in Verilog\n" + sim, sim.contains("T209 wrong"));
-			assertTrue("the run must reach its end and check it\n" + sim, sim.contains("T209 done bad=0") && sim.contains("[check]"));
+			assertFalse("TRAPS T209: a narrowed signed compare is unsigned in Verilog\n" + sim,
+					sim.contains("T209 wrong"));
+			assertTrue("the run must reach its end and check it\n" + sim, sim.contains("T209 done bad=0")
+					&& sim.contains("[check]"));
 
 			// and the readable form: re-signed only where signedness changes the result
 			String dut = readGenerated(outputDir, "SignedCmp.v", log);
 			assertTrue("an ordering compare of a narrowed signed value is re-signed\n" + dut, dut.contains("$signed("));
-			assertFalse("a same-width == needs no $signed (T45 readability)\n" + dut, dut.matches("(?s).*\\$signed\\([A-Za-z_0-9]+\\[4 : 0\\]\\) == .*"));
+			assertFalse("a same-width == needs no $signed (T45 readability)\n" + dut,
+					dut.matches("(?s).*\\$signed\\([A-Za-z_0-9]+\\[4 : 0\\]\\) == .*"));
 		} finally {
 			deleteRecursive(projectDir);
 		}
@@ -162,7 +171,8 @@ public class SignedTruncCompareTests {
 
 	private static String runLsp(Path lspJar, Path cwd, String command, Path entry, Path outputDir)
 			throws IOException, InterruptedException {
-		List<String> cmd = new ArrayList<>(List.of("java", "-jar", lspJar.toString(), command, entry.toAbsolutePath().toString()));
+		List<String> cmd = new ArrayList<>(List.of("java", "-jar", lspJar.toString(), command,
+				entry.toAbsolutePath().toString()));
 		if (outputDir != null) {
 			cmd.addAll(List.of("--target", "verilog", "--output", outputDir.toAbsolutePath().toString()));
 		}

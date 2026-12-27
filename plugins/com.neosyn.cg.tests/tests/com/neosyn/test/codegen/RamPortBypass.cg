@@ -1,0 +1,35 @@
+package com.neosyn.test.codegen;
+
+// A task array that is written and read becomes a RAM with one registered write port, and a read
+// keeps the bypass of the value just written only where a write can still be pending.
+
+// No FSM: every action may fire in every cycle, so the read keeps its bypass.
+task RamBypassNoFsm {
+	out push u32 a;
+	u32 regs[16];
+	u4 k;
+	void loop() {
+		u4 j = (u4) (k >> 1);
+		u32 x = regs[j];
+		regs[k] = x + 1;
+		a.write(x);
+		k++;
+	}
+}
+
+// The read is two states after the write, and no write can be pending then: no bypass.
+task RamBypassDropped {
+	out push u32 a;
+	out push u8 b;
+	u32 regs[16];
+	u4 k;
+	void loop() {
+		regs[k] = (u32) k;
+		fence;
+		b.write(1);
+		fence;
+		u32 x = regs[k >> 1];
+		a.write(x);
+		k++;
+	}
+}

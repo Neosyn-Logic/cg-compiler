@@ -14,9 +14,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -26,16 +30,10 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T239: a {@code const} with no initial value built with a warning and emitted a 1-bit port;
+ * A {@code const} with no initial value built with a warning and emitted a 1-bit port;
  * {@code new Cell<4, 1, 2>()} on a two-parameter task ignored the third argument behind a warning.
- * Both are now blocking (census 2026-11-09: no site in the cores).
+ * Both are blocking (no site in the cores relies on them).
  */
 @RunWith(XtextRunner.class)
 @InjectWith(CgInjectorProvider.class)
@@ -70,7 +68,8 @@ public class ConstAndArityBlockingTest {
 
 	@Test
 	public void constWithoutValue_isAnError() throws Exception {
-		List<Diagnostic> d = errors("package t;\ntask NoDef { const int W; out uint<W> q; void loop() { q.write(1); } }\n",
+		List<Diagnostic> d = errors("package t;\ntask NoDef { const int W; out uint<W> q; void loop() { q.write(1); } "
+				+ "}\n",
 				ERR_VAR_DECL);
 		assertEquals(d.toString(), 1, d.size());
 		assertTrue(d.get(0).getMessage(), d.get(0).getMessage().contains("declared constant"));
@@ -78,7 +77,8 @@ public class ConstAndArityBlockingTest {
 
 	@Test
 	public void constWithValue_isFine() throws Exception {
-		assertEquals(List.of(), errors("package t;\ntask D { const int W = 5; out uint<W> q; void loop() { q.write(1); } }\n",
+		assertEquals(List.of(), errors("package t;\ntask D { const int W = 5; out uint<W> q; void loop() { "
+				+ "q.write(1); } }\n",
 				ERR_VAR_DECL));
 	}
 
@@ -92,7 +92,8 @@ public class ConstAndArityBlockingTest {
 
 	@Test
 	public void fewerOrEqualTypeArguments_areFine() throws Exception {
-		assertEquals(List.of(), errors("package t;\nnetwork Ok { a = new Cell<4, 1>(); b = new Cell<4>(); c = new Cell(); }\n"
+		assertEquals(List.of(), errors("package t;\nnetwork Ok { a = new Cell<4, 1>(); b = new Cell<4>(); c = new "
+				+ "Cell(); }\n"
 				+ CELL, ERR_GENERIC_TYPEARG_ARITY));
 	}
 }

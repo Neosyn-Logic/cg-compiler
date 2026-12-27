@@ -10,7 +10,6 @@
 package com.neosyn.core;
 
 import java.util.Map;
-
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IConfigurationElement;
 import org.eclipse.core.runtime.IExecutableExtension;
@@ -40,9 +39,10 @@ public class InjectableExtensionFactory implements IExecutableExtension,
 			}
 			return result;
 		} catch (ClassNotFoundException e) {
+			// The class belongs to another bundle: this factory does not create it.
 		}
 
-		// could not find class in this bundle, return null
+		// Not found in this bundle, so the caller falls back to its own factory.
 		return null;
 	}
 

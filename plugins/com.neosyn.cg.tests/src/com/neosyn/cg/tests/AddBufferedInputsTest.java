@@ -15,25 +15,18 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-import org.eclipse.xtext.testing.InjectWith;
-import org.eclipse.xtext.testing.XtextRunner;
-import org.eclipse.xtext.testing.util.ParseHelper;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-
 import com.google.inject.Inject;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.Module;
 import com.neosyn.cg.cg.Task;
 import com.neosyn.cg.cg.Variable;
-import com.neosyn.cg.internal.compiler.passes.CombinationalVisitor;
-import com.neosyn.cg.internal.compiler.passes.FsmBeautifier;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.compiler.ActorTransformer;
+import com.neosyn.cg.internal.compiler.passes.CombinationalVisitor;
+import com.neosyn.cg.internal.compiler.passes.FsmBeautifier;
 import com.neosyn.cg.internal.scheduler.CycleScheduler;
 import com.neosyn.cg.internal.scheduler.IfScheduler;
-import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.Entity;
@@ -41,6 +34,11 @@ import com.neosyn.models.dpn.InterfaceType;
 import com.neosyn.models.dpn.Port;
 import com.neosyn.models.ir.Var;
 import com.neosyn.neosynide.transformations.AddBufferedInputs;
+import org.eclipse.xtext.testing.InjectWith;
+import org.eclipse.xtext.testing.XtextRunner;
+import org.eclipse.xtext.testing.util.ParseHelper;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
  * Unit tests for {@link AddBufferedInputs} transformation.
@@ -112,14 +110,14 @@ public class AddBufferedInputsTest {
 	@Test
 	public void testNoBufferingWithoutStreamOutputs() throws Exception {
 		Module module = parseHelper.parse(
-			"package test;\n" +
-			"task NoPushOutputs {\n" +
-			"    in push u8 data;\n" +
-			"    out push u8 result;\n" +
-			"    void loop() {\n" +
-			"        result.write(data.read());\n" +
-			"    }\n" +
-			"}\n"
+				"package test;\n"
+				+ "task NoPushOutputs {\n"
+				+ "    in push u8 data;\n"
+				+ "    out push u8 result;\n"
+				+ "    void loop() {\n"
+				+ "        result.write(data.read());\n"
+				+ "    }\n"
+				+ "}\n"
 		);
 		assertNotNull(module);
 		assertTrue(module.eResource().getErrors().isEmpty());
@@ -133,11 +131,11 @@ public class AddBufferedInputsTest {
 		new AddBufferedInputs().doSwitch(actor);
 
 		assertTrue("Should have no buffered inputs when no stream outputs",
-			actor.getBufferedInputs().isEmpty());
+				actor.getBufferedInputs().isEmpty());
 
 		for (Var var : actor.getVariables()) {
 			assertFalse("Should not have internal_ variables, found: " + var.getName(),
-				var.getName() != null && var.getName().startsWith("internal_"));
+					var.getName() != null && var.getName().startsWith("internal_"));
 		}
 	}
 
@@ -147,10 +145,10 @@ public class AddBufferedInputsTest {
 	@Test
 	public void testEntityWithNoActions() throws Exception {
 		Module module = parseHelper.parse(
-			"package test;\n" +
-			"bundle EmptyBundle {\n" +
-			"    const u8 VALUE = 42;\n" +
-			"}\n"
+				"package test;\n"
+				+ "bundle EmptyBundle {\n"
+				+ "    const u8 VALUE = 42;\n"
+				+ "}\n"
 		);
 		assertNotNull(module);
 		assertTrue(module.eResource().getErrors().isEmpty());
@@ -176,14 +174,14 @@ public class AddBufferedInputsTest {
 	@Test
 	public void testNoBufferingWithBareInputs() throws Exception {
 		Module module = parseHelper.parse(
-			"package test;\n" +
-			"task BareInputs {\n" +
-			"    in u8 data;\n" +
-			"    out push u8 result;\n" +
-			"    void loop() {\n" +
-			"        result.write(data);\n" +
-			"    }\n" +
-			"}\n"
+				"package test;\n"
+				+ "task BareInputs {\n"
+				+ "    in u8 data;\n"
+				+ "    out push u8 result;\n"
+				+ "    void loop() {\n"
+				+ "        result.write(data);\n"
+				+ "    }\n"
+				+ "}\n"
 		);
 		assertNotNull(module);
 		assertTrue(module.eResource().getErrors().isEmpty());
@@ -202,7 +200,7 @@ public class AddBufferedInputsTest {
 		new AddBufferedInputs().doSwitch(actor);
 
 		assertTrue("Bare inputs should NOT be buffered",
-			actor.getBufferedInputs().isEmpty());
+				actor.getBufferedInputs().isEmpty());
 	}
 
 	/**
@@ -212,15 +210,15 @@ public class AddBufferedInputsTest {
 	@Test
 	public void testGetReadyPortsFilter() throws Exception {
 		Module module = parseHelper.parse(
-			"package test;\n" +
-			"task FilterTest {\n" +
-			"    in push u8 a;\n" +
-			"    in push u16 b;\n" +
-			"    out push u16 result;\n" +
-			"    void loop() {\n" +
-			"        result.write(b.read() + (u16) a.read());\n" +
-			"    }\n" +
-			"}\n"
+				"package test;\n"
+				+ "task FilterTest {\n"
+				+ "    in push u8 a;\n"
+				+ "    in push u16 b;\n"
+				+ "    out push u16 result;\n"
+				+ "    void loop() {\n"
+				+ "        result.write(b.read() + (u16) a.read());\n"
+				+ "    }\n"
+				+ "}\n"
 		);
 		assertNotNull(module);
 		assertTrue(module.eResource().getErrors().isEmpty());
@@ -234,7 +232,7 @@ public class AddBufferedInputsTest {
 		// Default: all ports are BARE → getReadyPorts returns empty
 		Iterable<Port> readyInputs = dpn.getReadyPorts(actor.getInputs());
 		assertFalse("BARE ports should not pass getReadyPorts filter",
-			readyInputs.iterator().hasNext());
+				readyInputs.iterator().hasNext());
 
 		// Set one port to SYNC (push) → still not SYNC_READY
 		for (Port port : actor.getInputs()) {
@@ -244,7 +242,7 @@ public class AddBufferedInputsTest {
 		}
 		readyInputs = dpn.getReadyPorts(actor.getInputs());
 		assertFalse("SYNC (push) ports should not pass getReadyPorts filter",
-			readyInputs.iterator().hasNext());
+				readyInputs.iterator().hasNext());
 
 		// Set one port to SYNC_READY (stream) → should pass
 		for (Port port : actor.getInputs()) {
@@ -254,7 +252,7 @@ public class AddBufferedInputsTest {
 		}
 		readyInputs = dpn.getReadyPorts(actor.getInputs());
 		assertTrue("SYNC_READY (stream) ports should pass getReadyPorts filter",
-			readyInputs.iterator().hasNext());
+				readyInputs.iterator().hasNext());
 
 		int count = 0;
 		for (Port p : readyInputs) {
@@ -271,14 +269,14 @@ public class AddBufferedInputsTest {
 	@Test
 	public void testConfirmPortsNotBuffered() throws Exception {
 		Module module = parseHelper.parse(
-			"package test;\n" +
-			"task ConfirmIO {\n" +
-			"    in push u8 data;\n" +
-			"    out push u8 result;\n" +
-			"    void loop() {\n" +
-			"        result.write(data.read());\n" +
-			"    }\n" +
-			"}\n"
+				"package test;\n"
+				+ "task ConfirmIO {\n"
+				+ "    in push u8 data;\n"
+				+ "    out push u8 result;\n"
+				+ "    void loop() {\n"
+				+ "        result.write(data.read());\n"
+				+ "    }\n"
+				+ "}\n"
 		);
 		assertNotNull(module);
 		assertTrue(module.eResource().getErrors().isEmpty());
@@ -301,7 +299,7 @@ public class AddBufferedInputsTest {
 
 		// SYNC_ACK should NOT be buffered (getReadyPorts filters for isSyncReady)
 		assertTrue("SYNC_ACK inputs should NOT be buffered",
-			actor.getBufferedInputs().isEmpty());
+				actor.getBufferedInputs().isEmpty());
 	}
 
 	// =========================================================================
@@ -315,22 +313,22 @@ public class AddBufferedInputsTest {
 	@Test
 	public void testMultiActionNoStreamSafe() throws Exception {
 		Module module = parseHelper.parse(
-			"package test;\n" +
-			"task MultiAction {\n" +
-			"    in push u8 cmd;\n" +
-			"    in push u16 data;\n" +
-			"    out push u16 result;\n" +
-			"    u8 state = 0;\n" +
-			"    void loop() {\n" +
-			"        if (state == 0) {\n" +
-			"            u8 c = cmd.read();\n" +
-			"            state = c;\n" +
-			"        } else {\n" +
-			"            result.write(data.read());\n" +
-			"            state = 0;\n" +
-			"        }\n" +
-			"    }\n" +
-			"}\n"
+				"package test;\n"
+				+ "task MultiAction {\n"
+				+ "    in push u8 cmd;\n"
+				+ "    in push u16 data;\n"
+				+ "    out push u16 result;\n"
+				+ "    u8 state = 0;\n"
+				+ "    void loop() {\n"
+				+ "        if (state == 0) {\n"
+				+ "            u8 c = cmd.read();\n"
+				+ "            state = c;\n"
+				+ "        } else {\n"
+				+ "            result.write(data.read());\n"
+				+ "            state = 0;\n"
+				+ "        }\n"
+				+ "    }\n"
+				+ "}\n"
 		);
 		assertNotNull(module);
 		assertTrue(module.eResource().getErrors().isEmpty());
@@ -348,9 +346,9 @@ public class AddBufferedInputsTest {
 		new AddBufferedInputs().doSwitch(actor);
 
 		assertEquals("Actions count should be unchanged after no-op AddBufferedInputs",
-			actionsBefore, actor.getActions().size());
+				actionsBefore, actor.getActions().size());
 		assertTrue("Should have no buffered inputs",
-			actor.getBufferedInputs().isEmpty());
+				actor.getBufferedInputs().isEmpty());
 	}
 
 	/**
@@ -359,15 +357,15 @@ public class AddBufferedInputsTest {
 	@Test
 	public void testCombinationalSafe() throws Exception {
 		Module module = parseHelper.parse(
-			"package test;\n" +
-			"task CombSafe {\n" +
-			"    properties { clocks: [] }\n" +
-			"    in u8 a, u8 b;\n" +
-			"    out u8 result;\n" +
-			"    void loop() {\n" +
-			"        result = a + b;\n" +
-			"    }\n" +
-			"}\n"
+				"package test;\n"
+				+ "task CombSafe {\n"
+				+ "    properties { clocks: [] }\n"
+				+ "    in u8 a, u8 b;\n"
+				+ "    out u8 result;\n"
+				+ "    void loop() {\n"
+				+ "        result = a + b;\n"
+				+ "    }\n"
+				+ "}\n"
 		);
 		assertNotNull(module);
 		assertTrue(module.eResource().getErrors().isEmpty());
@@ -382,7 +380,7 @@ public class AddBufferedInputsTest {
 		new AddBufferedInputs().doSwitch(actor);
 
 		assertTrue("Combinational task should have no buffered inputs",
-			actor.getBufferedInputs().isEmpty());
+				actor.getBufferedInputs().isEmpty());
 	}
 
 	/**
@@ -391,17 +389,17 @@ public class AddBufferedInputsTest {
 	@Test
 	public void testFenceTaskNoStreamSafe() throws Exception {
 		Module module = parseHelper.parse(
-			"package test;\n" +
-			"task FenceNoStream {\n" +
-			"    in push u8 a;\n" +
-			"    in push u16 b;\n" +
-			"    out push u16 result;\n" +
-			"    void loop() {\n" +
-			"        a.read();\n" +
-			"        fence;\n" +
-			"        result.write(b.read());\n" +
-			"    }\n" +
-			"}\n"
+				"package test;\n"
+				+ "task FenceNoStream {\n"
+				+ "    in push u8 a;\n"
+				+ "    in push u16 b;\n"
+				+ "    out push u16 result;\n"
+				+ "    void loop() {\n"
+				+ "        a.read();\n"
+				+ "        fence;\n"
+				+ "        result.write(b.read());\n"
+				+ "    }\n"
+				+ "}\n"
 		);
 		assertNotNull(module);
 		assertTrue(module.eResource().getErrors().isEmpty());
@@ -418,6 +416,6 @@ public class AddBufferedInputsTest {
 		new AddBufferedInputs().doSwitch(actor);
 
 		assertTrue("Should have no buffered inputs without stream ports",
-			actor.getBufferedInputs().isEmpty());
+				actor.getBufferedInputs().isEmpty());
 	}
 }

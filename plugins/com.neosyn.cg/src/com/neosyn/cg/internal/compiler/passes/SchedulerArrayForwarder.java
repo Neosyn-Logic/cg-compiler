@@ -11,12 +11,6 @@ package com.neosyn.cg.internal.compiler.passes;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.neosyn.models.ir.Block;
 import com.neosyn.models.ir.BlockBasic;
 import com.neosyn.models.ir.BlockIf;
@@ -39,9 +33,13 @@ import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.ir.util.TypeUtil;
 import com.neosyn.models.util.EcoreHelper;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
- * Makes a scheduler see the array elements its own statements write (TRAPS T274).
+ * Makes a scheduler see the array elements its own statements write.
  *
  * <p>A developed {@code if} re-runs the statements before it in each branch action's scheduler. An
  * array they write is copied into a local by {@code StoreOnceTransformation}, and an element store
@@ -55,7 +53,7 @@ import com.neosyn.models.util.Void;
  *   t = local[j];      gains     if (on_n &amp;&amp; k_n == j) { t = v_n; }   per earlier store, oldest first
  * </pre>
  *
- * The flags make it exact on every path: a store on one arm of an {@code if} forwards only where
+ * <p>The flags make it exact on every path: a store on one arm of an {@code if} forwards only where
  * that arm ran. The copy keeps the shape every back end already handles (copied in, then read), and
  * the forward is an {@code if}, the form ArrayWritePort's forward already prints in both HDLs. A copy
  * written inside a loop, at several indexes, or used whole (other than the copy in and out) is left
@@ -76,13 +74,42 @@ public class SchedulerArrayForwarder extends AbstractIrVisitor {
 		return DONE;
 	}
 
+	/** The element stores and loads of one array copy, in program order. */
+	private static final class ElementAccesses {
+		final List<InstStore> stores = new ArrayList<>();
+		final List<InstLoad> loads = new ArrayList<>();
+	}
+
 	private void forward(Procedure procedure, Var local) {
 		List<Instruction> order = new ArrayList<>();
 		flatten(procedure.getBlocks(), order);
 
-		// the copy's element stores and element loads, in PROGRAM order
-		List<InstStore> stores = new ArrayList<>();
-		List<InstLoad> loads = new ArrayList<>();
+		// Forward only when every access to the copy is one the rewrite handles exactly.
+		ElementAccesses accesses = collectAccesses(order, local);
+		if (accesses == null || accesses.stores.isEmpty() || accesses.loads.isEmpty() || !onlyElementUses(local)) {
+			return;
+		}
+
+		// Position of each store / load in program order, taken before anything moves.
+		List<Integer> storeAt = new ArrayList<>();
+		for (InstStore store : accesses.stores) {
+			storeAt.add(order.indexOf(store));
+		}
+		List<Integer> loadAt = new ArrayList<>();
+		for (InstLoad load : accesses.loads) {
+			loadAt.add(order.indexOf(load));
+		}
+
+		List<Var[]> forwards = recordStores(procedure, local, accesses.stores);
+		forwardLoads(procedure, local, accesses.loads, forwards, storeAt, loadAt);
+	}
+
+	/**
+	 * Returns the copy's element stores and loads in PROGRAM order, or null when one of them cannot be
+	 * forwarded exactly (a store in a loop, a multi-index access, a load whose target is unknown).
+	 */
+	private static ElementAccesses collectAccesses(List<Instruction> order, Var local) {
+		ElementAccesses accesses = new ElementAccesses();
 		for (Instruction inst : order) {
 			if (inst instanceof InstStore && ((InstStore) inst).getTarget().getVariable() == local) {
 				InstStore store = (InstStore) inst;
@@ -90,20 +117,22 @@ public class SchedulerArrayForwarder extends AbstractIrVisitor {
 					continue; // a whole-array store: the copy out, deleted with the side effects
 				}
 				if (store.getIndexes().size() != 1 || inLoop(store)) {
-					return;
+					return null;
 				}
-				stores.add(store);
+				accesses.stores.add(store);
 			} else if (inst instanceof InstLoad && ((InstLoad) inst).getSource().getVariable() == local) {
 				InstLoad load = (InstLoad) inst;
 				if (load.getIndexes().size() != 1 || load.getTarget() == null || !inList(load)) {
-					return;
+					return null;
 				}
-				loads.add(load);
+				accesses.loads.add(load);
 			}
 		}
-		if (stores.isEmpty() || loads.isEmpty()) {
-			return;
-		}
+		return accesses;
+	}
+
+	/** Returns whether every use of the copy is an element load or the whole-array copy out. */
+	private static boolean onlyElementUses(Var local) {
 		// any other use of the copy (passed whole, assigned whole) and the forward is not exact
 		for (Use use : local.getUses()) {
 			EObject cter = use.eContainer();
@@ -114,21 +143,18 @@ public class SchedulerArrayForwarder extends AbstractIrVisitor {
 					&& ((InstStore) cter.eContainer()).getIndexes().isEmpty()) {
 				continue; // the copy out
 			}
-			return;
+			return false;
 		}
+		return true;
+	}
 
-		// position of each store / load in program order, taken before anything moves
-		List<Integer> storeAt = new ArrayList<>();
-		for (InstStore store : stores) {
-			storeAt.add(order.indexOf(store));
-		}
-		List<Integer> loadAt = new ArrayList<>();
-		for (InstLoad load : loads) {
-			loadAt.add(order.indexOf(load));
-		}
-
+	/**
+	 * Replaces each element store by three assignments to fresh locals (on, index, value) and returns those
+	 * locals, {on, k, v} per store, in program order.
+	 */
+	private List<Var[]> recordStores(Procedure procedure, Var local, List<InstStore> stores) {
 		Type element = ((TypeArray) local.getType()).getElementType();
-		List<Var[]> forwards = new ArrayList<>(); // {on, k, v} per store, in program order
+		List<Var[]> forwards = new ArrayList<>();
 		BlockBasic first = procedure.getFirst();
 		int n = 0;
 		for (InstStore store : stores) {
@@ -151,7 +177,12 @@ public class SchedulerArrayForwarder extends AbstractIrVisitor {
 			forwards.add(new Var[] { on, k, v });
 			IrUtil.delete(store);
 		}
+		return forwards;
+	}
 
+	/** After each load, adds one {@code if (on && k == j) target = v;} per earlier store, oldest first. */
+	private void forwardLoads(Procedure procedure, Var local, List<InstLoad> loads, List<Var[]> forwards,
+			List<Integer> storeAt, List<Integer> loadAt) {
 		for (int l = 0; l < loads.size(); l++) {
 			InstLoad load = loads.get(l);
 			List<Block> ifs = new ArrayList<>();
@@ -172,24 +203,29 @@ public class SchedulerArrayForwarder extends AbstractIrVisitor {
 			if (ifs.isEmpty()) {
 				continue;
 			}
-			BlockBasic block = (BlockBasic) load.eContainer();
-			List<Instruction> rest = block.getInstructions();
-			// the index as it is when the load runs (the load's target may be part of it)
-			InstAssign setJ = ir.createInstAssign(j, IrUtil.copy(load.getIndexes().get(0)));
-			setJ.setLineNumber(load.getLineNumber());
-			rest.add(rest.indexOf(load), setJ);
-
-			// split the block after the load: the block, the ifs, then the rest of the block
-			BlockBasic after = ir.createBlockBasic();
-			after.getInstructions().addAll(new ArrayList<>(rest.subList(rest.indexOf(load) + 1, rest.size())));
-			List<Block> blocks = EcoreHelper.getContainingList(block);
-			int pos = blocks.indexOf(block);
-			blocks.addAll(pos + 1, ifs);
-			blocks.add(pos + 1 + ifs.size(), after);
+			splitAfterLoad(load, j, ifs);
 		}
 	}
 
-	/** {@code if (cond) <load's target> = value;} */
+	/** Puts the index copy {@code j} before {@code load} and the {@code ifs} after it, splitting its block. */
+	private static void splitAfterLoad(InstLoad load, Var j, List<Block> ifs) {
+		BlockBasic block = (BlockBasic) load.eContainer();
+		List<Instruction> rest = block.getInstructions();
+		// the index as it is when the load runs (the load's target may be part of it)
+		InstAssign setJ = ir.createInstAssign(j, IrUtil.copy(load.getIndexes().get(0)));
+		setJ.setLineNumber(load.getLineNumber());
+		rest.add(rest.indexOf(load), setJ);
+
+		// split the block after the load: the block, the ifs, then the rest of the block
+		BlockBasic after = ir.createBlockBasic();
+		after.getInstructions().addAll(new ArrayList<>(rest.subList(rest.indexOf(load) + 1, rest.size())));
+		List<Block> blocks = EcoreHelper.getContainingList(block);
+		int pos = blocks.indexOf(block);
+		blocks.addAll(pos + 1, ifs);
+		blocks.add(pos + 1 + ifs.size(), after);
+	}
+
+	/** Returns {@code if (cond) <load's target> = value;} as an IR block. */
 	private static BlockIf forwardIf(InstLoad load, Expression cond, Var value) {
 		BlockIf blockIf = ir.createBlockIf();
 		blockIf.setJoinBlock(ir.createBlockBasic());
@@ -238,8 +274,8 @@ public class SchedulerArrayForwarder extends AbstractIrVisitor {
 		return type == null ? ir.createTypeInt(32, true) : EcoreUtil.copy(type);
 	}
 
-	private static boolean inLoop(EObject eObject) {
-		for (EObject e = eObject.eContainer(); e != null; e = e.eContainer()) {
+	private static boolean inLoop(EObject object) {
+		for (EObject e = object.eContainer(); e != null; e = e.eContainer()) {
 			if (e instanceof BlockWhile) {
 				return true;
 			}

@@ -9,14 +9,17 @@
 
 package com.neosyn.neosynide.internal.generators;
 
-import java.util.List;
-
 import com.neosyn.models.dpn.Endpoint;
+import com.neosyn.models.dpn.Entity;
+import com.neosyn.models.dpn.FSM;
+import com.neosyn.models.dpn.State;
 import com.neosyn.models.ir.Block;
 import com.neosyn.models.ir.BlockBasic;
 import com.neosyn.models.ir.Expression;
 import com.neosyn.models.ir.InstReturn;
 import com.neosyn.models.ir.Procedure;
+import com.neosyn.neosynide.transformations.PortNameDisambiguator;
+import java.util.List;
 
 /**
  * This class defines common extensions used by code generators.
@@ -50,6 +53,7 @@ public class GeneratorExtensions {
 		return (n % 4 == 0) ? n / 4 : n / 4 + 1;
 	}
 
+	/** Returns the safe HDL name of the signal that carries the given endpoint. */
 	public static String getSignal(Namer namer, Endpoint endpoint) {
 		return namer.getSafeName(getSignalBase(endpoint));
 	}
@@ -62,7 +66,7 @@ public class GeneratorExtensions {
 	 * -- an extended identifier followed by a stray {@code _ready}, which is two tokens and
 	 * not an identifier at all ("an identifier can't start with '_'"), and which does not
 	 * match the {@code body_ready} the entity's port list declares. Suffix first, escape
-	 * once. See TRAPS T80.
+	 * once.
 	 */
 	public static String getSignalBase(Endpoint endpoint) {
 		String portName = getPortName(endpoint.getPort());
@@ -88,17 +92,17 @@ public class GeneratorExtensions {
 			String fragment = proxyURI != null ? proxyURI.fragment() : null;
 			if (fragment != null) {
 				java.util.regex.Matcher m = java.util.regex.Pattern.compile("@(inputs|outputs)\\.(\\d+)")
-					.matcher(fragment);
+						.matcher(fragment);
 				if (m.find()) {
 					String portKind = m.group(1);
 					int portIndex = Integer.parseInt(m.group(2));
 					String entityType = resolveEntityTypeFromUri(proxyURI.toString());
 					if (entityType != null) {
 						com.neosyn.models.dpn.Entity entity =
-							com.neosyn.models.util.BuiltinPortTypeResolver.loadBuiltinEntity(entityType);
+								com.neosyn.models.util.BuiltinPortTypeResolver.loadBuiltinEntity(entityType);
 						if (entity != null) {
-							java.util.List<? extends com.neosyn.models.dpn.Port> ports =
-								"inputs".equals(portKind) ? entity.getInputs() : entity.getOutputs();
+							List<? extends com.neosyn.models.dpn.Port> ports =
+									"inputs".equals(portKind) ? entity.getInputs() : entity.getOutputs();
 							if (portIndex < ports.size()) {
 								return ports.get(portIndex).getName();
 							}
@@ -111,7 +115,9 @@ public class GeneratorExtensions {
 	}
 
 	private static String resolveEntityTypeFromUri(String uri) {
-		if (uri == null) return null;
+		if (uri == null) {
+			return null;
+		}
 		String prefix = "builtin-ir/";
 		int idx = uri.indexOf(prefix);
 		if (idx >= 0) {
@@ -141,7 +147,9 @@ public class GeneratorExtensions {
 	}
 
 	/**
-	 * Returns <code>true</code> if a signal/wire is needed, either:
+	 * Returns <code>true</code> if a signal/wire is needed.
+	 *
+	 * <p>It is needed when either:
 	 * <ul>
 	 * <li>there is more than one connection (broadcast), or</li>
 	 * <li>there is one outgoing connection to an instance.</li>
@@ -155,11 +163,20 @@ public class GeneratorExtensions {
 	public static boolean isSignalNeeded(List<Endpoint> endpoints) {
 		if (endpoints.isEmpty()) {
 			return false;
-		} else if (endpoints.size() > 1) {
-			return true;
-		} else {
-			return endpoints.get(0).hasInstance();
 		}
+
+		// A broadcast always needs a wire; a single endpoint only when it feeds an instance.
+		return endpoints.size() > 1 || endpoints.get(0).hasInstance();
+	}
+
+	/** The FSM's state register, normally {@code FSM} ({@link PortNameDisambiguator#fsmRegister}). */
+	public static String fsmRegister(FSM fsm) {
+		return PortNameDisambiguator.fsmRegister((Entity) fsm.eContainer());
+	}
+
+	/** The state register of the FSM this state belongs to. */
+	public static String fsmRegister(State state) {
+		return fsmRegister((FSM) state.eContainer());
 	}
 
 }

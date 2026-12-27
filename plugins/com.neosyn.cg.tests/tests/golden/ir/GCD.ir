@@ -193,7 +193,7 @@
             </e2>
           </value>
         </instructions>
-        <instructions xsi:type="com.neosyn.models.ir:InstReturn">
+        <instructions xsi:type="com.neosyn.models.ir:InstReturn" lineNumber="23">
           <value xsi:type="com.neosyn.models.ir:ExprVar">
             <use variable="#//@actions.1/@scheduler/@locals.2"/>
           </value>
@@ -266,7 +266,7 @@
             </expr>
           </value>
         </instructions>
-        <instructions xsi:type="com.neosyn.models.ir:InstReturn">
+        <instructions xsi:type="com.neosyn.models.ir:InstReturn" lineNumber="23">
           <value xsi:type="com.neosyn.models.ir:ExprVar">
             <use variable="#//@actions.2/@scheduler/@locals.2"/>
           </value>

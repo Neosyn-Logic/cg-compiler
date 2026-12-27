@@ -11,11 +11,16 @@ package com.neosyn.core;
 
 import static com.neosyn.core.ICoreConstants.PROP_GENERATOR;
 
+import com.google.inject.ConfigurationException;
+import com.google.inject.Guice;
+import com.google.inject.Injector;
+import com.google.inject.Key;
+import com.google.inject.name.Named;
+import com.google.inject.name.Names;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IWorkspaceRoot;
@@ -33,13 +38,6 @@ import org.eclipse.emf.ecore.resource.impl.ExtensibleURIConverterImpl;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleActivator;
 import org.osgi.framework.BundleContext;
-
-import com.google.inject.ConfigurationException;
-import com.google.inject.Guice;
-import com.google.inject.Injector;
-import com.google.inject.Key;
-import com.google.inject.name.Named;
-import com.google.inject.name.Names;
 
 /**
  * This class defines the Neosyn core plug-in, as well as various constants.
@@ -65,7 +63,7 @@ public class NeosynCore implements BundleActivator {
 	}
 
 	/**
-	 * Returns the shared instance
+	 * Returns the shared instance.
 	 * 
 	 * @return the shared instance
 	 */
@@ -91,7 +89,7 @@ public class NeosynCore implements BundleActivator {
 						+ "'. Please edit project properties.";
 				marker.setAttribute(IMarker.MESSAGE, msg);
 			} catch (CoreException e) {
-				NeosynCore.log(e);
+				log(e);
 			}
 			return null;
 		}
@@ -109,7 +107,7 @@ public class NeosynCore implements BundleActivator {
 						+ "' is not available. " + "Please edit project properties.";
 				marker.setAttribute(IMarker.MESSAGE, msg);
 			} catch (CoreException ex) {
-				NeosynCore.log(ex);
+				log(ex);
 			}
 		}
 		return generator;
@@ -142,7 +140,7 @@ public class NeosynCore implements BundleActivator {
 	 * @return a preference node
 	 */
 	public static IEclipsePreferences getProjectPreferences(IProject project) {
-		return new ProjectScope(project).getNode(NeosynCore.PLUGIN_ID);
+		return new ProjectScope(project).getNode(PLUGIN_ID);
 	}
 
 	/**
@@ -202,10 +200,10 @@ public class NeosynCore implements BundleActivator {
 	 * @param fileName
 	 *            name of a file contained in this bundle or in a fragment, beginning with a /
 	 * @return an input stream
-	 * @throws IOException
+	 * @throws IOException if the file cannot be read
 	 */
 	public static InputStream openStream(String fileName) throws IOException {
-		URI uri = URI.createPlatformPluginURI("/" + NeosynCore.PLUGIN_ID + fileName, false);
+		URI uri = URI.createPlatformPluginURI("/" + PLUGIN_ID + fileName, false);
 		return new ExtensibleURIConverterImpl().createInputStream(uri, null);
 	}
 
@@ -240,8 +238,8 @@ public class NeosynCore implements BundleActivator {
 
 	@Override
 	public void start(BundleContext bundleContext) throws Exception {
-		NeosynCore.context = bundleContext;
-		NeosynCore.plugin = this;
+		context = bundleContext;
+		plugin = this;
 
 		injector = Guice.createInjector(new NeosynModule());
 	}
@@ -249,8 +247,8 @@ public class NeosynCore implements BundleActivator {
 	@Override
 	public void stop(BundleContext bundleContext) throws Exception {
 		injector = null;
-		NeosynCore.context = null;
-		NeosynCore.plugin = null;
+		context = null;
+		plugin = null;
 	}
 
 }

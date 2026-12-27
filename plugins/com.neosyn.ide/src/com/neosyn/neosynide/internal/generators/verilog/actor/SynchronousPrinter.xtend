@@ -28,6 +28,8 @@ import static com.neosyn.core.IProperties.PROP_TYPE
 import static com.neosyn.core.IProperties.RESET_ASYNCHRONOUS
 import com.neosyn.core.IPathResolver
 
+import static extension com.neosyn.neosynide.internal.generators.GeneratorExtensions.fsmRegister
+
 /**
  * This class generates the synchronous process for an actor.
  * 
@@ -72,7 +74,7 @@ class SynchronousPrinter extends ProcessPrinter {
 		    «resetStateVars(actor)»
 		    «resetPorts(actor.outputs, false)»
 		    «IF actor.hasFsm»
-		    FSM <= «IF actor.fsm.initialState.name.nullOrEmpty»s_0«ELSE»«actor.fsm.initialState.name»«ENDIF»;
+		    «actor.fsm.fsmRegister» <= «IF actor.fsm.initialState.name.nullOrEmpty»s_0«ELSE»«actor.fsm.initialState.name»«ENDIF»;
 		    «ENDIF»
 		  end else begin
 		    «printSynchronousStuff(actor, readyOutputPorts)»
@@ -139,7 +141,7 @@ class SynchronousPrinter extends ProcessPrinter {
 		  «namer.getSafeName("internal_" + port.name + "_valid")» <= 1'b1;
 		  «namer.getSafeName("internal_" + port.name)» <= «namer.getName(port)»;
 		  «IF port.last !== null»
-		  «namer.getSafeName("internal_" + port.last.name)» <= «namer.getName(port.last)»; // the frame boundary stays with its value (TRAPS T58)
+		  «namer.getSafeName("internal_" + port.last.name)» <= «namer.getName(port.last)»; // the frame boundary stays with its value
 		  «ENDIF»
 		end
 
@@ -148,16 +150,8 @@ class SynchronousPrinter extends ProcessPrinter {
 		«val port = readyOutputPorts.head»
 		«val validSig = port.additionalOutputs.head.name»
 		«val readySig = port.additionalInputs.head.name»
-		// Reset the flags of every OTHER synchronous output; the direct held output keeps its
-		// valid (see below), so it must not be defaulted to 0 here.
 		«resetPortFlags(actor.outputs.filter[synchronous].filter[o | o !== port], false)»
-		// Direct held-producer link (StreamLinkMarker): present the value and HOLD it until the
-		// consumer takes it (ready). `«validSig»`/`«port.name»` are registered, so they lag the FSM
-		// by a cycle; advance the scheduler (loading the next value) ONLY when the current value is
-		// accepted («readySig») or none is presented yet (!«validSig»). Otherwise every register
-		// holds, so no value is dropped under consumer backpressure.
-		// TRAPS T281: only an action that writes `«port.name»` waits for its slot (its own guard
-		// below); the value presented stays until taken.
+		// «port.name» holds its value until the consumer takes it («readySig»)
 		«validSig» <= «validSig» && !«readySig»;
 		«seq»
 		«ELSE»

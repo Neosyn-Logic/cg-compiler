@@ -9,18 +9,17 @@
 
 package com.neosyn.cg.tests;
 
-import org.eclipse.emf.ecore.EPackage;
-
 import com.google.inject.AbstractModule;
 import com.google.inject.Guice;
 import com.google.inject.Injector;
 import com.google.inject.Module;
 import com.google.inject.util.Modules;
-import com.neosyn.core.IFileWriter;
 import com.neosyn.cg.CgRuntimeModule;
 import com.neosyn.cg.CgStandaloneSetup;
 import com.neosyn.cg.cg.CgPackage;
+import com.neosyn.core.IFileWriter;
 import com.neosyn.neosynide.NeosynIdeModule;
+import org.eclipse.emf.ecore.EPackage;
 
 /**
  * This class configures additional modules in addition to the CgRuntimeModule.

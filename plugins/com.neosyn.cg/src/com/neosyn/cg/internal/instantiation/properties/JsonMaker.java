@@ -9,9 +9,6 @@
 
 package com.neosyn.cg.internal.instantiation.properties;
 
-import java.util.IdentityHashMap;
-import java.util.Map;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
@@ -27,13 +24,17 @@ import com.neosyn.cg.cg.Primitive;
 import com.neosyn.cg.cg.util.CgSwitch;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.ErrorMarker;
+import com.neosyn.cg.validation.IssueCodes;
+import com.neosyn.cg.validation.WarningAllow;
+import com.neosyn.core.IProperties;
 import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.ir.util.ValueUtil;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 
-/**
- * This class transforms our Javascript-like syntax to pure JSON.
- * 
- */
+/** Transforms the Javascript-like syntax of properties to pure JSON. */
 public class JsonMaker extends CgSwitch<JsonElement> {
 
 	private Entity entity;
@@ -42,6 +43,17 @@ public class JsonMaker extends CgSwitch<JsonElement> {
 
 	private Map<JsonElement, ErrorMarker> mapping;
 
+	/** Outputs whose test vector carries {@code // cg-allow tooManyWrites}. */
+	private JsonArray testAllow = new JsonArray();
+
+	/**
+	 * Creates a maker.
+	 *
+	 * @param instantiator
+	 *            evaluates the expressions in the properties
+	 * @param entity
+	 *            the entity the expressions are evaluated in
+	 */
 	public JsonMaker(IInstantiator instantiator, Entity entity) {
 		mapping = new IdentityHashMap<>();
 		this.instantiator = instantiator;
@@ -77,7 +89,7 @@ public class JsonMaker extends CgSwitch<JsonElement> {
 	}
 
 	@Override
-	public JsonNull caseNull(Null null_) {
+	public JsonNull caseNull(Null nullNode) {
 		return JsonNull.INSTANCE;
 	}
 
@@ -85,7 +97,12 @@ public class JsonMaker extends CgSwitch<JsonElement> {
 	public JsonObject caseObj(Obj obj) {
 		JsonObject jsonObj = new JsonObject();
 		mapping.put(jsonObj, new ErrorMarker(obj));
+		boolean testBlock = obj.eContainer() instanceof Pair parent && "test".equals(parent.getKey());
+		List<WarningAllow.Pragma> pragmas = testBlock ? WarningAllow.pragmas(obj) : Collections.emptyList();
 		for (Pair pair : obj.getMembers()) {
+			if (testBlock && WarningAllow.isAllowed(pragmas, IssueCodes.WARN_TOO_MANY_WRITES, pair, null, -1)) {
+				testAllow.add(pair.getKey());
+			}
 			Element value = pair.getValue();
 			if (value != null) {
 				String key = pair.getKey();
@@ -119,7 +136,11 @@ public class JsonMaker extends CgSwitch<JsonElement> {
 	 * @return a JSON object
 	 */
 	public JsonObject toJson(Obj obj) {
-		return (JsonObject) doSwitch(obj);
+		JsonObject json = (JsonObject) doSwitch(obj);
+		if (testAllow.size() > 0) {
+			json.add(IProperties.PROP_TEST_ALLOW, testAllow);
+		}
+		return json;
 	}
 
 }

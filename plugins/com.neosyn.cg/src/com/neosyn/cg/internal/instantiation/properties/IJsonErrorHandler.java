@@ -11,15 +11,12 @@ package com.neosyn.cg.internal.instantiation.properties;
 
 import com.google.gson.JsonElement;
 
-/**
- * This interface defines a method to report an error with a given JSON element.
- * 
- */
+/** Reports errors and warnings caused by a JSON element. */
 public interface IJsonErrorHandler {
 
 	/**
 	 * Adds an error message caused by the given JSON element.
-	 * 
+	 *
 	 * @param element
 	 *            the JSON element
 	 * @param message
@@ -33,6 +30,19 @@ public interface IJsonErrorHandler {
 	 */
 	default void addError(JsonElement element, String message, String code) {
 		addError(element, message);
+	}
+
+	/**
+	 * Adds a warning caused by the given JSON element: it never blocks, and is a warning to every reader,
+	 * including one that validates the resource directly.
+	 */
+	default void addWarning(JsonElement element, String message) {
+		addError(element, message);
+	}
+
+	/** Adds a warning that carries an issue code, so a tool can match it. */
+	default void addWarning(JsonElement element, String message, String code) {
+		addWarning(element, message);
 	}
 
 }

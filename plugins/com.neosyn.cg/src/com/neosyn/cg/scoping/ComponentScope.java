@@ -13,14 +13,13 @@ import static com.neosyn.core.ICoreConstants.FILE_EXT_CX;
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singleton;
 
+import com.neosyn.cg.cg.Module;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
@@ -30,8 +29,6 @@ import org.eclipse.xtext.resource.EObjectDescription;
 import org.eclipse.xtext.resource.IEObjectDescription;
 import org.eclipse.xtext.scoping.IScope;
 import org.eclipse.xtext.scoping.impl.AbstractScope;
-
-import com.neosyn.cg.cg.Module;
 
 /**
  * Provides scoping for built-in C-Ground (CG) components like memory, FIFOs, and synchronizers.
@@ -97,7 +94,7 @@ public class ComponentScope extends AbstractScope {
 	 * Maps fully-qualified entity names to platform plugin URIs.
 	 * Used in Eclipse IDE mode where platform:/ URIs work.
 	 *
-	 * Example: "std.mem.SinglePortRAM" -> platform:/plugin/com.neosyn.cg/model/Mem.cg#//@entities.0
+	 * <p>Example: "std.mem.SinglePortRAM" -> platform:/plugin/com.neosyn.cg/model/Mem.cg#//@entities.0
 	 */
 	private static final Map<String, URI> uriMap = new HashMap<>();
 
@@ -105,7 +102,7 @@ public class ComponentScope extends AbstractScope {
 	 * Maps fully-qualified entity names to classpath paths for .cg files.
 	 * Used in standalone LSP mode as fallback when platform URIs fail.
 	 *
-	 * Example: "std.mem.SinglePortRAM" -> "builtin-cg/Mem.cg"
+	 * <p>Example: "std.mem.SinglePortRAM" -> "builtin-cg/Mem.cg"
 	 */
 	private static final Map<String, String> cgPathMap = new HashMap<>();
 
@@ -113,7 +110,7 @@ public class ComponentScope extends AbstractScope {
 	 * Maps fully-qualified entity names to their index within the Module's entities list.
 	 * Each .cg file contains a Module with multiple entities (tasks/networks).
 	 *
-	 * Example: "std.mem.SinglePortRAM" -> 0 (first entity in Mem.cg)
+	 * <p>Example: "std.mem.SinglePortRAM" -> 0 (first entity in Mem.cg)
 	 *          "std.mem.DualPortRAM" -> 1 (second entity in Mem.cg)
 	 */
 	private static final Map<String, Integer> cgIndexMap = new HashMap<>();
@@ -131,42 +128,27 @@ public class ComponentScope extends AbstractScope {
 	private static final Map<String, Resource> cgResourceCache = new HashMap<>();
 
 	/*
-	 * Static initializer: Register all built-in entities.
-	 *
-	 * IMPORTANT: The index (i) must match the order of entities in each .cg file!
-	 * If you reorder entities in a .cg file, update the indices here.
+	 * Registers all built-in entities. The entities of a model file are listed in the order they have in the
+	 * file (their index in {@code Module.getEntities()}): reorder a .cg file and this list must follow.
 	 */
 	static {
-		// ========== std.fifo package ==========
-		// Source: plugins/com.neosyn.cg/model/Fifo.cg
-		// Contains: SynchronousFIFO (index 0), AsynchronousFIFO (index 1)
-		int i = 0;
-		registerBuiltin("std.fifo.SynchronousFIFO", "Fifo", "builtin-cg/Fifo.cg", i++);
-		registerBuiltin("std.fifo.AsynchronousFIFO", "Fifo", "builtin-cg/Fifo.cg", i++);
+		registerBuiltins("Fifo", "std.fifo.SynchronousFIFO", "std.fifo.AsynchronousFIFO");
+		registerBuiltins("Lib", "std.lib.SynchronizerFF", "std.lib.SynchronizerMux", "std.lib.MuxDDR",
+				"std.lib.DemuxDDR");
+		registerBuiltins("Mem", "std.mem.SinglePortRAM", "std.mem.DualPortRAM", "std.mem.PseudoDualPortRAM");
+		registerBuiltins("Math", "std.math.Divide", "std.math.Multiply");
+	}
 
-		// ========== std.lib package ==========
-		// Source: plugins/com.neosyn.cg/model/Lib.cg
-		// Contains: SynchronizerFF, SynchronizerMux, MuxDDR, DemuxDDR (indices 0-3)
-		i = 0;
-		registerBuiltin("std.lib.SynchronizerFF", "Lib", "builtin-cg/Lib.cg", i++);
-		registerBuiltin("std.lib.SynchronizerMux", "Lib", "builtin-cg/Lib.cg", i++);
-		registerBuiltin("std.lib.MuxDDR", "Lib", "builtin-cg/Lib.cg", i++);
-		registerBuiltin("std.lib.DemuxDDR", "Lib", "builtin-cg/Lib.cg", i++);
-
-		// ========== std.mem package ==========
-		// Source: plugins/com.neosyn.cg/model/Mem.cg
-		// Contains: SinglePortRAM, DualPortRAM, PseudoDualPortRAM (indices 0-2)
-		i = 0;
-		registerBuiltin("std.mem.SinglePortRAM", "Mem", "builtin-cg/Mem.cg", i++);
-		registerBuiltin("std.mem.DualPortRAM", "Mem", "builtin-cg/Mem.cg", i++);
-		registerBuiltin("std.mem.PseudoDualPortRAM", "Mem", "builtin-cg/Mem.cg", i++);
-
-		// ========== std.math package ==========
-		// Source: plugins/com.neosyn.cg/model/Math.cg
-		// Contains: Divide (index 0), Multiply (index 1)
-		i = 0;
-		registerBuiltin("std.math.Divide", "Math", "builtin-cg/Math.cg", i++);
-		registerBuiltin("std.math.Multiply", "Math", "builtin-cg/Math.cg", i++);
+	/**
+	 * Registers the entities of {@code plugins/com.neosyn.cg/model/<modelFileName>.cg}, given in file order.
+	 *
+	 * @param modelFileName Base name of the .cg file without extension (e.g., "Mem")
+	 * @param qualifiedNames Full entity names, in the order the file declares them
+	 */
+	private static void registerBuiltins(String modelFileName, String... qualifiedNames) {
+		for (int index = 0; index < qualifiedNames.length; index++) {
+			registerBuiltin(qualifiedNames[index], modelFileName, "builtin-cg/" + modelFileName + ".cg", index);
+		}
 	}
 
 	/**
@@ -177,7 +159,8 @@ public class ComponentScope extends AbstractScope {
 	 * @param classpathPath Path in JAR for standalone mode (e.g., "builtin-cg/Mem.cg")
 	 * @param entityIndex Index of entity in Module.getEntities() list
 	 */
-	private static void registerBuiltin(String qualifiedName, String modelFileName, String classpathPath, int entityIndex) {
+	private static void registerBuiltin(String qualifiedName, String modelFileName, String classpathPath,
+			int entityIndex) {
 		uriMap.put(qualifiedName, createPlatformURI(modelFileName, entityIndex));
 		cgPathMap.put(qualifiedName, classpathPath);
 		cgIndexMap.put(qualifiedName, entityIndex);
@@ -200,23 +183,22 @@ public class ComponentScope extends AbstractScope {
 
 	// ==================== INSTANCE FIELDS ====================
 
-	/** The resource set used to load resources */
+	/** The resource set used to load resources. */
 	private ResourceSet resourceSet;
 
 	// ==================== DEBUG LOGGING ====================
 
-	/**
-	 * Debug log file path. Set to user's home directory for easy access.
-	 * Log file: ~/neosyn-scope-debug.log
-	 */
 	/** Enable verbose scope debug logging. Set -Dneosyn.debug.scope=true to enable. */
 	private static final boolean DEBUG_ENABLED = Boolean.parseBoolean(
 			System.getProperty("neosyn.debug.scope", "false"));
 
+	/** Debug log file, in the user's home directory for easy access: ~/neosyn-scope-debug.log. */
 	private static final String DEBUG_LOG = System.getProperty("user.home") + "/neosyn-scope-debug.log";
 
 	private static void debugLog(String msg) {
-		if (!DEBUG_ENABLED) return;
+		if (!DEBUG_ENABLED) {
+			return;
+		}
 		try (PrintWriter pw = new PrintWriter(new FileWriter(DEBUG_LOG, true))) {
 			pw.println("[" + java.time.LocalDateTime.now() + "] " + msg);
 		} catch (IOException e) {
@@ -254,7 +236,7 @@ public class ComponentScope extends AbstractScope {
 	 */
 	@Override
 	protected Iterable<IEObjectDescription> getAllLocalElements() {
-		return Collections.emptySet();
+		return emptySet();
 	}
 
 	/**
@@ -264,15 +246,16 @@ public class ComponentScope extends AbstractScope {
 	@Override
 	public Iterable<IEObjectDescription> getElements(QualifiedName name) {
 		IEObjectDescription result = getSingleElement(name);
-		if (result != null)
+		if (result != null) {
 			return singleton(result);
+		}
 		return emptySet();
 	}
 
 	/**
 	 * Main entry point for resolving a built-in entity by qualified name.
 	 *
-	 * Resolution strategy:
+	 * <p>Resolution strategy:
 	 * 1. Check cache first (fast path)
 	 * 2. Try platform URI (Eclipse IDE mode)
 	 * 3. Fall back to classpath loading (standalone LSP mode)
@@ -303,21 +286,22 @@ public class ComponentScope extends AbstractScope {
 		}
 
 		// ===== STEP 3: Try platform URI (Eclipse IDE mode) =====
-		EObject eObject = null;
+		EObject object = null;
 		try {
 			debugLog("Trying platform URI: " + uri);
-			eObject = resourceSet.getEObject(uri, true);
-			debugLog("Platform URI result: " + (eObject != null ? eObject.getClass().getSimpleName() : "null"));
+			object = resourceSet.getEObject(uri, true);
+			debugLog("Platform URI result: " + (object != null ? object.getClass().getSimpleName() : "null"));
 		} catch (Exception e) {
 			// Platform URI failed - this is expected in standalone LSP mode
 			// The platform: protocol isn't available outside Eclipse
-			debugLog("Platform URI failed for " + nameStr + ": " + e.getClass().getSimpleName() + " - " + e.getMessage());
+			debugLog("Platform URI failed for " + nameStr + ": " + e.getClass().getSimpleName() + " - "
+					+ e.getMessage());
 		}
 
-		if (eObject != null) {
+		if (object != null) {
 			// Platform URI worked (Eclipse IDE mode)
-			builtinCache.put(nameStr, eObject);
-			return new EObjectDescription(name, eObject, null);
+			builtinCache.put(nameStr, object);
+			return new EObjectDescription(name, object, null);
 		}
 
 		// ===== STEP 4: Fall back to classpath loading (standalone LSP mode) =====
@@ -389,7 +373,8 @@ public class ComponentScope extends AbstractScope {
 		} catch (Exception e) {
 			// A missing/broken built-in resolves to null (the caller handles it); the gated
 			// debugLog is enough — don't dump a raw stack trace to stderr.
-			debugLog("Failed to load built-in .cg: " + cgPath + " - " + e.getClass().getSimpleName() + ": " + e.getMessage());
+			debugLog("Failed to load built-in .cg: " + cgPath + " - " + e.getClass().getSimpleName() + ": "
+					+ e.getMessage());
 			return null;
 		}
 	}
@@ -482,8 +467,8 @@ public class ComponentScope extends AbstractScope {
 				debugLog("Found entity at index " + entityIndex + ": " + entity.getClass().getSimpleName());
 				return entity;
 			} else {
-				debugLog("Entity index " + entityIndex + " out of bounds (module has " +
-				         module.getEntities().size() + " entities)");
+				debugLog("Entity index " + entityIndex + " out of bounds (module has "
+						+ module.getEntities().size() + " entities)");
 			}
 		} else {
 			debugLog("Root is not a Module: " + root.getClass().getName());

@@ -11,10 +11,6 @@ package com.neosyn.cg.internal.compiler.passes;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.neosyn.models.dpn.Port;
 import com.neosyn.models.ir.Def;
 import com.neosyn.models.ir.InstAssign;
@@ -25,6 +21,8 @@ import com.neosyn.models.ir.Use;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.transform.AbstractIrVisitor;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * Replaces loads of local variables and ports by direct references (use), and replaces stores to
@@ -58,7 +56,7 @@ public class LoadStoreReplacer extends AbstractIrVisitor {
 				// Kept, both loads reached StoreOnceTransformation, which deletes every scalar
 				// load as if it read a state variable -- the in-loop reload went, and the HDL
 				// condition folded to the loop variable's START value: `while ((0 < N))`, a
-				// loop that never ends (TRAPS T124). Forward the uses to the local and drop
+				// Loop that never ends. Forward the uses to the local and drop
 				// this load; the target goes with its last load.
 				for (Use use : new ArrayList<>(target.getUses())) {
 					use.setVariable(source);

@@ -12,12 +12,14 @@ package com.neosyn.cg.internal.instantiation.properties;
 import static com.neosyn.core.IProperties.IMPL_BUILTIN;
 import static com.neosyn.core.IProperties.IMPL_EXTERNAL;
 import static com.neosyn.core.IProperties.PROP_TYPE;
+import static com.neosyn.core.util.DebugLogger.Category.SPECIALIZER;
 import static com.neosyn.models.ir.IrFactory.eINSTANCE;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.neosyn.core.util.CoreUtil;
+import com.neosyn.core.util.DebugLogger;
 import com.neosyn.models.dpn.Argument;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.Entity;
@@ -25,19 +27,20 @@ import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.ir.Expression;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.util.BuiltinPortTypeResolver;
-import com.neosyn.core.util.DebugLogger;
-import static com.neosyn.core.util.DebugLogger.Category.SPECIALIZER;
 
-/**
- * This class specializes an entity based on the properties of an instance.
- * 
- */
+/** Specialises an entity based on the properties of an instance. */
 public class Specializer {
 
 	private static final String ENTITY_TYPE = "entityType";
 
 	private IJsonErrorHandler errorHandler;
 
+	/**
+	 * Creates a specialiser.
+	 *
+	 * @param errorHandler
+	 *            receives the errors about invalid argument values
+	 */
 	public Specializer(IJsonErrorHandler errorHandler) {
 		this.errorHandler = errorHandler;
 	}
@@ -48,7 +51,8 @@ public class Specializer {
 		DebugLogger.log(SPECIALIZER, "  Properties: " + properties);
 		DebugLogger.log(SPECIALIZER, "  Entity variables: " + entity.getVariables().size());
 		for (Var variable : entity.getVariables()) {
-			DebugLogger.log(SPECIALIZER, "  Variable: " + variable.getName() + " assignable=" + variable.isAssignable());
+			DebugLogger.log(SPECIALIZER, "  Variable: " + variable.getName() + " assignable="
+					+ variable.isAssignable());
 			if (!variable.isAssignable()) {
 				String name = variable.getName();
 				JsonElement json = properties.get(name);
@@ -56,9 +60,8 @@ public class Specializer {
 				Expression value = json == null ? variable.getInitialValue() : transformJson(json);
 				DebugLogger.log(SPECIALIZER, "    Value: " + value);
 				if (value == null && json == null && builtin) {
-					// TRAPS T256: a std-library parameter the user left out, with no default in the
-					// classpath IR. The built-in's printer supplies its own default, as it always has;
-					// before T256 an earlier exception hid this marker, which is not a user error.
+					// A std-library parameter the user left out, with no default in the classpath IR: not a user
+					// error. The built-in's printer supplies its own default.
 					DebugLogger.log(SPECIALIZER, "    built-in default for " + name);
 				} else if (value == null) {
 					DebugLogger.log(SPECIALIZER, "    ERROR: null value for " + name);
@@ -76,7 +79,7 @@ public class Specializer {
 
 	/**
 	 * Returns an IR expression from the given JSON element.
-	 * 
+	 *
 	 * @param json
 	 *            a JSON element (should be a primitive)
 	 * @return an expression, or <code>null</code>
@@ -95,27 +98,20 @@ public class Specializer {
 		return null;
 	}
 
+	/**
+	 * Adds to the instance the arguments of the built-in or external entity it instantiates, from the instance's
+	 * properties.
+	 *
+	 * @param instance
+	 *            the IR instance, whose entity may be null for a built-in type known by name only
+	 */
 	public void visitArguments(Instance instance) {
 		DebugLogger.log(SPECIALIZER, "visitArguments for: " + instance.getName());
 		Entity entity = instance.getEntity();
 		DebugLogger.log(SPECIALIZER, "  instance.getEntity(): " + (entity != null ? entity.getName() : "null"));
 
-		// If entity is null, try to load from classpath using entityType property
-		// BUT only for actual built-in types (std.mem.*, std.fifo.*, std.lib.*)
 		if (entity == null) {
-			JsonObject props = instance.getProperties();
-			DebugLogger.log(SPECIALIZER, "  Properties: " + props);
-			if (props != null && props.has(ENTITY_TYPE)) {
-				String typeName = props.get(ENTITY_TYPE).getAsString();
-				DebugLogger.log(SPECIALIZER, "  entityType: " + typeName);
-				// Only load from builtin-ir for actual built-in types
-				// Project entities should be resolved through normal EMF resolution
-				if (BuiltinPortTypeResolver.isBuiltinType(typeName)) {
-					entity = BuiltinPortTypeResolver.loadBuiltinEntity(typeName);
-				} else {
-					DebugLogger.log(SPECIALIZER, "  Not a built-in type, skipping builtin-ir load");
-				}
-			}
+			entity = loadBuiltinEntity(instance);
 		}
 
 		if (entity == null) {
@@ -136,6 +132,28 @@ public class Specializer {
 		} else {
 			DebugLogger.log(SPECIALIZER, "  No implementation found");
 		}
+	}
+
+	/**
+	 * Loads the entity of an instance that has none from the classpath, through its {@code entityType} property,
+	 * but only for actual built-in types (std.mem.*, std.fifo.*, std.lib.*): project entities are resolved through
+	 * normal EMF resolution.
+	 */
+	private Entity loadBuiltinEntity(Instance instance) {
+		JsonObject props = instance.getProperties();
+		DebugLogger.log(SPECIALIZER, "  Properties: " + props);
+		if (props == null || !props.has(ENTITY_TYPE)) {
+			return null;
+		}
+
+		String typeName = props.get(ENTITY_TYPE).getAsString();
+		DebugLogger.log(SPECIALIZER, "  entityType: " + typeName);
+		if (BuiltinPortTypeResolver.isBuiltinType(typeName)) {
+			return BuiltinPortTypeResolver.loadBuiltinEntity(typeName);
+		}
+
+		DebugLogger.log(SPECIALIZER, "  Not a built-in type, skipping builtin-ir load");
+		return null;
 	}
 
 }

@@ -6,20 +6,12 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.xtext.testing.InjectWith;
-import org.eclipse.xtext.testing.XtextRunner;
-import org.eclipse.xtext.testing.util.ParseHelper;
-import org.junit.Test;
-import org.junit.runner.RunWith;
 
 import com.google.inject.Inject;
 import com.neosyn.cg.cg.CgEntity;
@@ -29,9 +21,16 @@ import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.internal.compiler.passes.IrPassChain;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.Entity;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.xtext.testing.InjectWith;
+import org.eclipse.xtext.testing.XtextRunner;
+import org.eclipse.xtext.testing.util.ParseHelper;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
- * TRAPS T227: a port written in several separate `if`s of one loop() pass makes the scheduler start a
+ * A port written in several separate `if`s of one loop() pass makes the scheduler start a
  * new cycle at each further write, so a push input read in only one of those cycles loses the values
  * sent in the others (StreetTwo, LostWrite: 1 of 4 events). The warning, its line, the fix it
  * suggests, and the shapes that must stay silent. The suggested rewrite itself is checked in the
@@ -47,8 +46,8 @@ public class PushInputMissedCheckTest {
 	@Inject
 	private IInstantiator instantiator;
 
-	/** The warnings IrPassChain prints for task W (its loop body starts on line 9). */
-	private List<String> warnings(String ports, String loopBody) throws Exception {
+	/** Every warning IrPassChain prints for task W (its loop body starts on line 9). */
+	private List<String> printed(String ports, String loopBody) throws Exception {
 		Module module = parseHelper.parse("package test;\n"
 				+ "task W {\n"
 				+ ports
@@ -68,6 +67,12 @@ public class PushInputMissedCheckTest {
 		instantiator.forEachMapping(cxEntity, entity -> holder[0] = entity);
 		List<String> warnings = new ArrayList<>();
 		IrPassChain.transformTask(instantiator, (Task) cxEntity, (Actor) holder[0], warnings::add);
+		return warnings;
+	}
+
+	/** The "can be missed" warnings of {@link #printed}. */
+	private List<String> warnings(String ports, String loopBody) throws Exception {
+		List<String> warnings = printed(ports, loopBody);
 		List<String> missed = new ArrayList<>();
 		for (String w : warnings) {
 			if (w.contains("can be missed")) {
@@ -147,5 +152,23 @@ public class PushInputMissedCheckTest {
 				+ "            b.write(e);\n"
 				+ "            if (e) { b.write(false); }\n"
 				+ "        }\n"));
+	}
+
+	/** This warning comes from the lowering, after validation: its cg-allow is read there. */
+	@Test
+	public void readInSomeCyclesOnly_isSilencedByItsPragma() throws Exception {
+		String ports = "    properties { test: { ev: [true, false], b: [true, false] } }\n" + PUSH_IN;
+		String read = "        bool e = ev.read();";
+		String rest = "\n        fence;\n        b.write(e);\n";
+		String pragma = "// cg-allow pushInputNotReadEveryCycle: the test drives every other cycle";
+
+		assertEquals(1, readOnly(printed(ports, read + rest)));
+		assertEquals(0, readOnly(printed(ports, read + " " + pragma + rest)));
+		assertEquals(0, readOnly(printed(ports, "        " + pragma + "\n" + read + rest)));
+		assertEquals(1, readOnly(printed(ports, read + " // cg-allow sumWraps: other" + rest)));
+	}
+
+	private static long readOnly(List<String> warnings) {
+		return warnings.stream().filter(w -> w.contains("push input the task reads in only")).count();
 	}
 }

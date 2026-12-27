@@ -15,13 +15,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 
 /**
  * File and jar helpers shared by the tests that drive the built language-server jar.
  *
- * <p>Until REFACTOR step 0.3 (S206) each of these was a private copy in 21-24 test classes; two
+ * <p>Until REFACTOR step 0.3 each of these was a private copy in 21-24 test classes; two
  * copies of {@code deleteRecursive} had already drifted, and most copies never closed the
  * {@code Files.walk} stream. One definition, so the next jar test cannot get them subtly wrong.
  */
@@ -52,6 +51,7 @@ public final class LspTestSupport {
 		return lspJar;
 	}
 
+	/** Writes {@code content} to {@code path} as UTF-8. */
 	public static void writeUtf8(Path path, String content) throws IOException {
 		Files.write(path, content.getBytes(StandardCharsets.UTF_8));
 	}

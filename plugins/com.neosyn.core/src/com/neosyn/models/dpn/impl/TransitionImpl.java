@@ -241,8 +241,7 @@ public class TransitionImpl extends EdgeImpl implements Transition {
 	 */
 	public EList<EObject> getBody() {
 		if (body == null) {
-			body = new EObjectResolvingEList<EObject>(EObject.class, this,
-					DpnPackage.TRANSITION__BODY);
+			body = NonUniqueEList.create(this, DpnPackage.TRANSITION__BODY);
 		}
 		return body;
 	}
@@ -267,8 +266,7 @@ public class TransitionImpl extends EdgeImpl implements Transition {
 	 */
 	public EList<EObject> getScheduler() {
 		if (scheduler == null) {
-			scheduler = new EObjectResolvingEList<EObject>(EObject.class, this,
-					DpnPackage.TRANSITION__SCHEDULER);
+			scheduler = NonUniqueEList.create(this, DpnPackage.TRANSITION__SCHEDULER);
 		}
 		return scheduler;
 	}
@@ -321,4 +319,31 @@ public class TransitionImpl extends EdgeImpl implements Transition {
 		return builder.toString();
 	}
 
+
+	/**
+	 * TRAPS T346: a list that is NOT unique. Two calls of one function in a pass put the same
+	 * statements of its body into a transition's body (and scheduler) twice, once per call, between
+	 * that call's Enter and Leave. A unique list dropped the second occurrence: the second call
+	 * ran nothing, in every back end.
+	 */
+	private static final class NonUniqueEList extends EObjectResolvingEList<InternalEObject> {
+		private static final long serialVersionUID = 1L;
+
+		// an EObject element type makes javac/ecj see two resolve(int, EObject) in the hierarchy
+		// (EObjectResolvingEList and EcoreEList), so the list is typed on InternalEObject and
+		// handed out as the EList<EObject> the model declares; every EObject is read through it
+		private NonUniqueEList(InternalEObject owner, int featureID) {
+			super(InternalEObject.class, owner, featureID);
+		}
+
+		@SuppressWarnings("unchecked")
+		static EList<EObject> create(InternalEObject owner, int featureID) {
+			return (EList<EObject>) (EList<?>) new NonUniqueEList(owner, featureID);
+		}
+
+		@Override
+		public boolean isUnique() {
+			return false;
+		}
+	}
 }

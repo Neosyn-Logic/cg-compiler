@@ -15,20 +15,6 @@ import static com.neosyn.models.util.EcoreHelper.getContainerOfType;
 import static com.neosyn.models.util.SwitchUtil.CASCADE;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
-
-import org.eclipse.emf.common.util.ECollections;
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EStructuralFeature.Setting;
-import org.eclipse.emf.ecore.util.EcoreUtil.ExternalCrossReferencer;
-
 import com.neosyn.models.dpn.DPN;
 import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.dpn.Instance;
@@ -38,6 +24,18 @@ import com.neosyn.models.graph.Vertex;
 import com.neosyn.models.graph.visit.Ordering;
 import com.neosyn.models.graph.visit.ReversePostOrder;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.eclipse.emf.common.util.ECollections;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature.Setting;
+import org.eclipse.emf.ecore.util.EcoreUtil.ExternalCrossReferencer;
 
 /**
  * This class defines an abstract code transformer.
@@ -82,8 +80,8 @@ public abstract class AbstractTransformer extends DpnSwitch<Void> {
 			for (Setting setting : settings) {
 				Object object = setting.get(true);
 				if (object instanceof EObject) {
-					EObject eObject = (EObject) object;
-					Unit unit = getContainerOfType(eObject, Unit.class);
+					EObject referenced = (EObject) object;
+					Unit unit = getContainerOfType(referenced, Unit.class);
 					if (unit != null) {
 						imports.add(unit.getName());
 					}
@@ -95,10 +93,12 @@ public abstract class AbstractTransformer extends DpnSwitch<Void> {
 	}
 
 	/**
-	 * Compute the list of entries
+	 * Computes the entries of the network: the instances nobody feeds, and the network itself when its input
+	 * ports feed something.
 	 * 
 	 * @param dpn
-	 * @return
+	 *            a network
+	 * @return the entry vertices
 	 */
 	private List<Vertex> getEntries(DPN dpn) {
 		List<Vertex> entries = new ArrayList<>();
@@ -118,6 +118,11 @@ public abstract class AbstractTransformer extends DpnSwitch<Void> {
 		return entries;
 	}
 
+	/**
+	 * Returns the transformations to apply, in order.
+	 *
+	 * @return the transformations
+	 */
 	protected abstract Iterable<Transformation> getTransformations();
 
 	/**

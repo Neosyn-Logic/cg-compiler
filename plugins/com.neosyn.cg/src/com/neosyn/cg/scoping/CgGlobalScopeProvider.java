@@ -9,18 +9,16 @@
 
 package com.neosyn.cg.scoping;
 
+import com.google.common.base.Predicate;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.xtext.resource.IEObjectDescription;
 import org.eclipse.xtext.scoping.IScope;
 import org.eclipse.xtext.scoping.impl.DefaultGlobalScopeProvider;
 
-import com.google.common.base.Predicate;
-
 /**
  * This class extends the default global scope provider with a parent scope that knows about
  * built-in components.
- * 
  */
 public class CgGlobalScopeProvider extends DefaultGlobalScopeProvider {
 

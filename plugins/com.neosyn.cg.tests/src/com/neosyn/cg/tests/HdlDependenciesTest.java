@@ -11,6 +11,7 @@ package com.neosyn.cg.tests;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.neosyn.cg.ide.server.HdlDependencies;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,15 +20,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
-
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import com.neosyn.cg.ide.server.HdlDependencies;
-
 /**
- * TRAPS T28 (decision 2026-12-01, option A): generate lists the files the HDL includes or uses,
+ * Generate lists the files the HDL includes or uses,
  * and one note says what the reading tool needs (Verilog -I folders, VHDL analysis order).
  */
 public class HdlDependenciesTest {
@@ -35,11 +33,13 @@ public class HdlDependenciesTest {
 	/** Not JUnit's TemporaryFolder: Tycho's org.junit bundle does not export its getRoot() as API. */
 	private Path root;
 
+	/** Gives each test its own temporary folder to write HDL files into. */
 	@Before
 	public void setUp() throws Exception {
 		root = Files.createTempDirectory("hdl-deps-");
 	}
 
+	/** Deletes the temporary folder with everything written into it. */
 	@After
 	public void tearDown() throws Exception {
 		try (Stream<Path> walk = Files.walk(root)) {
@@ -87,7 +87,8 @@ public class HdlDependenciesTest {
 
 	@Test
 	public void vhdlListsPackagesBeforeTheirUsers() throws Exception {
-		Path top = write("vhdl-gen/a/Top.vhd", "library ieee;\nuse work.Top_pkg.all;\nuse work.Helper_functions.all;\nentity Top is end;\n");
+		Path top = write("vhdl-gen/a/Top.vhd", "library ieee;\nuse work.Top_pkg.all;\nuse "
+				+ "work.Helper_functions.all;\nentity Top is end;\n");
 		Path pkg = write("vhdl-gen/a/Top_pkg.vhd", "use work.Helper_functions.all;\npackage Top_pkg is end;\n");
 		Path helper = write("vhdl-gen/com/neosyn/lib/Helper_functions.vhd", "package Helper_functions is end;\n");
 		List<String> files = new ArrayList<>(List.of(top.toString(), root + "/Top.sdc"));
@@ -99,9 +100,10 @@ public class HdlDependenciesTest {
 
 	@Test
 	public void vhdlListsAnInstantiatedEntityBeforeItsUser() throws Exception {
-		// TRAPS T44: ghdl: unit "pseudodualportram" not found, then a red-herring helper_functions error
+		// Ghdl: unit "pseudodualportram" not found, then a red-herring helper_functions error
 		Path fifo = write("vhdl-gen/std/fifo/SynchronousFIFO.vhd", "entity SynchronousFIFO is end;\n"
-				+ "architecture a of SynchronousFIFO is begin\n  ram : entity work.PseudoDualPortRAM port map ();\nend;\n");
+				+ "architecture a of SynchronousFIFO is begin\n  ram : entity work.PseudoDualPortRAM port map "
+				+ "();\nend;\n");
 		Path ram = write("vhdl-gen/std/mem/PseudoDualPortRAM.vhd", "entity PseudoDualPortRAM is end;\n");
 		Path tb = write("testbench/a/Top.tb.vhd", "entity Top_tb is end;\narchitecture t of Top_tb is begin\n"
 				+ "  dut : entity work.SynchronousFIFO port map ();\nend;\n");

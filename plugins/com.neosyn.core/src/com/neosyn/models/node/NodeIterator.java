@@ -21,6 +21,11 @@ public class NodeIterator implements ListIterator<Node> {
 
 	private Node referenceNode;
 
+	/**
+	 * Creates an iterator over the descendants of a node.
+	 *
+	 * @param node the node to start from
+	 */
 	public NodeIterator(Node node) {
 		this.referenceNode = node;
 	}

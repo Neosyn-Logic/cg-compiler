@@ -13,10 +13,6 @@ import static com.neosyn.core.IProperties.DEFAULT_CLOCK;
 import static com.neosyn.core.IProperties.PROP_CLOCKS;
 import static com.neosyn.core.IProperties.PROP_DOMAINS;
 
-import java.util.HashSet;
-import java.util.Map.Entry;
-import java.util.Set;
-
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
 import com.google.gson.JsonArray;
@@ -31,10 +27,13 @@ import com.neosyn.models.dpn.Entity;
 import com.neosyn.models.dpn.Instance;
 import com.neosyn.models.dpn.Port;
 import com.neosyn.models.dpn.util.DpnSwitch;
+import java.util.HashSet;
+import java.util.Map.Entry;
+import java.util.Set;
 
 /**
- * This class defines a clock domain computer.
- * 
+ * Computes the clock domain of every port of an actor, a network or an instance, and caches the
+ * result in the entity's properties.
  */
 public class ClockDomainComputer extends DpnSwitch<JsonObject> {
 
@@ -99,7 +98,7 @@ public class ClockDomainComputer extends DpnSwitch<JsonObject> {
 			return domains;
 		}
 
-		// creates domains and adds them to properties so next time they will just be reused
+		// Cache the (still empty) domains first, so the next request reuses them.
 		domains = new JsonObject();
 		properties.add(PROP_DOMAINS, domains);
 

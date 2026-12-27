@@ -18,7 +18,6 @@ import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
 import org.junit.Assume;
@@ -26,7 +25,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /**
- * TRAPS T121. {@code assert(c)} was printed as {@code if (~(c))}; on X that is an {@code if} on X,
+ * {@code assert(c)} was printed as {@code if (~(c))}; on X that is an {@code if} on X,
  * which takes the else branch, so an assertion over an unknown value never failed. A design whose
  * checked output was X on every value passed its generated test. The input is driven from outside,
  * so the X does not depend on any other compiler defect: to X the assertion must fire, to 5 it must

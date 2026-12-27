@@ -9,16 +9,6 @@
 
 package com.neosyn.cg.internal.compiler;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EStructuralFeature;
-
 import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.Port;
@@ -31,9 +21,17 @@ import com.neosyn.models.ir.Instruction;
 import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.Use;
 import com.neosyn.models.ir.Var;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature;
 
 /**
- * TRAPS T58 (decided 2026-10-01): {@code din.last} is the frame boundary of the value read IN THE
+ * {@code din.last} is the frame boundary of the value read IN THE
  * SAME CYCLE (AXI-Stream TLAST), a wire, not a register. Read in a cycle that does not read
  * {@code din}, it is whatever is on the wire then -- the next value's flag, or nothing at all
  * while {@code din} is not valid -- and the design compiles and runs wrong without a word.
@@ -42,7 +40,7 @@ import com.neosyn.models.ir.Var;
  * {@code din_last} must also read (or peek) {@code din}. Exact where a source-level check could
  * only guess at the cycles: {@code if (din.last) {...} v = din.read();} in one cycle is fine.
  *
- * <p>TRAPS T150: a guard ({@code isSchedulable_*}) replays the cycle's code to evaluate a later
+ * <p>A guard ({@code isSchedulable_*}) replays the cycle's code to evaluate a later
  * condition, so the guard of the branch that does NOT read {@code din} can still hold a copy of
  * {@code bool l = din.last;} whose value goes nowhere. Such a load counts only when the guard's
  * result can depend on it.
@@ -91,7 +89,7 @@ public final class FramedLastCheck {
 
 	/**
 	 * The source line to report for {@code load}. A load copied into the scheduler from a loop or
-	 * branch CONDITION has line 0 (TRAPS T236: `while (!din.last)` was reported at line 0, which the
+	 * Branch CONDITION has line 0 (`while (!din.last)` was once reported at line 0, which the
 	 * editor shows on line 1): then the nearest container with a line, else the first line of the
 	 * FSM state the action leaves -- the loop or branch whose condition it is (the exit of
 	 * `while (!din.last) { ... }` would otherwise point at the statement AFTER the loop) -- else the

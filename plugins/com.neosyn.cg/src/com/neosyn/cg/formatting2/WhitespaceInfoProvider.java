@@ -17,7 +17,6 @@ import org.eclipse.xtext.formatting.IWhitespaceInformationProvider;
  * This class defines a whitespace information provider that returns a line
  * separator that is always "\n", because using the default implementation does
  * not work when formatting files from a different platform...
- * 
  */
 public class WhitespaceInfoProvider extends
 		IWhitespaceInformationProvider.Default {

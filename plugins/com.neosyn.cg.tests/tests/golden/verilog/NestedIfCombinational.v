@@ -1,6 +1,7 @@
 /**
  * Title      : Generated from com.neosyn.test.golden.NestedIfCombinational by Neosyn IDE
  * File       : com.neosyn.test.golden.NestedIfCombinational.v
+ * Source     : GoldenCombinational.cg
  * Standard   : Verilog-2001
  */
 
@@ -24,20 +25,12 @@ module NestedIfCombinational(
   input [7 : 0] c,
   input [7 : 0] d,
   output reg [7 : 0] result,
-  output reg  valid
+  output reg valid
 );
 
+  // State variables
 
-  /**
-   * State variables
-   */
-  
-  
-  
-  
-  /**
-   * Combinational process
-   */
+  // Combinational process
   always @(sel or a or b or c or d) begin
     result = 8'b0;
     valid = 1'b0;
@@ -47,22 +40,10 @@ module NestedIfCombinational(
       reg [7 : 0] vb;
       reg [7 : 0] vc;
       reg [7 : 0] vd;
-      reg  v;
+      reg v;
       reg [7 : 0] r;
-      reg [3 : 0] s_and_4;
-      reg [3 : 0] s_and_2;
-      reg [3 : 0] s_and_2_1;
-      s = 0;
-      va = 0;
-      vb = 0;
-      vc = 0;
-      vd = 0;
-      v = 0;
       r = 0;
-      s_and_4 = 0;
-      s_and_2 = 0;
-      s_and_2_1 = 0;
-    
+
       // Read port values first (required in C⏚)
       s = sel;
       va = a;
@@ -71,39 +52,29 @@ module NestedIfCombinational(
       vd = d;
       v = 1'b1;
       // Nested structure - outer if based on high bits, inner on low bits
-      if (((s & 4'h8) != 4'h0)) begin
+      if (s[3]) begin
         if (s[0]) begin
-          r = (va + vb);
+          r = va + vb;
         end else begin
-          r = (va - vb);
+          r = va - vb;
         end
+      end else if (s[2]) begin
+        if (s[1]) begin
+          r = vc & vd;
+        end else begin
+          r = vc | vd;
+        end
+      end else if (s[1]) begin
+        r = va ^ vc;
+      end else if (s[0]) begin
+        r = vb ^ vd;
       end else begin
-        s_and_4 = (s[2 : 0] & 3'h4);
-        // Nested structure - outer if based on high bits, inner on low bits
-        if ((s_and_4[2 : 0] != 3'h0)) begin
-          s_and_2 = (s[1 : 0] & 2'h2);
-          if ((s_and_2[1 : 0] != 2'h0)) begin
-            r = (vc & vd);
-          end else begin
-            r = (vc | vd);
-          end
-        end else begin
-          s_and_2_1 = (s[1 : 0] & 2'h2);
-          // Nested structure - outer if based on high bits, inner on low bits
-          if ((s_and_2_1[1 : 0] != 2'h0)) begin
-            r = (va ^ vc);
-          end else if (s[0]) begin
-            r = (vb ^ vd);
-          end else begin
-            r = 8'h0;
-            v = 1'b0;
-          end
-        end
+        r = 8'h0;
+        v = 1'b0;
       end
       result = r;
       valid = v;
     end
   end
-  
 
 endmodule //NestedIfCombinational

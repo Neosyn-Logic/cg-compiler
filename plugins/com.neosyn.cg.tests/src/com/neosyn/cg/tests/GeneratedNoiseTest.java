@@ -67,7 +67,7 @@ public class GeneratedNoiseTest extends AbstractVerilogCodegenTest {
 	public void verilogHasNoConstantIf() throws Exception {
 		generateNetworks("com/neosyn/test/codegen/ConstantIf.cg", "com.neosyn.test.codegen.ConstantIf");
 		String v = read("verilog-gen/com/neosyn/test/codegen/ConstantIf_dut.v");
-		assertTrue("fixture sanity: the task computes v + 2\n" + v, v.contains("8'h2)"));
+		assertTrue("fixture sanity: the task computes v + 2\n" + v, v.contains("+ 8'h2"));
 		assertFalse("a test of a constant:\n" + v, CONSTANT_IF_V.matcher(v).find());
 		assertFalse("the branch that never runs (v + 100):\n" + v, v.contains("8'h64"));
 		assertFalse("the branch that never runs (counter = 99):\n" + v, v.contains("8'h63"));
@@ -121,7 +121,7 @@ public class GeneratedNoiseTest extends AbstractVerilogCodegenTest {
 	}
 
 	private static final Pattern INCREMENT = Pattern.compile(
-			"^\\s*counter\\s*<= \\(counter \\+ 1\\);", Pattern.MULTILINE);
+			"^\\s*counter <= counter \\+ 1;", Pattern.MULTILINE);
 
 	/**
 	 * F7: an FSM whose state register has encodings that are not states gets a synthesis-visible

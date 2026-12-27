@@ -20,6 +20,11 @@ public abstract class AbstractTreeElement extends PlatformObject implements ITre
 
 	private IResource resource;
 
+	/**
+	 * Creates a tree element over a resource.
+	 *
+	 * @param resource the resource shown by this element
+	 */
 	public AbstractTreeElement(IResource resource) {
 		this.resource = resource;
 	}

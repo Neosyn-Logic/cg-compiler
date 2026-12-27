@@ -6,17 +6,17 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.core;
 
+import com.google.common.collect.ImmutableSet;
 import java.util.Locale;
 import java.util.Set;
-
-import com.google.common.collect.ImmutableSet;
 
 /**
  * The reserved words of the two HDL targets, in ONE place: the backends' Namer renames a name
  * found here (a port {@code edge} becomes {@code edge_v} in Verilog), and the validator warns
- * about a PORT found here (TRAPS T27), so the warning can never disagree with the rename.
+ * about a PORT found here, so the warning can never disagree with the rename.
  * Verilog is case-sensitive; VHDL is not ({@link #isVhdl(String)} folds case, as the Namer does).
  */
 public final class HdlKeywords {
@@ -55,7 +55,12 @@ public final class HdlKeywords {
 			"union", "unique", "unique0", "until", "until_with", "untyped", "var", "virtual", "void",
 			"wait_order", "weak", "wildcard", "with", "within");
 
-	/** VHDL-2008 reserved words, lower case (VHDL is case-insensitive). */
+	/**
+	 * VHDL-2008 reserved words (IEEE 1076-2008 15.10), lower case (VHDL is case-insensitive). The backend writes
+	 * VHDL-2008, which adds the PSL words and a few more to VHDL-93's list: without them a state array
+	 * {@code sequence} would become {@code signal sequence} and a port {@code release} would keep its name,
+	 * and GHDL --std=08 would refuse both files ("an identifier is expected instead of 'sequence'").
+	 */
 	public static final Set<String> VHDL = ImmutableSet.of("abs", "access", "after", "alias", "all",
 			"and", "architecture", "array", "assert", "attribute", "begin", "block", "body",
 			"buffer", "bus", "case", "component", "configuration", "constant", "disconnect",
@@ -67,7 +72,12 @@ public final class HdlKeywords {
 			"reject", "rem", "report", "resize", "return", "rol", "ror", "select", "severity",
 			"signal", "shared", "sla", "sll", "sra", "srl", "subtype", "then", "to", "transport",
 			"type", "unaffected", "units", "until", "use", "variable", "wait", "when", "while",
-			"with", "xnor", "xor");
+			"with", "xnor", "xor",
+			// VHDL-2008 additions (PSL and the rest); GHDL --std=08 refuses all but three of them
+			// as a name (assume_guarantee, fairness, strong), the standard reserves them all
+			"assume", "assume_guarantee", "context", "cover", "default", "fairness", "force",
+			"parameter", "property", "protected", "release", "restrict", "restrict_guarantee",
+			"sequence", "strong", "vmode", "vprop", "vunit");
 
 	private HdlKeywords() {
 	}

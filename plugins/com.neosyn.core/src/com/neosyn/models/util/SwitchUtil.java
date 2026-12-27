@@ -16,15 +16,19 @@ import org.eclipse.emf.ecore.util.Switch;
  * This class defines utility stuff for EMF-switch based code transformations.
  * 
  */
-public class SwitchUtil {
+public final class SwitchUtil {
+
+	private SwitchUtil() {
+		// Static helpers only.
+	}
 
 	/**
-	 * to use in cascading switch
+	 * To use in cascading switch.
 	 */
 	public static final Void CASCADE = null;
 
 	/**
-	 * to use for non-cascading switch;
+	 * To use for non-cascading switch.
 	 */
 	public static final Void DONE = new Void();
 
@@ -35,13 +39,13 @@ public class SwitchUtil {
 	 * 
 	 * @param emfSwitch
 	 *            an EMF switch
-	 * @param eObjects
+	 * @param objects
 	 *            a varargs array of objects
 	 * @return a boolean
 	 */
-	public static boolean check(Switch<Boolean> emfSwitch, EObject... eObjects) {
-		for (EObject eObject : eObjects) {
-			if (doSwitchBoolean(emfSwitch, eObject)) {
+	public static boolean check(Switch<Boolean> emfSwitch, EObject... objects) {
+		for (EObject object : objects) {
+			if (doSwitchBoolean(emfSwitch, object)) {
 				return true;
 			}
 		}
@@ -55,39 +59,50 @@ public class SwitchUtil {
 	 * 
 	 * @param emfSwitch
 	 *            an EMF switch
-	 * @param eObjects
+	 * @param objects
 	 *            an iterable of objects
 	 * @return a boolean
 	 */
-	public static boolean check(Switch<Boolean> emfSwitch, Iterable<? extends EObject> eObjects) {
-		for (EObject eObject : eObjects) {
-			if (doSwitchBoolean(emfSwitch, eObject)) {
+	public static boolean check(Switch<Boolean> emfSwitch, Iterable<? extends EObject> objects) {
+		for (EObject object : objects) {
+			if (doSwitchBoolean(emfSwitch, object)) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	private static boolean doSwitchBoolean(Switch<Boolean> emfSwitch, EObject eObject) {
-		if (eObject == null) {
-			return false;
-		}
-		return emfSwitch.doSwitch(eObject);
+	private static boolean doSwitchBoolean(Switch<Boolean> emfSwitch, EObject object) {
+		return object != null && emfSwitch.doSwitch(object);
 	}
 
-	public static Void visit(Switch<Void> emfSwitch, EObject... eObjects) {
-		for (EObject eObject : eObjects) {
-			if (eObject != null) {
-				emfSwitch.doSwitch(eObject);
+	/**
+	 * Applies the switch to each of the given objects.
+	 *
+	 * @param emfSwitch the switch to apply
+	 * @param objects the objects to visit
+	 * @return {@code null}
+	 */
+	public static Void visit(Switch<Void> emfSwitch, EObject... objects) {
+		for (EObject object : objects) {
+			if (object != null) {
+				emfSwitch.doSwitch(object);
 			}
 		}
 		return DONE;
 	}
 
-	public static Void visit(Switch<Void> emfSwitch, Iterable<? extends EObject> eObjects) {
-		for (EObject eObject : eObjects) {
-			if (eObject != null) {
-				emfSwitch.doSwitch(eObject);
+	/**
+	 * Applies the switch to each of the given objects.
+	 *
+	 * @param emfSwitch the switch to apply
+	 * @param objects the objects to visit
+	 * @return {@code null}
+	 */
+	public static Void visit(Switch<Void> emfSwitch, Iterable<? extends EObject> objects) {
+		for (EObject object : objects) {
+			if (object != null) {
+				emfSwitch.doSwitch(object);
 			}
 		}
 		return DONE;

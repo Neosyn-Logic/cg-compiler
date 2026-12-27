@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_DIRECTION;
@@ -13,9 +14,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -25,14 +30,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T237: {@code .write()} on an input and {@code .read()} on an output were only warnings, and
+ * {@code .write()} on an input and {@code .read()} on an output were only warnings, and
  * writing an input emitted {@code i <= ...} on a Verilog {@code input}. Both are now blocking errors.
  */
 @RunWith(XtextRunner.class)
@@ -71,13 +70,15 @@ public class PortDirectionValidationTest {
 
 	@Test
 	public void readingAnOutput_isAnError() throws Exception {
-		List<Diagnostic> d = direction("package t;\ntask R { out push u8 o; void loop() { u8 v = o.read(); o.write(v); } }\n");
+		List<Diagnostic> d = direction("package t;\ntask R { out push u8 o; void loop() { u8 v = o.read(); "
+				+ "o.write(v); } }\n");
 		assertEquals(d.toString(), 1, d.size());
 		assertTrue(d.get(0).getMessage(), d.get(0).getMessage().contains("'o' is an output"));
 	}
 
 	@Test
 	public void readInWriteOut_isFine() throws Exception {
-		assertEquals(List.of(), direction("package t;\ntask F { in push u8 i; out push u8 o; void loop() { o.write(i.read()); } }\n"));
+		assertEquals(List.of(), direction("package t;\ntask F { in push u8 i; out push u8 o; void loop() { "
+				+ "o.write(i.read()); } }\n"));
 	}
 }

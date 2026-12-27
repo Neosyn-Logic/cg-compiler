@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.ide.server;
 
 import com.google.inject.AbstractModule;
@@ -18,22 +19,22 @@ import com.neosyn.neosynide.internal.generators.verilog.VerilogCodeGenerator;
 /**
  * Guice module that provides HDL generator bindings for standalone LSP mode.
  *
- * This module is used instead of NeosynIdeModule by the standalone language
+ * <p>This module is used instead of NeosynIdeModule by the standalone language
  * server. It provides the same generator bindings and the same NativeFileWriter.
  */
 public class StandaloneGeneratorModule extends AbstractModule {
 
-    public static final String VERILOG = "Verilog";
-    public static final String VHDL = "VHDL";
-    public static final String JAVA = "Java";
+	public static final String VERILOG = "Verilog";
+	public static final String VHDL = "VHDL";
+	public static final String JAVA = "Java";
 
-    @Override
-    protected void configure() {
-        // File writer for standalone mode (no Eclipse workspace)
-        bind(IFileWriter.class).to(NativeFileWriter.class);
+	@Override
+	protected void configure() {
+		// File writer for standalone mode (no Eclipse workspace)
+		bind(IFileWriter.class).to(NativeFileWriter.class);
 
-        // Verilog code generator (the open-source backend)
-        bind(ICodeGenerator.class).annotatedWith(Names.named(VERILOG))
-                .to(VerilogCodeGenerator.class);
-    }
+		// Verilog code generator
+		bind(ICodeGenerator.class).annotatedWith(Names.named(VERILOG))
+				.to(VerilogCodeGenerator.class);
+	}
 }

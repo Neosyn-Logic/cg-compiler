@@ -12,16 +12,21 @@ package com.neosyn.cg.tests;
 import static com.neosyn.cg.validation.IssueCodes.ERR_CAST_IMPOSSIBLE;
 import static com.neosyn.cg.validation.IssueCodes.ERR_CONFIRM_UNSUPPORTED;
 import static com.neosyn.cg.validation.IssueCodes.ERR_INIT_VALUE_OUT_OF_RANGE;
+import static com.neosyn.cg.validation.IssueCodes.ERR_NARROWING;
 import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_NO_TYPE;
+import static com.neosyn.cg.validation.IssueCodes.ERR_TYPE_MISMATCH;
 import static com.neosyn.cg.validation.IssueCodes.ERR_TYPE_ONE_BIT;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.AssertableDiagnostics;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
@@ -33,17 +38,11 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * Decisions 2026-10-19: a one-bit integer ({@code u1}, {@code i1}, {@code uint<1>} and the other literal-width-1
- * spellings) and a {@code confirm} port
+ * A one-bit integer ({@code u1}, {@code i1}, {@code uint<1>} and the other
+ * literal-width-1 spellings) and a {@code confirm} port
  * are refused, and the refusal BLOCKS -- on the CLI and in the editor, which read one list
- * ({@link BlockingIssueCodes}) since TRAPS T4.
+ * ({@link BlockingIssueCodes}).
  */
 @RunWith(XtextRunner.class)
 @InjectWith(CgInjectorProvider.class)
@@ -57,6 +56,7 @@ public class RefusedConstructsTest {
 
 	private ValidatorTester<CgValidator> validatorTester;
 
+	/** Gives each test a fresh validator tester. */
 	@Before
 	public void setUp() {
 		validatorTester = new ValidatorTester<>(injector.getInstance(CgValidator.class), injector);
@@ -95,7 +95,7 @@ public class RefusedConstructsTest {
 		// Two of the codes the editor's old copy lacked: it showed them as warnings the CLI refused.
 		assertTrue(BlockingIssueCodes.CODES.contains(ERR_CAST_IMPOSSIBLE));
 		assertTrue(BlockingIssueCodes.CODES.contains(ERR_PORT_NO_TYPE));
-		// TRAPS T174: assigning a const crashed the simulator and wrote to a Verilog localparam
+		// Assigning a const crashed the simulator and wrote to a Verilog localparam
 		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_CANNOT_ASSIGN_CONST));
 	}
 
@@ -115,19 +115,51 @@ public class RefusedConstructsTest {
 		}
 	}
 
+	/** Only a plain `=` may target a bit range; `+=` / `++` on one would read the whole variable. */
+	@Test
+	public void compoundAssignToABitRange_isRefused() throws Exception {
+		List<String> codes = errorCodes(task("    in u8 a; out u16 q;",
+				"        u16 w = 0;\n        w[7:4] += 1;\n        w[3:0]++;\n        q.write(w);"));
+		assertEquals(codes.toString(), 2, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_RANGE_TARGET_COMPOUND));
+		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_RANGE_TARGET_COMPOUND));
+		List<String> ok = errorCodes(task("    in u8 a; out u16 q;",
+				"        u16 w = 0;\n        w[7:4] = 1;\n        w[3:0] = (u4) a.read();\n        q.write(w);"));
+		assertEquals(ok.toString(), 0, ok.size());
+	}
+
+	/** Bits outside the variable, or reversed, are an error on the source line, read side and target alike. */
+	@Test
+	public void bitRangeOutsideTheVariable_isRefusedOnBothSides() throws Exception {
+		for (String stmt : new String[] { "w[9:4] = 1;", "q.write(w[9:4]);", "w[4:7] = 1;", "q.write(w[4:7]);" }) {
+			List<String> codes = errorCodes(task("    in u8 a; out u8 q;",
+					"        u8 w = a.read();\n        " + stmt + "\n        q.write(w);"));
+			assertEquals(stmt + " -> " + codes, 1, count(codes, ERR_TYPE_MISMATCH));
+		}
+	}
+
+	/** The value is checked against the range width like any assignment: a wider one needs a cast. */
+	@Test
+	public void widerValueIntoABitRange_needsACast() throws Exception {
+		List<String> codes = errorCodes(task("    in u8 a; out u16 q;",
+				"        u16 w = 0;\n        w[7:4] = a.read();\n        q.write(w);"));
+		assertEquals(codes.toString(), 1, count(codes, ERR_NARROWING));
+	}
+
 	@Test
 	public void widerOrNamedWidths_areAccepted() throws Exception {
 		// uint<2> is two bits; a width given by a name is not judged here (a generic's width-1 instance is legitimate)
-		List<String> codes = errorCodes("package test;\ntask T {\n    const int W = 1;\n    in uint<2> a; in uint<W> b; out bool q;\n"
+		List<String> codes = errorCodes("package test;\ntask T {\n    const int W = 1;\n    in uint<2> a; in "
+				+ "uint<W> b; out bool q;\n"
 				+ "    void loop() {\n        q.write(a.read() == 0 && b.read() == 0);\n    }\n}\n");
 		assertEquals(codes.toString(), 0, count(codes, ERR_TYPE_ONE_BIT));
 	}
 
 	private static String stateVars(String decls) {
-		return "package test;\ntask T {\n" + decls + "\n    out u8 q;\n    void loop() {\n        q.write(1);\n    }\n}\n";
+		return "package test;\ntask T {\n" + decls + "\n    out u8 q;\n    void loop() {\n        q.write(1);\n    "
+				+ "}\n}\n";
 	}
 
-	/** TRAPS T173: `u2 w = 50;` was stored as 2 without a word. */
+	/** `u2 w = 50;` was stored as 2 without a word. */
 	@Test
 	public void initialValueThatDoesNotFit_isRefused() throws Exception {
 		String[] bad = { "    u2 w = 50;", "    u8 w = 256;", "    u8 w = -1;", "    i4 w = 8;", "    i4 w = -9;" };
@@ -139,11 +171,12 @@ public class RefusedConstructsTest {
 
 	@Test
 	public void initialValueAtTheEdges_isAccepted() throws Exception {
-		List<String> codes = errorCodes(stateVars("    u2 a = 3; u8 b = 255; u8 c = 0; i4 d = 7; i4 e = -8; u16 f = 0xFFFF;"));
+		List<String> codes = errorCodes(stateVars("    u2 a = 3; u8 b = 255; u8 c = 0; i4 d = 7; i4 e = -8; u16 f = "
+				+ "0xFFFF;"));
 		assertEquals(codes.toString(), 0, count(codes, ERR_INIT_VALUE_OUT_OF_RANGE));
 	}
 
-	/** TRAPS T173: a 5-value initialiser for a 2-element array crashed the simulator. */
+	/** A 5-value initialiser for a 2-element array crashed the simulator. */
 	@Test
 	public void arrayInitialiserLongerThanTheArray_isRefused() throws Exception {
 		List<String> codes = errorCodes(stateVars("    u5 w[2] = { 1, 2, 1, 2, 1 };"));
@@ -196,7 +229,7 @@ public class RefusedConstructsTest {
 
 	private static final String BOOL_STATE = "    in stream bool a; out stream u4 n;\n    bool buf[2][4]; bool rowp;";
 
-	/** TRAPS T181: `1 - rowp` was a warning, and in an index not reported at all; IR generation then crashed. */
+	/** `1 - rowp` was a warning, and in an index not reported at all; IR generation then crashed. */
 	@Test
 	public void arithmeticOnABool_isRefused_inAnIndexToo() throws Exception {
 		String[] bodies = {
@@ -207,14 +240,15 @@ public class RefusedConstructsTest {
 		};
 		for (String body : bodies) {
 			List<String> codes = errorCodes(task(BOOL_STATE, body));
-			assertEquals(body + " -> " + codes, 1, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_ARITHMETIC));
+			assertEquals(body + " -> "
+					+ "" + codes, 1, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_ARITHMETIC));
 		}
 		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_BOOL_ARITHMETIC));
 	}
 
 	/**
 	 * Neither shape is bool ARITHMETIC. Integer arithmetic in an index is fine; `bool == 1` was
-	 * supported on purpose until T197 (decision 11-10: every type error blocks) and is now the
+	 * once supported on purpose; it is now the
 	 * blocking ERR_OPERATOR_UNDEFINED, not this code.
 	 */
 	@Test
@@ -226,16 +260,18 @@ public class RefusedConstructsTest {
 		};
 		for (String body : bodies) {
 			List<String> codes = errorCodes(task(BOOL_STATE, body));
-			assertEquals(body + " -> " + codes, 0, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_ARITHMETIC));
+			assertEquals(body + " -> "
+					+ "" + codes, 0, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_ARITHMETIC));
 		}
 		List<String> cmp = errorCodes(task(BOOL_STATE, bodies[0]));
-		assertEquals(bodies[0] + " -> " + cmp, 1, count(cmp, com.neosyn.cg.validation.IssueCodes.ERR_OPERATOR_UNDEFINED));
+		assertEquals(bodies[0] + " -> "
+				+ "" + cmp, 1, count(cmp, com.neosyn.cg.validation.IssueCodes.ERR_OPERATOR_UNDEFINED));
 		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_OPERATOR_UNDEFINED));
 	}
 
 	/**
-	 * TRAPS T257: a validation phase that throws skips the rest of the entity's checks. It was a
-	 * warning and the CLI printed "Success!" (T197 found it: a null-typed `?:` condition NPE'd the
+	 * A validation phase that throws skips the rest of the entity's checks. It was a
+	 * warning and the CLI printed "Success!" (a null-typed `?:` condition NPE'd the
 	 * whole type check). Its code must block. No shape is known to throw any more, so this pins the
 	 * code; the behaviour is CgValidator.guarded().
 	 */
@@ -244,7 +280,7 @@ public class RefusedConstructsTest {
 		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_CHECK_DID_NOT_FINISH));
 	}
 
-	/** TRAPS T199: a bit or a slice of a bool was a narrowing warning; then an NPE (bit) or wrong HDL (slice). */
+	/** A bit or a slice of a bool was a narrowing warning; then an NPE (bit) or wrong HDL (slice). */
 	@Test
 	public void selectingBitsOfABool_isRefused() throws Exception {
 		String ports = "    in push u16 w; out push u8 lo;\n    bool flags[4];";
@@ -257,7 +293,8 @@ public class RefusedConstructsTest {
 		};
 		for (String body : bodies) {
 			List<String> codes = errorCodes(task(ports, body));
-			assertEquals(body + " -> " + codes, 1, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_BIT_SELECT));
+			assertEquals(body + " -> "
+					+ "" + codes, 1, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_BIT_SELECT));
 		}
 		String[] fine = {
 				"        u16 v = w.read(); lo.write(v[7:0]);",
@@ -266,13 +303,14 @@ public class RefusedConstructsTest {
 		};
 		for (String body : fine) {
 			List<String> codes = errorCodes(task(ports, body));
-			assertEquals(body + " -> " + codes, 0, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_BIT_SELECT));
+			assertEquals(body + " -> "
+					+ "" + codes, 0, count(codes, com.neosyn.cg.validation.IssueCodes.ERR_BOOL_BIT_SELECT));
 		}
 		assertTrue(BlockingIssueCodes.CODES.contains(com.neosyn.cg.validation.IssueCodes.ERR_BOOL_BIT_SELECT));
 	}
 
 	/**
-	 * TRAPS T212: `v[i]` with a `for` index (or any run-time index) was a type-mismatch warning, then the
+	 * `v[i]` with a `for` index (or any run-time index) was a type-mismatch warning, then the
 	 * simulator, Verilog and VHDL all used a fixed bit -- a popcount loop gave 0. A constant index is fine.
 	 */
 	@Test
@@ -299,7 +337,7 @@ public class RefusedConstructsTest {
 			assertEquals(body + " -> " + codes, 0,
 					count(codes, com.neosyn.cg.validation.IssueCodes.ERR_NON_CONSTANT_BIT_SELECT));
 		}
-		// an ARRAY port's index selects the port, not a bit: it keeps the port-index message (regress T50)
+		// an ARRAY port's index selects the port, not a bit: it keeps the port-index message
 		List<String> portCodes = errorCodes(task("    in push u8 W[4]; out push u8 lo;\n    u8 i;",
 				"        i = 1; lo.write(W[i].read());"));
 		assertEquals("W[i].read() -> " + portCodes, 0,
@@ -308,7 +346,7 @@ public class RefusedConstructsTest {
 	}
 
 	/**
-	 * TRAPS T214: a push or stream input used as a value without `.read()` -- `acc + x` -- had no
+	 * A push or stream input used as a value without `.read()` -- `acc + x` -- had no
 	 * diagnostic: the simulator waited for the input, the Verilog used the data wires every clock.
 	 */
 	@Test
@@ -342,7 +380,7 @@ public class RefusedConstructsTest {
 	}
 
 	/**
-	 * TRAPS T216: a duplicate declaration was reported but did not block: a `const` declared twice made
+	 * A duplicate declaration was reported but did not block: a `const` declared twice made
 	 * `simulate` die with a ClassFormatError (duplicate field), a local declared twice in one block
 	 * silently kept the second, and `generate` printed Success! for both.
 	 */
@@ -367,11 +405,12 @@ public class RefusedConstructsTest {
 				+ "    push { in u3 addr; out u2 y; }\n" + fields + "\n    void loop() {\n" + body + "\n    }\n}\n";
 	}
 
-	/** TRAPS T184: a written state variable in a combinational task became a latch behind a warning. */
+	/** A written state variable in a combinational task became a latch behind a warning. */
 	@Test
 	public void aCombinationalTaskThatWritesStateIsRefused() throws Exception {
 		String[][] cases = {
-				{ "    u3 last;", "        if (addr.available()) { last = addr.read(); }\n        y.write((u2) (last >> 1));" },
+				{ "    u3 last;", "        if (addr.available()) { last = addr.read(); }\n        y.write((u2) "
+						+ "(last >> 1));" },
 				{ "    u2 t[4];", "        u3 a = addr.read(); t[1] = (u2) a; y.write(t[0]);" },
 				{ "    u2 n;", "        u3 a = addr.read(); n++; y.write(n);" },
 		};

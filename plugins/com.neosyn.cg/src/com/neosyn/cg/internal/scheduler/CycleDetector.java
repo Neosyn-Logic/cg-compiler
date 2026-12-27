@@ -15,8 +15,6 @@ import static com.neosyn.cg.CgConstants.PROP_READY;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 import static com.neosyn.models.util.SwitchUtil.visit;
 
-import org.eclipse.emf.ecore.EObject;
-
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.ExpressionVariable;
@@ -34,6 +32,7 @@ import com.neosyn.cg.services.VoidCxSwitch;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.node.Node;
 import com.neosyn.models.util.Void;
+import org.eclipse.emf.ecore.EObject;
 
 /**
  * This class defines a cycle detector.
@@ -162,15 +161,15 @@ public class CycleDetector extends VoidCxSwitch implements ICycleListener {
 	/**
 	 * Returns <code>true</code> if the given object contains cycle breaks.
 	 * 
-	 * @param eObject
+	 * @param object
 	 *            an EObject
 	 * @return a boolean indicating if the object has cycle breaks
 	 */
-	public boolean hasCycleBreaks(EObject eObject) {
+	public boolean hasCycleBreaks(EObject object) {
 		Schedule oldSchedule = schedule;
 		try {
 			oldSchedule.addListener(this);
-			doSwitch(eObject);
+			doSwitch(object);
 			return false;
 		} catch (CycleBreakException e) {
 			return true;

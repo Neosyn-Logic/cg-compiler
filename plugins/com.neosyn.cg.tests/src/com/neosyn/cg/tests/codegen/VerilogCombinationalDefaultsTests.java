@@ -9,11 +9,11 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -24,11 +24,10 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.junit.Test;
 
 /**
- * TRAPS T66 (S181 re-measure): a block-local temporary of a COMBINATIONAL block must not infer a latch.
+ * A block-local temporary of a COMBINATIONAL block must not infer a latch.
  *
  * <p>The Verilog printer declares an action's locals inside a named block. In a combinational block a
  * temporary assigned on one path only -- RISC-V ALU's {@code orion = (av + bv)}, AES MixColumns'
@@ -40,37 +39,15 @@ import org.junit.Test;
  */
 public class VerilogCombinationalDefaultsTests {
 
-	private static final Pattern REG_LOCAL = Pattern.compile("^\\s*reg\\s+(?:signed\\s+)?(?:\\[[^\\]]*\\]\\s*)?(\\w+)\\s*;",
-			Pattern.MULTILINE);
+	private static final Pattern REG_LOCAL = Pattern.compile(
+			"^\\s*reg\\s+(?:signed\\s+)?(?:\\[[^\\]]*\\]\\s*)?(\\w+)\\s*;", Pattern.MULTILINE);
 
 	@Test
 	public void combinationalTemporaries_haveDefaults_andInferNoLatch() throws Exception {
 		Path lspJar = requireLspJar();
 		Path projectDir = Files.createTempDirectory("comb-defaults-");
 		try {
-			Path pkg = projectDir.resolve("src/com/neosyn/test/combdefaults");
-			Files.createDirectories(pkg);
-			writeProject(projectDir, "comb-defaults");
-			writeUtf8(pkg.resolve("Alu.cg"),
-					"package com.neosyn.test.combdefaults;\n"
-					+ "task Alu {\n"
-					+ "    properties { type: \"combinational\" }\n"
-					+ "    in u2 op;\n"
-					+ "    in u8 a, b;\n"
-					+ "    out u8 y;\n"
-					+ "    void loop() {\n"
-					+ "        u2 o = op.read();\n"
-					+ "        u8 av = a.read();\n"
-					+ "        u8 bv = b.read();\n"
-					+ "        if (o == 0) {\n"
-					+ "            y.write((u8) (av + bv));\n"
-					+ "        } else if (o == 1) {\n"
-					+ "            y.write((u8) (av - bv));\n"
-					+ "        } else {\n"
-					+ "            y.write((u8) (av ^ bv));\n"
-					+ "        }\n"
-					+ "    }\n"
-					+ "}\n");
+			writeAluFixture(projectDir);
 
 			Path out = projectDir.resolve("out");
 			String log = runLspGenerate(lspJar, projectDir, out, "verilog");
@@ -79,8 +56,10 @@ public class VerilogCombinationalDefaultsTests {
 			String v = new String(Files.readAllBytes(alu), StandardCharsets.UTF_8);
 
 			// The named block of the combinational process, up to its first `if`.
-			Matcher block = Pattern.compile("always @\\((?![^)]*edge)[^)]*\\) begin(.*?)\\bif \\(", Pattern.DOTALL).matcher(v);
-			assertTrue("no combinational always block with an if in it -- the fixture proves nothing\n" + v, block.find());
+			Matcher block = Pattern.compile("always @\\((?![^)]*edge)[^)]*\\) begin(.*?)\\bif \\(",
+					Pattern.DOTALL).matcher(v);
+			assertTrue("no combinational always block with an if in it -- the fixture proves nothing\n" + v,
+					block.find());
 			String head = block.group(1);
 			List<String> locals = new ArrayList<>();
 			for (Matcher m = REG_LOCAL.matcher(head); m.find();) {
@@ -91,14 +70,16 @@ public class VerilogCombinationalDefaultsTests {
 				failures.append("the combinational block declares no block-local reg -- the fixture proves nothing\n");
 			}
 			for (String local : locals) {
-				if (!Pattern.compile("^\\s*" + Pattern.quote(local) + " = 0;", Pattern.MULTILINE).matcher(head).find()) {
+				// a default, or a first statement that assigns it on every path
+				if (!Pattern.compile("^\\s*" + Pattern.quote(local) + " = ", Pattern.MULTILINE).matcher(head).find()) {
 					failures.append("local ").append(local).append(" has no default before the first if\n");
 				}
 			}
 
 			if (toolAvailable("yosys", "-V")) {
-				// No -q: it suppresses the very "Latch inferred" log lines this looks for, so the check could never fail.
-				String y = run(List.of("yosys", "-p", "read_verilog " + alu + "; hierarchy -top Alu; proc"), projectDir);
+				// No -q: it suppresses the "Latch inferred" log lines this looks for, so the check could never fail.
+				String y = run(List.of("yosys", "-p", "read_verilog " + alu + "; hierarchy -top Alu; proc"),
+						projectDir);
 				if (y.contains("Latch inferred")) {
 					failures.append("Yosys still infers a latch:\n").append(y);
 				}
@@ -109,6 +90,33 @@ public class VerilogCombinationalDefaultsTests {
 		} finally {
 			deleteRecursive(projectDir);
 		}
+	}
+
+	/** An ALU as a combinational task: an if / else-if / else chain that writes y on every path. */
+	private static void writeAluFixture(Path projectDir) throws IOException {
+		Path pkg = projectDir.resolve("src/com/neosyn/test/combdefaults");
+		Files.createDirectories(pkg);
+		writeProject(projectDir, "comb-defaults");
+		writeUtf8(pkg.resolve("Alu.cg"),
+				"package com.neosyn.test.combdefaults;\n"
+				+ "task Alu {\n"
+				+ "    properties { type: \"combinational\" }\n"
+				+ "    in u2 op;\n"
+				+ "    in u8 a, b;\n"
+				+ "    out u8 y;\n"
+				+ "    void loop() {\n"
+				+ "        u2 o = op.read();\n"
+				+ "        u8 av = a.read();\n"
+				+ "        u8 bv = b.read();\n"
+				+ "        if (o == 0) {\n"
+				+ "            y.write((u8) (av + bv));\n"
+				+ "        } else if (o == 1) {\n"
+				+ "            y.write((u8) (av - bv));\n"
+				+ "        } else {\n"
+				+ "            y.write((u8) (av ^ bv));\n"
+				+ "        }\n"
+				+ "    }\n"
+				+ "}\n");
 	}
 
 	private static String run(List<String> command, Path cwd) throws IOException, InterruptedException {

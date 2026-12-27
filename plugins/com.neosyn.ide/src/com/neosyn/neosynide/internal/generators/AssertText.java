@@ -210,9 +210,19 @@ public final class AssertText {
 			return false;
 		}
 		ExprBinary cmp = (ExprBinary) expr;
-		Type left = TypeUtil.getType(cmp.getE1());
-		Type right = TypeUtil.getType(cmp.getE2());
-		return left != null && right != null && left.isInt() && right.isInt();
+		return isNumber(cmp.getE1()) && isNumber(cmp.getE2());
+	}
+
+	/**
+	 * An integer value. The VHDL casts turn a comparison into {@code to_std_logic(a < b)}, which the IR types
+	 * as an integer: it is still a bool, with no number to print.
+	 */
+	private static boolean isNumber(Expression operand) {
+		if (operand instanceof ExprTypeConv && "to_std_logic".equals(((ExprTypeConv) operand).getTypeName())) {
+			return false;
+		}
+		Type type = TypeUtil.getType(operand);
+		return type != null && type.isInt();
 	}
 
 }

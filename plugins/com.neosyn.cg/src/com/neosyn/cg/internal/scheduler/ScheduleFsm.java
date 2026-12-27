@@ -9,9 +9,6 @@
 
 package com.neosyn.cg.internal.scheduler;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.google.common.collect.ImmutableSet;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.models.dpn.Action;
@@ -22,6 +19,8 @@ import com.neosyn.models.dpn.Port;
 import com.neosyn.models.dpn.State;
 import com.neosyn.models.dpn.Transition;
 import com.neosyn.models.node.Node;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * This class defines FSM capabilities on top of the Schedule class. It overrides
@@ -52,6 +51,15 @@ public class ScheduleFsm extends Schedule {
 	}
 
 	/**
+	 * Returns the current transition.
+	 * 
+	 * @return a transition
+	 */
+	public Transition getTransition() {
+		return getTransition(getNode());
+	}
+
+	/**
 	 * Returns the current transitions.
 	 * 
 	 * @return a transition
@@ -63,6 +71,15 @@ public class ScheduleFsm extends Schedule {
 			return transitions;
 		}
 		return ImmutableSet.of(getTransition(node));
+	}
+
+	/**
+	 * Returns the current transitions.
+	 * 
+	 * @return a transition
+	 */
+	protected final Iterable<Transition> getTransitions() {
+		return getTransitions(getNode());
 	}
 
 	/**
@@ -195,24 +212,6 @@ public class ScheduleFsm extends Schedule {
 	}
 
 	/**
-	 * Returns the current transition.
-	 * 
-	 * @return a transition
-	 */
-	public Transition getTransition() {
-		return getTransition(getNode());
-	}
-
-	/**
-	 * Returns the current transitions.
-	 * 
-	 * @return a transition
-	 */
-	protected final Iterable<Transition> getTransitions() {
-		return getTransitions(getNode());
-	}
-
-	/**
 	 * The transitions still OPEN at this point (no target yet): the paths the next statement runs
 	 * on. After a multi-cycle `if` the current set also holds transitions whose clock is over -- the
 	 * pre-`if` one a fence closed (an `if` with a `break`), the break/continue branches -- and what
@@ -232,11 +231,11 @@ public class ScheduleFsm extends Schedule {
 	}
 
 	/**
-	 * TRAPS T302: asks the OPEN transitions only, as addToInputPattern records (T217). It asked
+	 * Asks the OPEN transitions only, as addToInputPattern records. It asked
 	 * every transition of the set: `while (run) { x = din.read(); if (x == 3) { break; } y =
 	 * din.read(); ... }` found `din` on the pre-`if` transition the `break`'s fence had closed, so
 	 * the read of `y`, already a clock later, started ANOTHER clock: 3 clocks a pass instead of 2,
-	 * and on a bare port a false T282 re-read warning. hasBeenWritten, the same.
+	 * and on a bare port a false re-read warning. hasBeenWritten, the same.
 	 */
 	@Override
 	protected boolean hasBeenRead(Port port) {
@@ -254,7 +253,7 @@ public class ScheduleFsm extends Schedule {
 	 * on getAction() -- the node's own transition, from BEFORE the branch -- so no live transition
 	 * listed the port, and the simulator, which holds a producer on the output patterns, let it
 	 * overwrite a value its consumer had not taken yet: `for (...) { if (i == 6) { fence; }
-	 * d.write(x); }` into a consumer that paused delivered 1 then 12 (TRAPS T135). Verilog derives
+	 * D.write(x); }` into a consumer that paused delivered 1 then 12. Verilog derives
 	 * its stall from the writes themselves and was right. Record it where hasBeenWritten looks.
 	 */
 	@Override
@@ -270,7 +269,7 @@ public class ScheduleFsm extends Schedule {
 	 * closed by a `break`/`continue`. A read that follows the `if` was recorded on the node's own
 	 * transition, the one before it: `while (b) { n++; if (n == 15) { break; } b = bit.read(); }`
 	 * made the loop header CONSUME a bit it never stored, so every iteration ate two items, and the
-	 * simulator and the Verilog both decoded the wrong bits (TRAPS T217; the write side was T135).
+	 * simulator and the Verilog both decoded the wrong bits (the write side had the same flaw).
 	 * Record it on the transitions still open (no target yet) -- the paths that actually run the
 	 * read. With none open (unreachable code) fall back to the node's own action, as before.
 	 */
@@ -342,7 +341,7 @@ public class ScheduleFsm extends Schedule {
 	 */
 	public void setStateName(String name) {
 		Transition transition = getTransition();
-		if (transition != null && transition.getSource()!= null) {
+		if (transition != null && transition.getSource() != null) {
 			State source = transition.getSource();
 
 			if (source.getName() == null) {
@@ -351,6 +350,9 @@ public class ScheduleFsm extends Schedule {
 		}
 	}
 
+	/**
+	 * Makes {@code transition} the current node and creates its action.
+	 */
 	public void setTransition(Transition transition) {
 		getNode().setContent(transition);
 		createAction(transition);

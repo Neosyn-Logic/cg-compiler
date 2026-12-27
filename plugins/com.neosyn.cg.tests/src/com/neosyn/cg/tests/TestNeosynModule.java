@@ -29,9 +29,11 @@ public class TestNeosynModule extends AbstractModule {
 
 		// Bind the open-source Verilog generator (the only backend in this repo).
 		try {
-			Class<?> verilogGen = Class.forName("com.neosyn.neosynide.internal.generators.verilog.VerilogCodeGenerator");
-			bind(ICodeGenerator.class).annotatedWith(Names.named(VERILOG)).to(verilogGen.asSubclass(ICodeGenerator.class));
-		} catch (ClassNotFoundException e) {
+			Class<?> verilogGen =
+					Class.forName("com.neosyn.neosynide.internal.generators.verilog.VerilogCodeGenerator");
+			bind(ICodeGenerator.class).annotatedWith(Names.named(VERILOG))
+					.to(verilogGen.asSubclass(ICodeGenerator.class));
+		} catch (ClassNotFoundException ignored) {
 			// Generator not available in test environment
 		}
 	}
@@ -40,31 +42,70 @@ public class TestNeosynModule extends AbstractModule {
 	 * Simple file writer implementation for tests.
 	 */
 	public static class TestFileWriter implements IFileWriter {
+		/** Temp dirs created by this JVM: deleted by a shutdown hook, nothing is left in /tmp. */
+		private static final java.util.List<java.nio.file.Path> CREATED =
+				new java.util.concurrent.CopyOnWriteArrayList<>();
+
+		static {
+			Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+				// -Dneosyn.test.keepTmp=true keeps them for debugging
+				if (Boolean.getBoolean("neosyn.test.keepTmp")) {
+					CREATED.forEach(d -> System.err.println("kept test output dir: " + d));
+					return;
+				}
+				CREATED.forEach(TestFileWriter::deleteTree);
+			}, "neosyn-test-tmp-cleanup"));
+		}
+
 		private java.nio.file.Path outputFolder;
 
+		/** Creates a writer; the temp folder is made on first use. */
 		public TestFileWriter() {
-			try {
-				this.outputFolder = java.nio.file.Files.createTempDirectory("neosyn-test");
-			} catch (java.io.IOException e) {
-				this.outputFolder = java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "neosyn-test");
+			// the temp dir is created on first use, so a writer that is redirected by
+			// setOutputFolder or never written to leaves nothing behind
+		}
+
+		private java.nio.file.Path folder() {
+			if (outputFolder == null) {
+				try {
+					outputFolder = java.nio.file.Files.createTempDirectory("neosyn-test");
+					CREATED.add(outputFolder);
+				} catch (java.io.IOException e) {
+					outputFolder = java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "neosyn-test");
+				}
+			}
+			return outputFolder;
+		}
+
+		private static void deleteTree(java.nio.file.Path dir) {
+			try (java.util.stream.Stream<java.nio.file.Path> walk = java.nio.file.Files.walk(dir)) {
+				walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> {
+					try {
+						java.nio.file.Files.deleteIfExists(f);
+					} catch (java.io.IOException ignored) {
+						// Ignore
+					}
+				});
+			} catch (java.io.IOException | java.io.UncheckedIOException ignored) {
+				// already gone
 			}
 		}
 
 		@Override
 		public boolean exists(String fileName) {
-			return java.nio.file.Files.exists(outputFolder.resolve(fileName));
+			return java.nio.file.Files.exists(folder().resolve(fileName));
 		}
 
 		@Override
 		public String getAbsolutePath(String fileName) {
-			return outputFolder.resolve(fileName).toAbsolutePath().toString().replace('\\', '/');
+			return folder().resolve(fileName).toAbsolutePath().toString().replace('\\', '/');
 		}
 
 		@Override
 		public void remove(String fileName) {
 			try {
-				java.nio.file.Files.deleteIfExists(outputFolder.resolve(fileName));
-			} catch (java.io.IOException e) {
+				java.nio.file.Files.deleteIfExists(folder().resolve(fileName));
+			} catch (java.io.IOException ignored) {
 				// Ignore
 			}
 		}
@@ -74,7 +115,7 @@ public class TestNeosynModule extends AbstractModule {
 			this.outputFolder = java.nio.file.Path.of(folder);
 			try {
 				java.nio.file.Files.createDirectories(this.outputFolder);
-			} catch (java.io.IOException e) {
+			} catch (java.io.IOException ignored) {
 				// Ignore
 			}
 		}
@@ -82,7 +123,7 @@ public class TestNeosynModule extends AbstractModule {
 		@Override
 		public void write(String fileName, CharSequence contents) {
 			try {
-				java.nio.file.Path file = outputFolder.resolve(fileName);
+				java.nio.file.Path file = folder().resolve(fileName);
 				java.nio.file.Files.createDirectories(file.getParent());
 				java.nio.file.Files.writeString(file, contents);
 			} catch (java.io.IOException e) {
@@ -93,7 +134,7 @@ public class TestNeosynModule extends AbstractModule {
 		@Override
 		public void write(String fileName, java.io.InputStream source) {
 			try {
-				java.nio.file.Path file = outputFolder.resolve(fileName);
+				java.nio.file.Path file = folder().resolve(fileName);
 				java.nio.file.Files.createDirectories(file.getParent());
 				java.nio.file.Files.copy(source, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 			} catch (java.io.IOException e) {

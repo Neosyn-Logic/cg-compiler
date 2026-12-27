@@ -23,16 +23,27 @@ import com.neosyn.models.ir.transform.StoreOnceTransformation;
 import com.neosyn.models.util.Void;
 import com.neosyn.neosynide.internal.generators.verilog.transformations.EarlyReturnEliminator;
 import com.neosyn.neosynide.internal.generators.verilog.transformations.LoopIndexMaker;
+import com.neosyn.neosynide.internal.generators.verilog.transformations.LoopReturnEliminator;
 import com.neosyn.neosynide.internal.generators.verilog.transformations.ResizeExtractor;
+import com.neosyn.neosynide.internal.generators.verilog.transformations.IfToTernary;
+import com.neosyn.neosynide.internal.generators.verilog.transformations.ExactWidthInliner;
+import com.neosyn.neosynide.internal.generators.verilog.transformations.DefaultHoister;
+import com.neosyn.neosynide.internal.generators.verilog.transformations.IdentityOpFolder;
+import com.neosyn.neosynide.internal.generators.verilog.transformations.MaskSliceNarrower;
+import com.neosyn.neosynide.internal.generators.verilog.transformations.LoadIntoTarget;
+import com.neosyn.neosynide.internal.generators.verilog.transformations.ShiftSliceFolder;
 import com.neosyn.neosynide.internal.generators.verilog.transformations.TruncationNarrower;
 import com.neosyn.neosynide.internal.generators.verilog.transformations.VerilogTypeSystemAdapter;
 import com.neosyn.neosynide.transformations.ArrayWritePort;
 import com.neosyn.neosynide.transformations.CodeCleaner;
+import com.neosyn.neosynide.transformations.CopyCoalescer;
+import com.neosyn.neosynide.transformations.StoreAtLastWriter;
 import com.neosyn.neosynide.transformations.AddReadyAssignments;
 import com.neosyn.neosynide.transformations.AddBufferedInputs;
 import com.neosyn.neosynide.transformations.DeadActionRemover;
 import com.neosyn.neosynide.transformations.GuardFactFolder;
 import com.neosyn.neosynide.transformations.GuardedStreamReady;
+import com.neosyn.neosynide.transformations.StaleStateCallInliner;
 import com.neosyn.neosynide.transformations.PortNameDisambiguator;
 
 /**
@@ -75,13 +86,18 @@ public class VerilogTransformer extends AbstractTransformer {
 				// the ready of a stream read kept inside its if (TRAPS T45 option C step 3.1); FIRST,
 				// on the body as built: CodeCleaner folds or drops the read's load
 				new GuardedStreamReady(),
+				// a const function called after the action stored state it reads is inlined, so it
+				// sees the in-pass value as loop() does (TRAPS T333); before StoreOnce
+				new StaleStateCallInliner(),
 				// an array written once per action gets one registered write port, so synthesis
 				// can map it to RAM (TRAPS T45); must run before StoreOnce
 				new ArrayWritePort(),
 				// makes sure there is at most one store per variable per cycle
 				new BodyTransformation(new StoreOnceTransformation(true)),
 				//
-				// a Verilog function has no `return`: nothing may follow one on any path (TRAPS T207)
+				// a Verilog function has no `return`: nothing may follow one on any path (TRAPS T207);
+				// a return inside a loop first becomes a flag the loop and what follows it test
+				new ProcedureTransformation(new LoopReturnEliminator()), //
 				new ProcedureTransformation(new EarlyReturnEliminator()), //
 				//
 				// cleans up code
@@ -93,6 +109,14 @@ public class VerilogTransformer extends AbstractTransformer {
 				new ProcedureTransformation(new CodeCleaner()), //
 				new ProcedureTransformation(new PhiRemoval()), //
 				new ProcedureTransformation(new SSAVariableRenamer()), //
+				// the copy-only temporaries PhiRemoval left merge, and a state variable's next value
+				// is named next_<var> (HDL readability)
+				new ProcedureTransformation(new CopyCoalescer(false)), //
+				// a state variable's next value is written in the branch that computes it, and a
+				// branch that keeps it writes nothing (HDL readability)
+				new ProcedureTransformation(new StoreAtLastWriter()),
+				// the writes are in their branches now: name what each branch computes next_<register>
+				new ProcedureTransformation(new CopyCoalescer(false, true)), //
 				//
 				// adapts IR type system to Verilog and add casts where necessary
 				new ExpressionTransformation(new VerilogTypeSystemAdapter()), //
@@ -111,7 +135,27 @@ public class VerilogTransformer extends AbstractTransformer {
 				new AddReadyAssignments(true),
 				new AddBufferedInputs(),
 				// an action whose guard folded to `false` is not printed (TRAPS T45 step 2a); LAST
-				new DeadActionRemover());
+				new DeadActionRemover(),
+				// a local that only holds a shifted copy of a variable is read as a part-select of it
+				// (HDL readability); LAST, so a port read is final
+				new ProcedureTransformation(new ShiftSliceFolder()),
+				// `if (c) t = a; else t = b;` then one read of t is `(c ? a : b)` at that read (HDL readability)
+				new ProcedureTransformation(new IfToTernary()),
+				// `t = a[i]; x = t;` is `x = a[i];` where that prints the same (HDL readability)
+				new ProcedureTransformation(new LoadIntoTarget()),
+				// `x & all-ones`, `x | 0`, `x ^ 0` of x's own width is x (HDL readability; exact forms only)
+				new ExpressionTransformation(new IdentityOpFolder()),
+				// a holding temporary whose value already has the width read is written where it is read
+				// (HDL readability; exact forms only, see the class)
+				new ProcedureTransformation(new ExactWidthInliner()),
+				// `{7'b0, w[31 : 7] & 25'h1}` is `{31'b0, w[7]}` (HDL readability; exact forms only)
+				new ExpressionTransformation(new MaskSliceNarrower()),
+				// LAST: versions of one variable that follow each other share it, then take its plain name
+				// (after the folds above, which need a temporary read once)
+				new ProcedureTransformation(new CopyCoalescer(false, true, true)),
+				// a local's default repeated at the end of the branches of an if chain is written once,
+				// before it (HDL readability; after the merge above, which gives the versions one name)
+				new ProcedureTransformation(new DefaultHoister()));
 	}
 
 }

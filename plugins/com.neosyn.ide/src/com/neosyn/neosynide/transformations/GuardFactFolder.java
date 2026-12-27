@@ -11,14 +11,6 @@ package com.neosyn.neosynide.transformations;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.math.BigInteger;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
 import com.neosyn.core.transformations.Transformation;
 import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Actor;
@@ -47,10 +39,16 @@ import com.neosyn.models.ir.TypeInt;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.util.Void;
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Folds an {@code if} condition that the action's own guard already decides (TRAPS T45, after
- * step 2b).
+ * Folds an {@code if} condition that the action's own guard already decides.
  *
  * <p>Since an {@code if} that only touches bare ports stays an {@code if} inside one action, an
  * action can hold branches its guard rules out: UDP_Recv's action for {@code 2 <= n < 4} kept
@@ -76,7 +74,8 @@ public class GuardFactFolder extends Transformation {
 
 	/** An inclusive interval of an unsigned value. */
 	private static final class Range {
-		final BigInteger lo, hi;
+		final BigInteger lo;
+		final BigInteger hi;
 
 		Range(BigInteger lo, BigInteger hi) {
 			this.lo = lo;
@@ -84,6 +83,7 @@ public class GuardFactFolder extends Transformation {
 		}
 	}
 
+	/** Creates the transformation. */
 	public GuardFactFolder() {
 		super(null);
 	}
@@ -93,7 +93,7 @@ public class GuardFactFolder extends Transformation {
 		Set<Var> state = new HashSet<>(actor.getVariables());
 		for (Action action : actor.getActions()) {
 			Map<Var, Range> facts = facts(action.getScheduler());
-			// the actor's own state only: a port signal is rewritten by later passes (buffered inputs)
+			// The actor's own state only: a port signal is rewritten by later passes (buffered inputs).
 			facts.keySet().retainAll(state);
 			if (facts.isEmpty()) {
 				continue;
@@ -106,8 +106,6 @@ public class GuardFactFolder extends Transformation {
 		}
 		return DONE;
 	}
-
-	// ---------------------------------------------------------------- facts from the guard
 
 	private static Map<Var, Range> facts(Procedure scheduler) {
 		Map<Var, Range> facts = new HashMap<>();
@@ -174,7 +172,8 @@ public class GuardFactFolder extends Transformation {
 			return new Range(BigInteger.ZERO, BigInteger.ONE);
 		}
 		if (t instanceof TypeInt && !((TypeInt) t).isSigned() && ((TypeInt) t).getSize() > 0) {
-			return new Range(BigInteger.ZERO, BigInteger.ONE.shiftLeft(((TypeInt) t).getSize()).subtract(BigInteger.ONE));
+			BigInteger width = BigInteger.ONE.shiftLeft(((TypeInt) t).getSize());
+			return new Range(BigInteger.ZERO, width.subtract(BigInteger.ONE));
 		}
 		return null;
 	}
@@ -193,12 +192,12 @@ public class GuardFactFolder extends Transformation {
 	private static final class Compare {
 		final Var var;
 		final OpBinary op;
-		final BigInteger k;
+		final BigInteger constant;
 
-		private Compare(Var var, OpBinary op, BigInteger k) {
+		private Compare(Var var, OpBinary op, BigInteger constant) {
 			this.var = var;
 			this.op = op;
-			this.k = k;
+			this.constant = constant;
 		}
 
 		static Compare of(Expression e, Folder loaded, boolean negated) {
@@ -208,13 +207,13 @@ public class GuardFactFolder extends Transformation {
 			ExprBinary b = (ExprBinary) e;
 			OpBinary op = b.getOp();
 			Var var;
-			BigInteger k;
+			BigInteger constant;
 			if (b.getE1() instanceof ExprVar && b.getE2() instanceof ExprInt) {
 				var = loaded.cycleStart(((ExprVar) b.getE1()).getUse().getVariable());
-				k = ((ExprInt) b.getE2()).getValue();
+				constant = ((ExprInt) b.getE2()).getValue();
 			} else if (b.getE1() instanceof ExprInt && b.getE2() instanceof ExprVar) {
 				var = loaded.cycleStart(((ExprVar) b.getE2()).getUse().getVariable());
-				k = ((ExprInt) b.getE1()).getValue();
+				constant = ((ExprInt) b.getE1()).getValue();
 				op = flip(op);
 			} else {
 				return null;
@@ -225,80 +224,98 @@ public class GuardFactFolder extends Transformation {
 			if (negated) {
 				op = negate(op);
 			}
-			return op == null ? null : new Compare(var, op, k);
+			return op == null ? null : new Compare(var, op, constant);
 		}
 
 		private static OpBinary flip(OpBinary op) {
-			switch (op) {
-			case EQ: case NE: return op;
-			case LT: return OpBinary.GT;
-			case LE: return OpBinary.GE;
-			case GT: return OpBinary.LT;
-			case GE: return OpBinary.LE;
-			default: return null;
-			}
+			return switch (op) {
+				case EQ, NE -> op;
+				case LT -> OpBinary.GT;
+				case LE -> OpBinary.GE;
+				case GT -> OpBinary.LT;
+				case GE -> OpBinary.LE;
+				default -> null;
+			};
 		}
 
 		private static OpBinary negate(OpBinary op) {
-			switch (op) {
-			case EQ: return OpBinary.NE;
-			case NE: return OpBinary.EQ;
-			case LT: return OpBinary.GE;
-			case LE: return OpBinary.GT;
-			case GT: return OpBinary.LE;
-			case GE: return OpBinary.LT;
-			default: return null;
-			}
+			return switch (op) {
+				case EQ -> OpBinary.NE;
+				case NE -> OpBinary.EQ;
+				case LT -> OpBinary.GE;
+				case LE -> OpBinary.GT;
+				case GT -> OpBinary.LE;
+				case GE -> OpBinary.LT;
+				default -> null;
+			};
 		}
 
 		/** The values satisfying the comparison, as one interval; null when it is not one (NE). */
 		Range asRange() {
 			Range f = full(var);
-			switch (op) {
-			case EQ: return new Range(k, k);
-			case LT: return new Range(f.lo, k.subtract(BigInteger.ONE));
-			case LE: return new Range(f.lo, k);
-			case GT: return new Range(k.add(BigInteger.ONE), f.hi);
-			case GE: return new Range(k, f.hi);
-			default: return null;
-			}
+			return switch (op) {
+				case EQ -> new Range(constant, constant);
+				case LT -> new Range(f.lo, constant.subtract(BigInteger.ONE));
+				case LE -> new Range(f.lo, constant);
+				case GT -> new Range(constant.add(BigInteger.ONE), f.hi);
+				case GE -> new Range(constant, f.hi);
+				default -> null;
+			};
 		}
 
 		/** TRUE, FALSE, or null when the range does not decide it. */
 		Boolean decide(Range r) {
 			if (r.lo.compareTo(r.hi) > 0) {
-				return null; // contradictory facts: the action never fires; leave it to DeadActionRemover
+				// Contradictory facts: the action never fires; leave it to DeadActionRemover.
+				return null;
 			}
-			switch (op) {
-			case EQ: return r.lo.equals(k) && r.hi.equals(k) ? Boolean.TRUE : (k.compareTo(r.lo) < 0 || k.compareTo(r.hi) > 0 ? Boolean.FALSE : null);
-			case NE: { Boolean eq = new Compare(var, OpBinary.EQ, k).decide(r); return eq == null ? null : !eq; }
-			case LT: return r.hi.compareTo(k) < 0 ? Boolean.TRUE : (r.lo.compareTo(k) >= 0 ? Boolean.FALSE : null);
-			case LE: return r.hi.compareTo(k) <= 0 ? Boolean.TRUE : (r.lo.compareTo(k) > 0 ? Boolean.FALSE : null);
-			case GT: return r.lo.compareTo(k) > 0 ? Boolean.TRUE : (r.hi.compareTo(k) <= 0 ? Boolean.FALSE : null);
-			case GE: return r.lo.compareTo(k) >= 0 ? Boolean.TRUE : (r.hi.compareTo(k) < 0 ? Boolean.FALSE : null);
-			default: return null;
+			int lo = r.lo.compareTo(constant);
+			int hi = r.hi.compareTo(constant);
+			return switch (op) {
+				case EQ -> verdict(lo == 0 && hi == 0, lo > 0 || hi < 0);
+				case NE -> negated(verdict(lo == 0 && hi == 0, lo > 0 || hi < 0));
+				case LT -> verdict(hi < 0, lo >= 0);
+				case LE -> verdict(hi <= 0, lo > 0);
+				case GT -> verdict(lo > 0, hi <= 0);
+				case GE -> verdict(lo >= 0, hi < 0);
+				default -> null;
+			};
+		}
+
+		/** TRUE when the comparison always holds, FALSE when it never does, null when it depends. */
+		private static Boolean verdict(boolean always, boolean never) {
+			if (always) {
+				return Boolean.TRUE;
 			}
+			if (never) {
+				return Boolean.FALSE;
+			}
+			return null;
+		}
+
+		private static Boolean negated(Boolean verdict) {
+			if (verdict == null) {
+				return null;
+			}
+			return !verdict;
 		}
 	}
-
-	// ---------------------------------------------------------------- folding one procedure
 
 	private static final class Folder {
 		private final Map<Var, Range> facts;
 		private final Procedure procedure;
-		/** local -> the state variable it holds, for loads before any store to that variable */
+		/** Local to the state variable it holds, for loads before any store to that variable. */
 		private final Map<Var, Var> backed = new HashMap<>();
-		/** state variables stored so far, in program order */
+		/** State variables stored so far, in program order. */
 		private final Set<Var> stored = new HashSet<>();
-		/** state variables stored anywhere inside a loop of this procedure */
+		/** State variables stored anywhere inside a loop of this procedure. */
 		private final Set<Var> storedInLoop = new HashSet<>();
+		private boolean folding;
 
 		Folder(Map<Var, Range> facts, Procedure procedure) {
 			this.facts = facts;
 			this.procedure = procedure;
 		}
-
-		private boolean folding;
 
 		/** Walks the procedure in program order; when {@code fold}, decides each if condition on the way. */
 		void run(boolean fold) {
@@ -347,17 +364,8 @@ public class GuardFactFolder extends Transformation {
 			for (Block b : blocks) {
 				if (b instanceof BlockBasic) {
 					for (Instruction i : ((BlockBasic) b).getInstructions()) {
-						if (i instanceof InstLoad) {
-							InstLoad load = (InstLoad) i;
-							Var source = load.getSource().getVariable();
-							Var target = load.getTarget().getVariable();
-							// one def only: a local assigned again later (the guard replays `n++` into its
-							// copy of `n`) does not hold the cycle-start value everywhere
-							if (load.getIndexes().isEmpty() && source != null && target != null
-									&& target.getDefs().size() == 1 && !stored.contains(source)
-									&& !storedInLoop.contains(source) && full(source) != null) {
-								backed.put(target, source);
-							}
+						if (i instanceof InstLoad load) {
+							noteLoad(load);
 						}
 						storesOf(i, stored, new HashSet<>());
 					}
@@ -367,16 +375,35 @@ public class GuardFactFolder extends Transformation {
 					}
 					walk(((BlockIf) b).getThenBlocks());
 					walk(((BlockIf) b).getElseBlocks());
-					if (((BlockIf) b).getJoinBlock() != null) {
-						walk(List.of(((BlockIf) b).getJoinBlock()));
-					}
+					walkJoin(((BlockIf) b).getJoinBlock());
 				} else if (b instanceof BlockWhile) {
-					// a while condition is not folded: it is re-read every iteration
+					// A while condition is not folded: it is re-read every iteration.
 					walk(((BlockWhile) b).getBlocks());
-					if (((BlockWhile) b).getJoinBlock() != null) {
-						walk(List.of(((BlockWhile) b).getJoinBlock()));
-					}
+					walkJoin(((BlockWhile) b).getJoinBlock());
 				}
+			}
+		}
+
+		private void walkJoin(Block join) {
+			if (join != null) {
+				walk(List.of(join));
+			}
+		}
+
+		/** Remembers a local loaded from a state variable that has not been stored yet. */
+		private void noteLoad(InstLoad load) {
+			Var source = load.getSource().getVariable();
+			Var target = load.getTarget().getVariable();
+			if (!load.getIndexes().isEmpty() || source == null || target == null) {
+				return;
+			}
+
+			// One def only: a local assigned again later (the guard replays `n++` into its copy of
+			// `n`) does not hold the cycle-start value everywhere.
+			boolean stable = !stored.contains(source) && !storedInLoop.contains(source);
+			boolean holdsCycleStart = stable && full(source) != null;
+			if (target.getDefs().size() == 1 && holdsCycleStart) {
+				backed.put(target, source);
 			}
 		}
 
@@ -413,7 +440,7 @@ public class GuardFactFolder extends Transformation {
 		private void foldCondition(BlockIf bi) {
 			Boolean v = decide(bi.getCondition());
 			if (v != null && !(bi.getCondition() instanceof ExprBool)) {
-				// remove the old condition's uses first, or its locals keep stale uses (§81)
+				// Remove the old condition's uses first, or its locals keep stale uses.
 				IrUtil.removeUses(bi.getCondition());
 				bi.setCondition(ir.createExprBool(v));
 			}
@@ -421,29 +448,47 @@ public class GuardFactFolder extends Transformation {
 
 		/** TRUE / FALSE when the facts decide the condition, null otherwise. */
 		private Boolean decide(Expression e) {
-			if (e instanceof ExprUnary && ((ExprUnary) e).getOp() == OpUnary.LOGIC_NOT) {
-				Boolean v = decide(((ExprUnary) e).getExpr());
+			if (e instanceof ExprUnary unary && unary.getOp() == OpUnary.LOGIC_NOT) {
+				Boolean v = decide(unary.getExpr());
 				return v == null ? null : !v;
 			}
-			if (e instanceof ExprBinary && ((ExprBinary) e).getOp() == OpBinary.LOGIC_AND) {
-				Boolean a = decide(((ExprBinary) e).getE1()), c = decide(((ExprBinary) e).getE2());
-				if (Boolean.FALSE.equals(a) || Boolean.FALSE.equals(c)) {
-					return Boolean.FALSE;
-				}
-				return Boolean.TRUE.equals(a) && Boolean.TRUE.equals(c) ? Boolean.TRUE : null;
+			if (e instanceof ExprBinary binary && binary.getOp() == OpBinary.LOGIC_AND) {
+				return decideAnd(decide(binary.getE1()), decide(binary.getE2()));
 			}
-			if (e instanceof ExprBinary && ((ExprBinary) e).getOp() == OpBinary.LOGIC_OR) {
-				Boolean a = decide(((ExprBinary) e).getE1()), c = decide(((ExprBinary) e).getE2());
-				if (Boolean.TRUE.equals(a) || Boolean.TRUE.equals(c)) {
-					return Boolean.TRUE;
-				}
-				return Boolean.FALSE.equals(a) && Boolean.FALSE.equals(c) ? Boolean.FALSE : null;
+			if (e instanceof ExprBinary binary && binary.getOp() == OpBinary.LOGIC_OR) {
+				return decideOr(decide(binary.getE1()), decide(binary.getE2()));
 			}
+			return decideLeaf(e);
+		}
+
+		private static Boolean decideAnd(Boolean left, Boolean right) {
+			if (Boolean.FALSE.equals(left) || Boolean.FALSE.equals(right)) {
+				return Boolean.FALSE;
+			}
+			if (Boolean.TRUE.equals(left) && Boolean.TRUE.equals(right)) {
+				return Boolean.TRUE;
+			}
+			return null;
+		}
+
+		private static Boolean decideOr(Boolean left, Boolean right) {
+			if (Boolean.TRUE.equals(left) || Boolean.TRUE.equals(right)) {
+				return Boolean.TRUE;
+			}
+			if (Boolean.FALSE.equals(left) && Boolean.FALSE.equals(right)) {
+				return Boolean.FALSE;
+			}
+			return null;
+		}
+
+		/** A bool state variable or a comparison of an unsigned one with a constant. */
+		private Boolean decideLeaf(Expression e) {
 			Var bool = boolVar(e, this);
 			if (bool != null) {
 				Range r = facts.get(bool);
 				return r == null || !r.lo.equals(r.hi) ? null : r.lo.signum() != 0;
 			}
+
 			Compare cmp = Compare.of(e, this, false);
 			if (cmp == null) {
 				return null;
@@ -452,5 +497,4 @@ public class GuardFactFolder extends Transformation {
 			return r == null ? null : cmp.decide(r);
 		}
 	}
-
 }

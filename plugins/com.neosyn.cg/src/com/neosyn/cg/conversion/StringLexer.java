@@ -11,14 +11,22 @@ package com.neosyn.cg.conversion;
 
 /**
  * This class defines a string lexer.
- * 
  */
 public class StringLexer {
 
-	private String buffer;
+	private static final int OCTAL_RADIX = 8;
+
+	private static final int HEX_RADIX = 16;
+
+	private final String buffer;
 
 	private int index;
 
+	/**
+	 * Creates a lexer positioned after the opening quote of {@code buffer}.
+	 *
+	 * @param buffer a quoted char or string literal
+	 */
 	public StringLexer(String buffer) {
 		this.buffer = buffer;
 		index = 1;
@@ -30,59 +38,62 @@ public class StringLexer {
 		return num;
 	}
 
+	/**
+	 * Reads the next character, resolving an escape sequence ({@code \n}, an octal or a hexadecimal code).
+	 *
+	 * @return the code of the character
+	 */
 	public int getNextChar() {
 		char c = buffer.charAt(index);
 		index++;
-		if (c == '\\') {
-			c = buffer.charAt(index);
-
-			// first attempt octal sequence
-			int length = 0;
-			while (c >= '0' && c <= '7') {
-				length++;
-				if (hasMoreChars(index + length)) {
-					c = buffer.charAt(index + length);
-				} else {
-					break;
-				}
-			}
-
-			if (length > 0) {
-				return getEscapedNumber(length, 8);
-			}
-
-			index++;
-			switch (c) {
-			case 'x':
-				return getEscapedNumber(2, 16);
-			case 'u':
-				return getEscapedNumber(4, 16);
-			case 'U':
-				return getEscapedNumber(8, 16);
-
-			case 'b':
-				c = '\b';
-				break;
-			case 'f':
-				c = '\f';
-				break;
-			case 'n':
-				c = '\n';
-				break;
-			case 'r':
-				c = '\r';
-				break;
-			case 't':
-				c = '\t';
-				break;
-			}
-
-			// default falls through for ', ", \, to end of method
+		if (c != '\\') {
+			return c;
 		}
-
-		return c;
+		return getEscapedChar();
 	}
 
+	/** Reads what follows a backslash: an octal code first, then a hexadecimal one or a one-letter escape. */
+	private int getEscapedChar() {
+		int octalLength = countOctalDigits();
+		if (octalLength > 0) {
+			return getEscapedNumber(octalLength, OCTAL_RADIX);
+		}
+
+		char c = buffer.charAt(index);
+		index++;
+		return switch (c) {
+			case 'x' -> getEscapedNumber(2, HEX_RADIX);
+			case 'u' -> getEscapedNumber(4, HEX_RADIX);
+			case 'U' -> getEscapedNumber(8, HEX_RADIX);
+			case 'b' -> '\b';
+			case 'f' -> '\f';
+			case 'n' -> '\n';
+			case 'r' -> '\r';
+			case 't' -> '\t';
+			// ', " and \ stand for themselves.
+			default -> c;
+		};
+	}
+
+	/** How many octal digits start at the current position. */
+	private int countOctalDigits() {
+		int length = 0;
+		char c = buffer.charAt(index);
+		while (c >= '0' && c <= '7') {
+			length++;
+			if (!hasMoreChars(index + length)) {
+				break;
+			}
+			c = buffer.charAt(index + length);
+		}
+		return length;
+	}
+
+	/**
+	 * Tells whether characters remain before the closing quote.
+	 *
+	 * @return true if {@link #getNextChar()} can be called
+	 */
 	public boolean hasMoreChars() {
 		return hasMoreChars(index);
 	}

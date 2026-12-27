@@ -24,102 +24,105 @@ public interface IProperties {
 	JsonPrimitive DEFAULT_CLOCK = new JsonPrimitive("clock");
 
 	/**
-	 * implementation: builtin
+	 * Implementation: builtin.
 	 */
 	JsonPrimitive IMPL_BUILTIN = new JsonPrimitive("builtin");
 
 	/**
-	 * implementation: external
+	 * Implementation: external.
 	 */
 	JsonPrimitive IMPL_EXTERNAL = new JsonPrimitive("external");
 
 	/**
-	 * active: high, low
+	 * Active: high, low.
 	 */
 	String PROP_ACTIVE = "active";
 
 	/**
-	 * clocks
+	 * Clocks.
 	 */
 	String PROP_CLOCKS = "clocks";
 
 	/**
-	 * comments: an object whose keys are lines and values are comments at those lines
+	 * Comments: an object whose keys are lines and values are comments at those lines.
 	 */
 	String PROP_COMMENTS = "comments";
 
 	/**
-	 * copyright: copyright statement (before package declaration)
+	 * Copyright: copyright statement (before package declaration).
 	 */
 	String PROP_COPYRIGHT = "copyright";
 
 	/**
-	 * dependencies: a list of strings, where each string is either a path or class name
+	 * Dependencies: a list of strings, where each string is either a path or class name.
 	 */
 	String PROP_DEPENDENCIES = "dependencies";
 
 	/**
-	 * domains: an association between ports and clocks, or clocks and ports
+	 * Domains: an association between ports and clocks, or clocks and ports.
 	 */
 	String PROP_DOMAINS = "domains";
 
 	/**
-	 * for synthetic entites, means there are no test values
+	 * For synthetic entites, means there are no test values.
 	 */
 	String PROP_EMPTY = "empty";
 
 	/**
-	 * in implementation, specifies the file in which the external entity is implemented
+	 * In implementation, specifies the file in which the external entity is implemented.
 	 */
 	String PROP_FILE = "file";
 
 	/**
-	 * implementation
+	 * Implementation.
 	 */
 	String PROP_IMPLEMENTATION = "implementation";
 
 	/**
-	 * imports object
+	 * Imports object.
 	 */
 	String PROP_IMPORTS = "imports";
 
 	/**
-	 * javadoc: documentation of current task/network
+	 * Javadoc: documentation of current task/network.
 	 */
 	String PROP_JAVADOC = "javadoc";
 
 	/**
-	 * name. Applies to: reset.
+	 * Name. Applies to: reset.
 	 */
 	String PROP_NAME = "name";
 
 	/**
-	 * reset signals.
+	 * Reset signals.
 	 */
 	String PROP_RESETS = "resets";
 
 	/**
-	 * when true, means that the entity was created for a testbench.
+	 * When true, means that the entity was created for a testbench.
 	 */
 	String PROP_SYNTHETIC = "synthetic";
 
 	/**
-	 * test property
+	 * Test property.
 	 */
 	String PROP_TEST = "test";
 
+	/** The outputs whose test vector carries {@code // cg-allow tooManyWrites}. */
+	String PROP_TEST_ALLOW = "testAllow";
+
 	/**
-	 * type: synchronous, asynchronous, combinational
+	 * Type: synchronous, asynchronous, combinational.
 	 */
 	String PROP_TYPE = "type";
 
 	/**
-	 * reset type: asynchronous
+	 * Reset type: asynchronous.
 	 */
 	JsonPrimitive RESET_ASYNCHRONOUS = new JsonPrimitive("asynchronous");
 
 	/**
-	 * reset type: synchronous
+	 * Reset type: synchronous.
 	 */
 	JsonPrimitive RESET_SYNCHRONOUS = new JsonPrimitive("synchronous");
 

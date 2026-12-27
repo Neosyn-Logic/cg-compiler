@@ -26,7 +26,7 @@ import com.neosyn.models.util.Void;
 /**
  * Simple scheduler for combinational actors.
  *
- * Combinational actors have no clocks and execute all logic in one "instant".
+ * <p>Combinational actors have no clocks and execute all logic in one "instant".
  * This scheduler creates a minimal FSM structure (one state, one transition, one action)
  * and associates all statements with that single action. Unlike CycleScheduler + IfScheduler,
  * this scheduler:
@@ -34,13 +34,12 @@ import com.neosyn.models.util.Void;
  * - Never develops if-statements into multiple transitions
  * - Keeps all if-else branches in a single action
  *
- * This consolidates combinational handling into one place, avoiding scattered
+ * <p>This consolidates combinational handling into one place, avoiding scattered
  * isCombinational() checks throughout the scheduling code.
  */
 public class CombinationalScheduler extends AbstractCycleScheduler {
 
 	private final Transition transition;
-	private final Action action;
 	private boolean suppressAssociation;
 
 	/**
@@ -87,7 +86,6 @@ public class CombinationalScheduler extends AbstractCycleScheduler {
 		// Get references to the structures created by setupCombinationalFsm
 		FSM fsm = actor.getFsm();
 		transition = fsm.getTransitions().get(0);
-		action = transition.getAction();
 
 		// CRITICAL: Set the ScheduleFsm's node content to our transition
 		// ScheduleFsm skipped this because it saw actor.getFsm() != null
@@ -119,9 +117,9 @@ public class CombinationalScheduler extends AbstractCycleScheduler {
 	}
 
 	@Override
-	protected Void associate(org.eclipse.emf.ecore.EObject eObject) {
+	protected Void associate(org.eclipse.emf.ecore.EObject object) {
 		if (!suppressAssociation) {
-			transition.getBody().add(eObject);
+			transition.getBody().add(object);
 		}
 		return DONE;
 	}

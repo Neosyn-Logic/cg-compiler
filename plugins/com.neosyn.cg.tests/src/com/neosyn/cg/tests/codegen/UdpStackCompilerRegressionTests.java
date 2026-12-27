@@ -9,25 +9,24 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Test;
 
 /**
  * Regression tests for the compiler bugs uncovered while reviving the
  * silicon-validated UDP/IP stack (all fired through the LSP {@code generate}
- * path on otherwise-valid designs):
+ * path on otherwise-valid designs).
  *
  * <ul>
  *   <li><b>Same-package instance-port read</b>: a network reading a sibling
@@ -49,7 +48,7 @@ import org.junit.Test;
  *       null-guarding the instance clock/reset association.</li>
  * </ul>
  *
- * Skipped when the standalone LSP jar isn't built — same convention as
+ * <p>Skipped when the standalone LSP jar isn't built — same convention as
  * {@link B7CrossFileResolutionTests}.
  */
 public class UdpStackCompilerRegressionTests {
@@ -177,7 +176,7 @@ public class UdpStackCompilerRegressionTests {
 		assertBuiltinInstantiates("SinglePortRAM",
 				"    ram = new std.mem.SinglePortRAM({size: 256, width: 8});\n"
 				+ "    ram.reads(driver.addr);\n"
-				// T259 part 3: an unconnected input in a design network now blocks generate
+				// An unconnected input in a design network now blocks generate
 				+ "    ram.data.reads(driver.addr);\n");
 	}
 
@@ -267,7 +266,7 @@ public class UdpStackCompilerRegressionTests {
 					+ "    fifo = new std.fifo.SynchronousFIFO({size: 32, width: 8});\n"
 					+ "    fifo.reads(driver.d);\n"
 					+ "    driver = new task { out u8 d; void loop() { d.write(7); } };\n"
-					// `.read()`: a bare `fifo.dout` never popped the FIFO and is refused since T214.
+					// `.read()`: a bare `fifo.dout` never popped the FIFO and is refused.
 					+ "    reader = new task { void loop() { q.write(fifo.dout.read()); } };\n"
 					+ "}\n");
 

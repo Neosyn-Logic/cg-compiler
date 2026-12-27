@@ -10,14 +10,16 @@
 package com.neosyn.cg.tests;
 
 import static com.neosyn.cg.validation.IssueCodes.ERR_FRAMED_MISUSE;
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.Set;
 import java.util.TreeSet;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.AssertableDiagnostics;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
@@ -29,13 +31,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T58 step 2a: framed ports in the front end. `in framed u8 din;` is a stream that carries a frame
+ * Framed ports in the front end. `in framed u8 din;` is a stream that carries a frame
  * boundary, written with {@code dout.write(v, last)} and read as {@code din.last}. Every misuse is
  * an error, and -- until the back ends carry the boundary -- so is any framed port at all, so a
  * design is refused rather than generated without it.
@@ -52,6 +49,7 @@ public class FramedStreamValidationTest {
 
 	private ValidatorTester<CgValidator> validatorTester;
 
+	/** Creates the validator tester that checks sources against the compiler's validator. */
 	@Before
 	public void setUp() {
 		validatorTester = new ValidatorTester<>(injector.getInstance(CgValidator.class), injector);

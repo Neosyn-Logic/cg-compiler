@@ -6,15 +6,15 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.internal.validation;
 
+import com.neosyn.core.layout.ITreeElement;
+import com.neosyn.core.layout.ProjectLayout;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IWorkspace;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.emf.common.util.URI;
-
-import com.neosyn.core.layout.ITreeElement;
-import com.neosyn.core.layout.ProjectLayout;
 
 /**
  * Isolates the Eclipse-workspace ({@code org.eclipse.core.resources}) lookups
@@ -23,7 +23,7 @@ import com.neosyn.core.layout.ProjectLayout;
  *
  * <p>Kept in a separate class on purpose: the VS Code-only standalone language
  * server jar does <b>not</b> bundle {@code org.eclipse.core.resources} (Eclipse
- * RCP was retired in Session 111). If {@code StructuralValidator} referenced the
+ * RCP was retired). If {@code StructuralValidator} referenced the
  * Eclipse Platform types directly, the whole {@code CgValidator} composite would
  * fail to instantiate with {@link NoClassDefFoundError} the moment Xtext tries
  * to collect its {@code @Check} methods — silently disabling <em>every</em>

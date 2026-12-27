@@ -34,7 +34,7 @@ public final class FastSimSupport {
 			"std.mem.DualPortRAM",
 			"std.mem.PseudoDualPortRAM",
 			"std.fifo.SynchronousFIFO",
-			"std.fifo.AsynchronousFIFO", // single-clock model (TRAPS T287)
+			"std.fifo.AsynchronousFIFO", // single-clock model
 			"std.lib.SynchronizerFF",
 			"std.lib.SynchronizerMux",
 			"std.math.Divide",

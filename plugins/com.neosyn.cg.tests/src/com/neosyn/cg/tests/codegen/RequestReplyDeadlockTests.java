@@ -9,24 +9,22 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Test;
 
 /**
- * TRAPS T31: {@code c.write(1); u8 v = r.read();} where {@code c} goes to an instance and
+ * {@code c.write(1); u8 v = r.read();} where {@code c} goes to an instance and
  * {@code r} comes back from the same instance was fused into ONE action whose guard waits for the
  * reply before the request is sent. {@code generate} said "Success!" and {@code simulate} printed
  * nothing until a 10-million-cycle timeout. It is now refused, naming both ports and the fix; the
@@ -85,13 +83,30 @@ public class RequestReplyDeadlockTests {
 		}
 	}
 
+	private static String generate(String name, String source, String extraName, String extra) throws Exception {
+		Path lspJar = requireLspJar();
+		Path projectDir = Files.createTempDirectory("request-reply-");
+		try {
+			Path pkgDir = projectDir.resolve("src/com/neosyn/test/reqrep");
+			Files.createDirectories(pkgDir);
+			writeProject(projectDir, "request-reply");
+			writeUtf8(pkgDir.resolve(name + ".cg"), source);
+			if (extra != null) {
+				writeUtf8(pkgDir.resolve(extraName + ".cg"), extra);
+			}
+			return runLspGenerate(lspJar, projectDir, projectDir.resolve("out"), "verilog");
+		} finally {
+			deleteRecursive(projectDir);
+		}
+	}
+
 	@Test
 	public void requestAndReplyInOneCycle_isRefused() throws Exception {
 		String log = generate(design(""));
 		assertTrue("TRAPS T31: the deadlock must be named, with its line and the fix\n" + log,
 				log.contains("R_HandshakeLoop.cg:13:") && log.contains("never completes")
 						&& log.contains("fence;"));
-		// decision 12-06: the refusal stays, and it says WHERE the fix goes -- `c.write(1);` is line 12
+		// The refusal stays, and it says WHERE the fix goes -- `c.write(1);` is line 12
 		assertTrue("TRAPS T31: the error must point at the line of the write to put `fence;` after\n" + log,
 				log.contains("Fix: add `fence;` on a new line right after `c.write(...)` (line 12)"));
 		assertFalse("TRAPS T31: generate must not report success\n" + log, log.contains("Success!"));
@@ -124,7 +139,7 @@ public class RequestReplyDeadlockTests {
 	}
 
 	/**
-	 * TRAPS T31 (S235): the shapes the strict walk did not follow. {@code peer} holds the
+	 * The shapes the strict walk did not follow. {@code peer} holds the
 	 * instances (and connections) between {@code seq.c} and {@code seq.r}.
 	 */
 	private static String shape(String name, String replyKind, String between, String peer) {
@@ -172,23 +187,6 @@ public class RequestReplyDeadlockTests {
 			+ "    t.reads(c);\n"
 			+ "    this.reads(t.r);\n"
 			+ "}\n";
-
-	private static String generate(String name, String source, String extraName, String extra) throws Exception {
-		Path lspJar = requireLspJar();
-		Path projectDir = Files.createTempDirectory("request-reply-");
-		try {
-			Path pkgDir = projectDir.resolve("src/com/neosyn/test/reqrep");
-			Files.createDirectories(pkgDir);
-			writeProject(projectDir, "request-reply");
-			writeUtf8(pkgDir.resolve(name + ".cg"), source);
-			if (extra != null) {
-				writeUtf8(pkgDir.resolve(extraName + ".cg"), extra);
-			}
-			return runLspGenerate(lspJar, projectDir, projectDir.resolve("out"), "verilog");
-		} finally {
-			deleteRecursive(projectDir);
-		}
-	}
 
 	private static void assertRefused(String why, String log, String file, String through) {
 		assertTrue("TRAPS T31: " + why + " -- it hung silently in Fast Sim, iverilog and GHDL\n" + log,
@@ -263,10 +261,84 @@ public class RequestReplyDeadlockTests {
 		// seq sends a request in an earlier cycle, so the reply to it may already be on its way: the
 		// loose walk (first-request argument) does not apply, and nothing is refused.
 		String log = generate("Earlier", shape("Earlier", "push", "", MULTI_CYCLE_PEER)
-				.replace("            c.write(1);\n", "            c.write(0);\n            fence;\n            c.write(1);\n"),
+				.replace("            c.write(1);\n",
+				"            c.write(0);\n            fence;\n            c.write(1);\n"),
 				null, null);
 		assertFalse("an earlier request may be answered: not a certain deadlock\n" + log,
 				log.contains("never completes"));
+	}
+
+	/**
+	 * The peer is a std.math built-in. {@code seq} writes both operands and reads the
+	 * result in one cycle (line 11; the later operand write is line 10). {@code pipelined}: setup()
+	 * sends a first pair, and loop() then sends the next pair and reads the pending result in one
+	 * cycle -- that runs (Fast Sim and iverilog) and must not be refused.
+	 */
+	private static String mathPeer(String name, String builtin, String result, int rwidth, String between,
+			boolean pipelined) {
+		String body = pipelined
+				? "        u8 n = 0;\n"
+						+ "        void setup() { ma.write(1); mb.write(2); }\n"
+						+ "        void loop() {\n"
+						+ "            ma.write(7);\n"
+						+ "            mb.write(-3);\n"
+						+ between
+						+ "            int<" + rwidth + "> v = mr.read();\n"
+						+ "            n++;\n"
+						+ "            if (n == 4) { print(\"v=\", v, \"\\n\"); finished = true; }\n"
+						+ "        }\n"
+				: "        void setup() {\n"
+						+ "            ma.write(7);\n"
+						+ "            mb.write(-3);\n"
+						+ between
+						+ "            int<" + rwidth + "> v = mr.read();\n"
+						+ "            print(\"v=\", v, \"\\n\");\n"
+						+ "            finished = true;\n"
+						+ "        }\n";
+		return "package com.neosyn.test.reqrep;\n"
+				+ "network " + name + " {\n"
+				+ "    properties { test: { terminate: \"seq.finished\" } }\n"
+				+ "    op = new std.math." + builtin + "();\n"
+				+ "    seq = new task {\n"
+				+ "        out stream int<32> ma;  out stream int<32> mb;  in stream int<" + rwidth + "> mr;\n"
+				+ "        bool finished = false;\n"
+				+ body
+				+ "    };\n"
+				+ "    op.reads(seq.ma, seq.mb);\n"
+				+ "    seq.mr.reads(op." + result + ");\n"
+				+ "}\n";
+	}
+
+	private static void assertMathPeerRefused(String builtin, String result, int rwidth) throws Exception {
+		String log = generate("Op" + builtin, mathPeer("Op" + builtin, builtin, result, rwidth, "", false), null, null);
+		assertTrue("TRAPS T327: the operands and the result of a " + builtin + " in one cycle is a deadlock --"
+				+ " it said Success! and hung silently in Fast Sim and iverilog\n" + log,
+				log.contains("Op" + builtin + ".cg:11:") && log.contains("never completes")
+						&& log.contains("go through `op`,"));
+		// two request ports: the fix must name the LATER write, or the first fence leaves mb in the cycle
+		assertTrue("TRAPS T327: the fix goes after the last operand write (line 10)\n" + log,
+				log.contains("Fix: add `fence;` on a new line right after `mb.write(...)` (line 10)"));
+		assertFalse("TRAPS T327: generate must not report success\n" + log, log.contains("Success!"));
+		assertGenerates(generate("Op" + builtin,
+				mathPeer("Op" + builtin, builtin, result, rwidth, "            fence;\n", false), null, null));
+	}
+
+	@Test
+	public void aMultiplyPeer_isRefused() throws Exception {
+		assertMathPeerRefused("Multiply", "p", 64);
+	}
+
+	@Test
+	public void aDividePeer_isRefused() throws Exception {
+		assertMathPeerRefused("Divide", "q", 32);
+	}
+
+	@Test
+	public void aMathPeerFedTheCycleBefore_isNotRefused() throws Exception {
+		// The result read in the same cycle as the next operands is the one setup() asked for: it runs
+		// on Fast Sim and iverilog (Multiply and Divide). No false refusal.
+		assertGenerates(generate("PipeMul", mathPeer("PipeMul", "Multiply", "p", 64, "", true), null, null));
+		assertGenerates(generate("PipeDiv", mathPeer("PipeDiv", "Divide", "q", 32, "", true), null, null));
 	}
 
 	private static String bare(String dutLoop) {
@@ -299,22 +371,6 @@ public class RequestReplyDeadlockTests {
 		assertGenerates(generate("Bare", bare("bool x = c.read(); fence; r.write(x);"), null, null));
 	}
 
-	private static int lastExit;
-
-	private static String run(List<String> command, Path cwd) throws IOException, InterruptedException {
-		ProcessBuilder pb = new ProcessBuilder(command);
-		pb.environment().put("NEOSYN_CG_DEV", "1");
-		pb.directory(cwd.toFile());
-		pb.redirectErrorStream(true);
-		Process p = pb.start();
-		if (!p.waitFor(120, TimeUnit.SECONDS)) {
-			p.destroyForcibly();
-			fail("timed out: " + command);
-		}
-		lastExit = p.exitValue();
-		return new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-	}
-
 	// --- helpers ---
 
 	private static void writeProject(Path projectDir, String name) throws IOException {
@@ -339,5 +395,83 @@ public class RequestReplyDeadlockTests {
 			fail("LSP generate timed out after 120s");
 		}
 		return new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+	}
+
+	/**
+	 * Two chained tiles, as in a two-layer network: the driver buffers tile A's two answers, then asks tile B.
+	 * Tile A writes its two answers in two actions of one loop(); the second one does not read the request.
+	 * {@code afterA} sits between the writes to A and the reads of A's answers, {@code afterB} the same for B.
+	 */
+	private static String tileChain(String afterA, String afterB) {
+		return "package com.neosyn.test.reqrep;\n"
+				+ "network TileChain {\n"
+				+ "    properties { test: { terminate: \"driver.finished\" } }\n"
+				+ "    tileA = new task {\n"
+				+ "        in stream int<16> x;  out stream int<32> y;\n"
+				+ "        void loop() {\n"
+				+ "            int<16> x0 = x.read;\n"
+				+ "            int<16> x1 = x.read;\n"
+				+ "            y.write((int<32>) (x0 + x1));\n"
+				+ "            y.write((int<32>) (x0 - x1));\n"
+				+ "        }\n"
+				+ "    };\n"
+				+ "    tileB = new task {\n"
+				+ "        in stream int<32> h;  out stream int<32> y;\n"
+				+ "        void loop() {\n"
+				+ "            int<32> h0 = h.read;\n"
+				+ "            int<32> h1 = h.read;\n"
+				+ "            y.write(h0 + h1);\n"
+				+ "        }\n"
+				+ "    };\n"
+				+ "    driver = new task {\n"
+				+ "        out stream int<16> toA;  in stream int<32> fromA;\n"
+				+ "        out stream int<32> toB;  in stream int<32> fromB;\n"
+				+ "        int<32> hidden[2];\n"
+				+ "        bool finished = false;\n"
+				+ "        void loop() {\n"
+				+ "            toA.write(1);\n"
+				+ "            toA.write(2);\n"
+				+ afterA
+				+ "            hidden[0] = fromA.read;\n"
+				+ "            hidden[1] = fromA.read;\n"
+				+ "            toB.write(hidden[0]);\n"
+				+ "            toB.write(hidden[1]);\n"
+				+ afterB
+				+ "            int<32> y = fromB.read;\n"
+				+ "            print(\"y=\", y, \"\\n\");\n"
+				+ "            finished = true;\n"
+				+ "        }\n"
+				+ "    };\n"
+				+ "    backA = new std.fifo.SynchronousFIFO({size: 4, width: 32});\n"
+				+ "    backB = new std.fifo.SynchronousFIFO({size: 4, width: 32});\n"
+				+ "    tileA.reads(driver.toA);\n    tileB.reads(driver.toB);\n"
+				+ "    backA.reads(tileA.y);\n    backB.reads(tileB.y);\n"
+				+ "    driver.reads(backA.dout, backB.dout);\n"
+				+ "}\n";
+	}
+
+	@Test
+	public void layerNeedingTwoRequestsIsRefused() throws Exception {
+		String log = generate("TileChain", tileChain("", "            fence;\n"), null, null);
+		assertTrue("the read of fromA waits for the answer to toA, which tile A only gives after both writes\n" + log,
+				log.contains("`fromA.read()` waits in the same cycle for the answer to `toA.write(...)`"));
+		assertFalse("tile B has its fence: only tile A is named\n" + log, log.contains("`fromB.read()` waits"));
+		assertFalse("generate must not report success\n" + log, log.contains("Success!"));
+	}
+
+	@Test
+	public void twoLayersWithoutFencesAreBothNamed() throws Exception {
+		String log = generate("TileChain", tileChain("", ""), null, null);
+		assertTrue("tile A is named\n" + log,
+				log.contains("`fromA.read()` waits in the same cycle for the answer to `toA.write(...)`"));
+		assertTrue("tile B is named too, with its own message\n" + log,
+				log.contains("`fromB.read()` waits in the same cycle for the answer to `toB.write(...)`"));
+		assertFalse("generate must not report success\n" + log, log.contains("Success!"));
+	}
+
+	@Test
+	public void twoLayersWithFencesGenerate() throws Exception {
+		String log = generate("TileChain", tileChain("            fence;\n", "            fence;\n"), null, null);
+		assertGenerates(log);
 	}
 }

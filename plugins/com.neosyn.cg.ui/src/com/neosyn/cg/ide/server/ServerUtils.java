@@ -293,6 +293,54 @@ public final class ServerUtils {
     /** Roots already given the T297 note, so a command that walks a root several times prints it once. */
     private static final Set<String> NOTED_SKIPS = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+    /**
+     * True when {@link #walkCgUris walkCgUris(root)} would include {@code file}: the same rules, asked of one
+     * file instead of walking the whole root. A file not below {@code root} is not judged (true).
+     *
+     * <p>The editor needs it for a file the CLI never compiles but the user OPENED -- a stale copy under a
+     * src-only project's build/, or one in a hidden folder. Xtext indexes every open document of the
+     * workspace, so such a copy was compared with the real sources and reported "also defined" on the copy
+     * AND on the original the CLI compiles cleanly (VS Code's Network View opened every .cg file of
+     * cg-ip-cores, RISC-V/build/rv32im/synth/ included).
+     */
+    public static boolean isCompiledBelow(Path root, Path file) {
+        Path base = CgSourceSet.realPath(root.toString());
+        Path f = CgSourceSet.realPath(file.toString());
+        Path parent = f.getParent();
+        if (parent == null || !f.startsWith(base) || f.equals(base)) {
+            return true;
+        }
+        if (isHidden(f)) {
+            return false;
+        }
+        Path srcOnly = isSrcOnlyRoot(base) ? base.resolve("src") : null;
+        if (srcOnly != null) {
+            if (!f.startsWith(srcOnly)) {
+                return false;
+            }
+        }
+        boolean skipProjects = isLooseFolder(base);
+        // The nested src-only project the walk last entered: only its src/ is entered further.
+        Path nested = null;
+        Path dir = base;
+        if (!parent.equals(base)) {
+            for (Path seg : base.relativize(parent)) {
+                Path child = dir.resolve(seg);
+                if (isHidden(child) || (skipProjects && isProjectRoot(child))) {
+                    return false;
+                }
+                if (dir.equals(nested) && !"src".equals(seg.toString())) {
+                    return false;
+                }
+                if (srcOnly == null && !underSrc(base, child) && isSrcOnlyRoot(child)) {
+                    nested = child;
+                }
+                dir = child;
+            }
+        }
+        return !parent.equals(nested);
+    }
+
     /** True when some directory between {@code base} (excluded) and {@code dir} (included) is named {@code src}. */
     private static boolean underSrc(Path base, Path dir) {
         for (Path p : base.relativize(dir)) {

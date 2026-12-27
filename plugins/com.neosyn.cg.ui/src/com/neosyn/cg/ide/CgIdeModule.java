@@ -3,14 +3,6 @@
  */
 package com.neosyn.cg.ide;
 
-import org.eclipse.xtext.generator.IGenerator;
-import org.eclipse.xtext.ide.editor.contentassist.IdeContentProposalProvider;
-import org.eclipse.xtext.ide.editor.folding.IFoldingRangeProvider;
-import org.eclipse.xtext.ide.editor.syntaxcoloring.ISemanticHighlightingCalculator;
-import org.eclipse.xtext.ide.server.codeActions.ICodeActionService2;
-import org.eclipse.xtext.ide.server.contentassist.ContentAssistService;
-import org.eclipse.xtext.ide.server.hover.IHoverService;
-
 import com.neosyn.cg.ide.generator.CgNoOpGenerator;
 import com.neosyn.cg.ide.server.CgCodeActionService;
 import com.neosyn.cg.ide.server.CgContentAssistService;
@@ -18,68 +10,86 @@ import com.neosyn.cg.ide.server.CgContentProposalProvider;
 import com.neosyn.cg.ide.server.CgFoldingRangeProvider;
 import com.neosyn.cg.ide.server.CgHoverService;
 import com.neosyn.cg.ide.server.CgSemanticHighlightingCalculator;
+import com.neosyn.cg.ide.server.CgSignatureHelpService;
+import org.eclipse.xtext.generator.IGenerator;
+import org.eclipse.xtext.ide.editor.contentassist.IdeContentProposalProvider;
+import org.eclipse.xtext.ide.editor.folding.IFoldingRangeProvider;
+import org.eclipse.xtext.ide.editor.syntaxcoloring.ISemanticHighlightingCalculator;
+import org.eclipse.xtext.ide.server.codeActions.ICodeActionService2;
+import org.eclipse.xtext.ide.server.contentassist.ContentAssistService;
+import org.eclipse.xtext.ide.server.hover.IHoverService;
+import org.eclipse.xtext.ide.server.signatureHelp.ISignatureHelpService;
 
 /**
  * Use this class to register ide components.
  *
- * For standalone/LSP mode, we override the generator binding to use a no-op
+ * <p>For standalone/LSP mode, we override the generator binding to use a no-op
  * implementation that doesn't depend on Eclipse workspace APIs.
  */
 public class CgIdeModule extends AbstractCgIdeModule {
 
-    /**
-     * Bind a no-op generator for standalone/LSP mode.
-     *
-     * The real CgGenerator depends on Eclipse workspace APIs (ResourcesPlugin)
-     * which are not available in standalone mode.
-     */
-    public Class<? extends IGenerator> bindIGenerator() {
-        return CgNoOpGenerator.class;
-    }
+	/**
+	 * Bind a no-op generator for standalone/LSP mode.
+	 *
+	 * <p>The real CgGenerator depends on Eclipse workspace APIs (ResourcesPlugin)
+	 * which are not available in standalone mode.
+	 */
+	public Class<? extends IGenerator> bindIGenerator() {
+		return CgNoOpGenerator.class;
+	}
 
-    /**
-     * Bind the C⏚-aware hover service that produces rich markdown for ports,
-     * tasks, networks, bundles, and instances.
-     */
-    public Class<? extends IHoverService> bindIHoverService() {
-        return CgHoverService.class;
-    }
+	/**
+	 * Bind the C⏚-aware hover service that produces rich markdown for ports,
+	 * tasks, networks, bundles, and instances.
+	 */
+	public Class<? extends IHoverService> bindIHoverService() {
+		return CgHoverService.class;
+	}
 
-    /**
-     * Bind the C⏚-aware folding-range provider that folds structural blocks
-     * (task/network/bundle/struct/enum bodies and statement blocks) instead of
-     * the default's every-multi-line-node behavior. See CgFoldingRangeProvider.
-     */
-    public Class<? extends IFoldingRangeProvider> bindIFoldingRangeProvider() {
-        return CgFoldingRangeProvider.class;
-    }
+	/**
+	 * Bind the C⏚-aware folding-range provider that folds structural blocks
+	 * (task/network/bundle/struct/enum bodies and statement blocks) instead of
+	 * the default's every-multi-line-node behavior. See CgFoldingRangeProvider.
+	 */
+	public Class<? extends IFoldingRangeProvider> bindIFoldingRangeProvider() {
+		return CgFoldingRangeProvider.class;
+	}
 
-    /**
-     * Bind the C⏚ code-action service (deprecated interface-keyword migration).
-     * Binding the service is what makes Xtext advertise codeActionProvider.
-     */
-    public Class<? extends ICodeActionService2> bindICodeActionService2() {
-        return CgCodeActionService.class;
-    }
+	/**
+	 * Bind the C⏚ code-action service (deprecated interface-keyword migration).
+	 * Binding the service is what makes Xtext advertise codeActionProvider.
+	 */
+	public Class<? extends ICodeActionService2> bindICodeActionService2() {
+		return CgCodeActionService.class;
+	}
 
-    /**
-     * Bind the C⏚ semantic-highlighting calculator (ports → property, entity
-     * names → type, enum literals → enumMember). Overrides the no-op default.
-     */
-    public Class<? extends ISemanticHighlightingCalculator> bindISemanticHighlightingCalculator() {
-        return CgSemanticHighlightingCalculator.class;
-    }
+	/**
+	 * Bind the C⏚ semantic-highlighting calculator (ports → property, entity
+	 * names → type, enum literals → enumMember). Overrides the no-op default.
+	 */
+	public Class<? extends ISemanticHighlightingCalculator> bindISemanticHighlightingCalculator() {
+		return CgSemanticHighlightingCalculator.class;
+	}
 
-    /**
-     * Bind the C⏚ completion: members after a dot (ports, port methods, fields, enum literals), and
-     * Xtext's other proposals without qualified duplicates, inline-task names and punctuation.
-     */
-    public Class<? extends IdeContentProposalProvider> bindIdeContentProposalProvider() {
-        return CgContentProposalProvider.class;
-    }
+	/**
+	 * Bind the C⏚ completion: members after a dot (ports, port methods, fields, enum literals), and
+	 * Xtext's other proposals without qualified duplicates, inline-task names and punctuation.
+	 */
+	public Class<? extends IdeContentProposalProvider> bindIdeContentProposalProvider() {
+		return CgContentProposalProvider.class;
+	}
 
-    /** Sends `write($0)`-style member proposals as snippets (cursor inside the parentheses). */
-    public Class<? extends ContentAssistService> bindContentAssistService() {
-        return CgContentAssistService.class;
-    }
+	/** Sends `write($0)`-style member proposals as snippets (cursor inside the parentheses). */
+	public Class<? extends ContentAssistService> bindContentAssistService() {
+		return CgContentAssistService.class;
+	}
+
+	/**
+	 * Bind the C⏚ signature-help service: `name(type p, ...) -> ret` inside the
+	 * argument list of a call to a C⏚ function, null (no popup) everywhere else.
+	 * Replaces Xtext's no-op, whose EMPTY answer drew an empty popup (E1.5).
+	 */
+	public Class<? extends ISignatureHelpService> bindISignatureHelpService() {
+		return CgSignatureHelpService.class;
+	}
 }

@@ -8,17 +8,16 @@
  */
 package com.neosyn.cg.ide.server;
 
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.xtext.ide.editor.folding.DefaultFoldingRangeProvider;
-import org.eclipse.xtext.ide.editor.folding.IFoldingRangeAcceptor;
-import org.eclipse.xtext.resource.XtextResource;
-
 import com.neosyn.cg.cg.Block;
 import com.neosyn.cg.cg.Bundle;
 import com.neosyn.cg.cg.Enum;
 import com.neosyn.cg.cg.Network;
 import com.neosyn.cg.cg.Struct;
 import com.neosyn.cg.cg.Task;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.xtext.ide.editor.folding.DefaultFoldingRangeProvider;
+import org.eclipse.xtext.ide.editor.folding.IFoldingRangeAcceptor;
+import org.eclipse.xtext.resource.XtextResource;
 
 /**
  * Folding-range provider for C⏚ (editor polish E3).
@@ -43,19 +42,19 @@ import com.neosyn.cg.cg.Task;
  *
  * <p>Comment folding is suppressed: VS Code's TextMate grammar already provides
  * block-comment folding, and emitting it here too produces duplicate fold
- * controls. Contiguous {@code import} runs are intentionally out of scope for
- * iter #1 (they are sibling statements, not a single AST node).
+ * controls. Contiguous {@code import} runs are intentionally out of scope
+ * (they are sibling statements, not a single AST node).
  */
 public class CgFoldingRangeProvider extends DefaultFoldingRangeProvider {
 
 	@Override
-	protected boolean isHandled(EObject eObject) {
-		return eObject instanceof Task
-				|| eObject instanceof Network
-				|| eObject instanceof Bundle
-				|| eObject instanceof Struct
-				|| eObject instanceof Enum
-				|| eObject instanceof Block;
+	protected boolean isHandled(EObject object) {
+		return object instanceof Task
+				|| object instanceof Network
+				|| object instanceof Bundle
+				|| object instanceof Struct
+				|| object instanceof Enum
+				|| object instanceof Block;
 	}
 
 	/**

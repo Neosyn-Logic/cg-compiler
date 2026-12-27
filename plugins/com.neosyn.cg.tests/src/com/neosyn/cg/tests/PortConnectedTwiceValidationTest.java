@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_CONNECTED_TWICE;
@@ -13,9 +14,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -25,14 +30,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T234: a port connected twice in a network was only a warning. A network output written by
+ * A port connected twice in a network was only a warning. A network output written by
  * two instances became a multi-driven net in the Verilog; an instance input fed from two sources
  * named the port twice in one instantiation. Both are now a blocking error.
  */
@@ -83,7 +82,8 @@ public class PortConnectedTwiceValidationTest {
 				+ "  c = new task { in push u8 i; void loop() { u8 v = i.read(); } };\n"
 				+ "  c.reads(a.y);\n  b.writes(c.i);\n}\n");
 		assertEquals(d.toString(), 1, d.size());
-		assertTrue(d.get(0).getMessage(), d.get(0).getMessage().contains("input port 'i' of 'c' is connected too many times"));
+		assertTrue(d.get(0).getMessage(), d.get(0).getMessage().contains("input port 'i' of 'c' is connected too "
+				+ "many times"));
 	}
 
 	@Test

@@ -12,20 +12,18 @@ package com.neosyn.cg.tests;
 import static com.neosyn.core.ICoreConstants.FILE_EXT_IR;
 import static com.neosyn.neosynide.NeosynIdeModule.VERILOG;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-
-import org.eclipse.emf.common.util.URI;
-import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.xtext.generator.IGenerator;
-
 import com.google.inject.Inject;
 import com.google.inject.name.Named;
 import com.neosyn.cg.cg.Module;
 import com.neosyn.core.ICodeGenerator;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.Entity;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.xtext.generator.IGenerator;
 
 /**
  * Base class for Verilog codegen-quality tests: it compiles a fixture and returns the generated

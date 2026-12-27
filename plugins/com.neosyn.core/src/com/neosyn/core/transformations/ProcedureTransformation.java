@@ -26,6 +26,11 @@ import com.neosyn.models.util.Void;
  */
 public class ProcedureTransformation extends Transformation {
 
+	/**
+	 * Creates a transformation that applies the given visitor to every procedure.
+	 *
+	 * @param irVisitor the visitor that does the work
+	 */
 	public ProcedureTransformation(AbstractIrVisitor irVisitor) {
 		super(irVisitor);
 	}
@@ -57,6 +62,11 @@ public class ProcedureTransformation extends Transformation {
 		return CASCADE;
 	}
 
+	/**
+	 * Applies the visitor to one procedure.
+	 *
+	 * @param procedure the procedure to visit
+	 */
 	protected void visitProcedure(Procedure procedure) {
 		irVisitor.doSwitch(procedure);
 	}

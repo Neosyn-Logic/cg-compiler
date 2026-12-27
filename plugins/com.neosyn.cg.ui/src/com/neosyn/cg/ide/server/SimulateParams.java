@@ -13,60 +13,73 @@ package com.neosyn.cg.ide.server;
  */
 public class SimulateParams {
 
-    private String uri;
-    private String entityName;  // Optional: specific entity to simulate
-    // TRAPS T252: the cycle limit of the run; null = the simulator's default (10 000 000). It was an
-    // int defaulting to 10000 that nothing read, so a client's value was silently ignored.
-    private Integer maxCycles;
-    private boolean generateVcd = true;  // Generate VCD waveform
-    // TRAPS T298: wall-clock limit for the simulation process, seconds; null = the default (300), 0 = no limit.
-    // The command line sets it from --timeout; VS Code leaves it unset.
-    private Integer timeoutSeconds;
+	private String uri;
+	private String entityName;  // Optional: specific entity to simulate
+	// the cycle limit of the run; null = the simulator's default (10 000 000). It was an
+	// int defaulting to 10000 that nothing read, so a client's value was silently ignored.
+	private Integer maxCycles;
+	private boolean generateVcd = true;  // Generate VCD waveform
+	// wall-clock limit for the simulation process, seconds; null = the default (300), 0 = no limit.
+	// The command line sets it from --timeout; VS Code leaves it unset.
+	private Integer timeoutSeconds;
 
-    public SimulateParams() {
-    }
+	/** Creates an empty instance; the JSON binding fills the fields. */
+	public SimulateParams() {
+		// Empty on purpose: the JSON binding fills the fields.
+	}
 
-    public SimulateParams(String uri) {
-        this.uri = uri;
-    }
+	/** Creates an instance with the given values. */
+	public SimulateParams(String uri) {
+		this.uri = uri;
+	}
 
-    public String getUri() {
-        return uri;
-    }
+	/** Returns the uri. */
+	public String getUri() {
+		return uri;
+	}
 
-    public void setUri(String uri) {
-        this.uri = uri;
-    }
+	/** Sets the uri. */
+	public void setUri(String uri) {
+		this.uri = uri;
+	}
 
-    public String getEntityName() {
-        return entityName;
-    }
+	/** Returns the entity name. */
+	public String getEntityName() {
+		return entityName;
+	}
 
-    public void setEntityName(String entityName) {
-        this.entityName = entityName;
-    }
+	/** Sets the entity name. */
+	public void setEntityName(String entityName) {
+		this.entityName = entityName;
+	}
 
-    public Integer getMaxCycles() {
-        return maxCycles;
-    }
+	/** Returns the max cycles. */
+	public Integer getMaxCycles() {
+		return maxCycles;
+	}
 
-    public void setMaxCycles(Integer maxCycles) {
-        this.maxCycles = maxCycles;
-    }
+	/** Sets the max cycles. */
+	public void setMaxCycles(Integer maxCycles) {
+		this.maxCycles = maxCycles;
+	}
 
-    public boolean isGenerateVcd() {
-        return generateVcd;
-    }
+	/** Returns whether generate vcd. */
+	public boolean isGenerateVcd() {
+		return generateVcd;
+	}
 
-    public void setGenerateVcd(boolean generateVcd) {
-        this.generateVcd = generateVcd;
-    }
+	/** Sets the generate vcd. */
+	public void setGenerateVcd(boolean generateVcd) {
+		this.generateVcd = generateVcd;
+	}
 
-    public Integer getTimeoutSeconds() {
-        return timeoutSeconds;
-    }
+	/** Returns the timeout seconds. */
+	public Integer getTimeoutSeconds() {
+		return timeoutSeconds;
+	}
 
-    public void setTimeoutSeconds(Integer timeoutSeconds) {
-        this.timeoutSeconds = timeoutSeconds;
-    }
+	/** Sets the timeout seconds. */
+	public void setTimeoutSeconds(Integer timeoutSeconds) {
+		this.timeoutSeconds = timeoutSeconds;
+	}
 }

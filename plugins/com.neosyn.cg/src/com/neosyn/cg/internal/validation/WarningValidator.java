@@ -13,18 +13,17 @@ import org.eclipse.xtext.validation.AbstractDeclarativeValidator;
 import org.eclipse.xtext.validation.EValidatorRegistrar;
 
 /**
- * This class was previously used for warnings in the Eclipse IDE.
+ * Placeholder for the warnings that used to be produced in the Eclipse IDE.
  *
- * All validation checks have been moved to TypeScript providers in the VS Code extension
+ * <p>All validation checks have been moved to TypeScript providers in the VS Code extension
  * (CgDiagnosticsProvider.ts) since Xtext @Check validators don't run in the LSP context.
  *
- * The class is kept for Xtext's validation framework registration.
+ * <p>The class is kept for Xtext's validation framework registration.
  */
 public class WarningValidator extends AbstractDeclarativeValidator {
 
 	@Override
 	public void register(EValidatorRegistrar registrar) {
-		// do nothing: packages are already registered by CgJavaValidator
+		// Nothing to register: the packages are already registered by CgJavaValidator.
 	}
-
 }

@@ -10,8 +10,6 @@ package com.neosyn.cg.tests;
 
 import static org.junit.Assert.assertEquals;
 
-import org.junit.Test;
-
 import com.google.gson.JsonObject;
 import com.neosyn.models.dpn.DpnFactory;
 import com.neosyn.models.dpn.Instance;
@@ -20,11 +18,12 @@ import com.neosyn.models.ir.IrFactory;
 import com.neosyn.models.ir.Type;
 import com.neosyn.models.ir.TypeInt;
 import com.neosyn.models.util.BuiltinPortTypeResolver;
+import org.junit.Test;
 
 /**
  * Guards the width resolution of parameterized built-in ports.
  *
- * Regression: SynchronizerMux/FF bake their DEFAULT const width (16) onto the
+ * <p>SynchronizerMux/FF bake their DEFAULT const width (16) onto the
  * port instead of the -1 placeholder RAMs/FIFOs use, so an instance's explicit
  * {@code width: 3} was ignored and the connection wire came out 16 bits wide
  * (iverilog "expects 3 bits, got 16 — padding 13 high bits"). The resolver must
@@ -113,7 +112,7 @@ public class BuiltinPortTypeResolverTest {
 		assertEquals(3, BuiltinPortTypeResolver.getArgumentValue(inst, "width", -1));
 	}
 
-	// ---------------------------------------------------------------- TRAPS T316
+	// ----------------------------------------------------------------
 	// The network checker now measures a built-in end of a connection with knownPortWidth, so the
 	// resolver must give every built-in's port the width the HDL and Fast Sim give it -- a gap here
 	// reports a CORRECT design. Math.cg: Multiply a, b = width, p = pwidth = width * 2; Divide a, b, q = width.

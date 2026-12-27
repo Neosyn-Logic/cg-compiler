@@ -13,9 +13,16 @@ package com.neosyn.models.util;
  * This interface defines an executable piece of code that takes an argument.
  * 
  * @param <T>
+ *            the type of the argument
  */
 public interface Executable<T> {
 
+	/**
+	 * Runs the code on the argument.
+	 *
+	 * @param argument
+	 *            the argument
+	 */
 	void exec(T argument);
 
 }

@@ -271,3 +271,170 @@ network TestPseudoDualPortRam {
 	};
 
 }
+
+// ---------------------------------------------------------------------------------------------
+// Timing of the std.mem RAMs, as the generated Verilog and VHDL do it (Fast Sim must agree).
+// Cycle c = the cycle in which the task writes the address. q can be read in cycle c+2
+// (the address port is a register, the RAM's q is another one); SinglePortRAM with
+// addOutputRegister: c+3. A write in cycle w is stored at the end of w+1: a read whose
+// address was written in cycle w+1 or later sees it, one written in w or earlier does not.
+// Read during write of the SAME address: PseudoDualPortRAM and SinglePortRAM with writeShiftMode
+// return the OLD value (read-first); SinglePortRAM (default) and a DualPortRAM port reading its
+// own write return the NEW value (write-first). A DualPortRAM port reading what the OTHER port
+// writes in the same clock is undefined (not tested).
+// The contents before the first write are undefined (zero in Fast Sim, x in Verilog): not tested.
+// ---------------------------------------------------------------------------------------------
+
+network TestRamTimingPseudoDual {
+	ram = new std.mem.PseudoDualPortRAM({size: 16, width: 8});
+	ctl = new task {
+		out u4 ra; out u4 wa; out push u8 d; in u8 q;
+		void setup() {
+			wa.write(0); d.write(99); fence;
+			wa.write(1); d.write(11); fence;
+			wa.write(2); d.write(22); fence;
+			wa.write(3); d.write(33); fence;
+			wa.write(5); d.write(50);
+			idle(5);
+			assert(q.read == 99);                     // ra is still 0
+			ra.write(1); fence;                       // c
+			assert(q.read == 99); ra.write(2); fence; // c+1: not yet
+			assert(q.read == 11); ra.write(3); fence; // c+2
+			assert(q.read == 22); ra.write(5); fence; // c+3
+			assert(q.read == 33); fence;
+			assert(q.read == 50);
+			idle(2);
+			// ra = 5 held; write 5 := 55 in cycle w, the read of 5 is in the same clock
+			wa.write(5); d.write(55); fence;          // w
+			assert(q.read == 50); fence;              // w+1
+			assert(q.read == 50); fence;              // w+2: old value (read-first)
+			assert(q.read == 55);                     // w+3: new value
+			// the address written in the cycle after the write sees the new value
+			wa.write(6); d.write(66); fence;          // w
+			ra.write(6); fence;                       // w+1
+			idle(1);
+			assert(q.read == 66);                     // w+3 = (w+1)+2
+			idle(2);
+		}
+	};
+	ram.reads(ctl.ra, ctl.wa, ctl.d);
+	ctl.reads(ram.q);
+	fin = new task { void setup() { idle(80); } };
+}
+
+network TestRamTimingSingle {
+	ram = new std.mem.SinglePortRAM({size: 16, width: 8});
+	ctl = new task {
+		out u4 a; out push u8 d; in u8 q;
+		void setup() {
+			a.write(1); d.write(11); fence;
+			a.write(2); d.write(22); fence;
+			a.write(3); d.write(33); fence;
+			a.write(5); d.write(50);
+			idle(5);
+			assert(q.read == 50);
+			a.write(1); fence;                        // c
+			assert(q.read == 50); a.write(2); fence;  // c+1: not yet
+			assert(q.read == 11); a.write(3); fence;  // c+2
+			assert(q.read == 22); a.write(5); fence;  // c+3
+			assert(q.read == 33); a.write(5); d.write(55); fence; // w
+			assert(q.read == 50); fence;              // w+1: the read of cycle c+3
+			assert(q.read == 55);                     // w+2: write-first, the new value
+			idle(2);
+		}
+	};
+	ram.reads(ctl.a, ctl.d);
+	ctl.reads(ram.q);
+	fin = new task { void setup() { idle(80); } };
+}
+
+network TestRamTimingSingleWriteShift {
+	ram = new std.mem.SinglePortRAM({size: 16, width: 8, writeShiftMode: true});
+	ctl = new task {
+		out u4 a; out push u8 d; in u8 q;
+		void setup() {
+			a.write(1); d.write(11); fence;
+			a.write(2); d.write(22); fence;
+			a.write(3); d.write(33); fence;
+			a.write(5); d.write(50);
+			idle(5);
+			assert(q.read == 50);
+			a.write(1); fence;                        // c
+			assert(q.read == 50); a.write(2); fence;  // c+1: not yet
+			assert(q.read == 11); a.write(3); fence;  // c+2
+			assert(q.read == 22); a.write(5); fence;  // c+3
+			assert(q.read == 33); a.write(5); d.write(55); fence; // w
+			assert(q.read == 50); fence;              // w+1
+			assert(q.read == 50); fence;              // w+2: old value (read-first)
+			assert(q.read == 55);                     // w+3
+			idle(2);
+		}
+	};
+	ram.reads(ctl.a, ctl.d);
+	ctl.reads(ram.q);
+	fin = new task { void setup() { idle(80); } };
+}
+
+network TestRamTimingSingleOutputRegister {
+	ram = new std.mem.SinglePortRAM({size: 16, width: 8, addOutputRegister: true});
+	ctl = new task {
+		out u4 a; out push u8 d; in u8 q;
+		void setup() {
+			a.write(1); d.write(11); fence;
+			a.write(2); d.write(22); fence;
+			a.write(3); d.write(33); fence;
+			a.write(5); d.write(50);
+			idle(6);
+			assert(q.read == 50);
+			a.write(1); fence;                        // c
+			assert(q.read == 50); a.write(2); fence;  // c+1
+			assert(q.read == 50); a.write(3); fence;  // c+2: not yet (one more register)
+			assert(q.read == 11); a.write(5); fence;  // c+3
+			assert(q.read == 22); a.write(5); d.write(55); fence; // c+4 = w
+			assert(q.read == 33); fence;              // w+1
+			assert(q.read == 50); fence;              // w+2
+			assert(q.read == 55);                     // w+3: write-first, + the output register
+			idle(2);
+		}
+	};
+	ram.reads(ctl.a, ctl.d);
+	ctl.reads(ram.q);
+	fin = new task { void setup() { idle(80); } };
+}
+
+network TestRamTimingDual {
+	ram = new std.mem.DualPortRAM({size: 16, width: 8});
+	ctl = new task {
+		out u4 aa; out push u8 da; out u4 ab; out push u8 db; in u8 qa; in u8 qb;
+		void setup() {
+			aa.write(1); da.write(11); ab.write(2); db.write(22); fence;
+			aa.write(3); da.write(33); ab.write(5); db.write(50);
+			idle(5);
+			assert(qa.read == 33); assert(qb.read == 50);
+			aa.write(1); ab.write(2); fence;                          // c
+			assert(qa.read == 33); aa.write(3); ab.write(5); fence;   // c+1: not yet
+			assert(qa.read == 11); assert(qb.read == 22); fence;      // c+2
+			assert(qa.read == 33); assert(qb.read == 50);             // c+3
+			// port a writes 5 while port b reads 5 (ab = 5 held), same cycle
+			aa.write(5); da.write(55); fence;                         // w
+			idle(1);                                                  // w+1
+			assert(qa.read == 55);                                    // own port: write-first
+			fence;                                                    // (qb here: undefined, not tested)
+			assert(qb.read == 55);                                    // w+3
+			idle(2);
+			// port b writes 3 while port a reads 3 (aa = 3), same cycle
+			aa.write(3); fence;
+			idle(1);
+			assert(qa.read == 33); fence;
+			ab.write(3); db.write(77); fence;                         // w
+			idle(1);                                                  // w+1
+			assert(qb.read == 77);                                    // own port: write-first
+			fence;                                                    // (qa here: undefined, not tested)
+			assert(qa.read == 77);                                    // w+3
+			idle(2);
+		}
+	};
+	ram.reads(ctl.aa, ctl.da, ctl.ab, ctl.db);
+	ctl.reads(ram.q_a, ram.q_b);
+	fin = new task { void setup() { idle(100); } };
+}

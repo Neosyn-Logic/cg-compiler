@@ -11,9 +11,6 @@ package com.neosyn.neosynide.transformations;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.neosyn.core.transformations.Transformation;
 import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Actor;
@@ -24,9 +21,11 @@ import com.neosyn.models.ir.InstReturn;
 import com.neosyn.models.ir.Instruction;
 import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Removes every action whose guard is the constant {@code false} (TRAPS T45, step 2a).
+ * Removes every action whose guard is the constant {@code false}.
  *
  * <p>The if-scheduler develops a cycle into one action per combination of the arms of its
  * port-touching {@code if}s. Some combinations cannot happen: Rv32iCpu's opcode chain sets
@@ -43,6 +42,7 @@ import com.neosyn.models.util.Void;
  */
 public class DeadActionRemover extends Transformation {
 
+	/** Creates the transformation; it needs no visitor, it drops actions directly. */
 	public DeadActionRemover() {
 		super(null);
 	}

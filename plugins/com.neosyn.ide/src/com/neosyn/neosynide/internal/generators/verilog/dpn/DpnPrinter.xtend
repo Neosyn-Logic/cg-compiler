@@ -69,9 +69,7 @@ class DpnPrinter {
 		}
 
 		'''
-		/**
-		 * Wires
-		 */
+		// Wires
 		«IF !synchronizers.empty»
 		// Reset release synchronizers (target vendor «pathResolver.targetVendor»): each reset still
 		// asserts asynchronously, and is released synchronously with one clock of this network.
@@ -83,9 +81,7 @@ class DpnPrinter {
 		«printWires(network, instance)»
 		«ENDFOR»
 
-		/**
-		 * Instances
-		 */
+		// Instances
 		«FOR s : synchronizers SEPARATOR "\n"»
 		«printSynchronizer(s.key, s.value)»
 		«ENDFOR»
@@ -93,9 +89,7 @@ class DpnPrinter {
 		«printInstance(network, instance)»
 		«ENDFOR»
 
-		/**
-		 * Assignments to output ports
-		 */
+		// Assignments to output ports
 		«FOR port : network.outputs»
 		«printAssigns(network, port)»
 		«ENDFOR»
@@ -126,7 +120,7 @@ class DpnPrinter {
 					val rawWireName = getRawWireName(endpoint)
 					// Resolve port type - check if it needs resolution
 					val portType = resolveWireType(network, instance, port, outgoing)
-					wires.add('''wire «irPrinter.doSwitch(portType)» «wire»;''')
+					wires.add('''wire «irPrinter.typed(irPrinter.doSwitch(portType), wire)»;''')
 
 					// Cache the resolved port type for the entity
 					val entityName = builtinHelper.getEntity(instance).name

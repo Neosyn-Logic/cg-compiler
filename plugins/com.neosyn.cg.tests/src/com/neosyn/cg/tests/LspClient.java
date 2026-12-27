@@ -9,6 +9,11 @@
 
 package com.neosyn.cg.tests;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -20,17 +25,11 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-
 /**
  * A minimal JSON-RPC client over the built language-server jar's stdio: requests, notifications, and replies to
  * the server's own requests (registerCapability, configuration). Started with NEOSYN_CG_DEV=1.
  *
- * <p>Moved out of LspConcurrentCompileTests (T78) so other tests drive the jar the way VS Code does.
+ * <p>Shared so other tests drive the jar the way VS Code does.
  */
 public final class LspClient {
 	private final Process process;
@@ -41,6 +40,7 @@ public final class LspClient {
 	/** Server notifications (publishDiagnostics, logMessage, ...), in arrival order. */
 	private final java.util.List<JsonObject> notifications = new java.util.ArrayList<>();
 
+	/** Starts the server jar in {@code cwd}, discarding its standard error. */
 	public LspClient(Path jar, Path cwd) throws IOException {
 		this(jar, cwd, null);
 	}
@@ -51,7 +51,8 @@ public final class LspClient {
 		ProcessBuilder pb = new ProcessBuilder(java, "-jar", jar.toString());
 		pb.environment().put("NEOSYN_CG_DEV", "1");
 		pb.directory(cwd.toFile());
-		pb.redirectError(stderr == null ? ProcessBuilder.Redirect.DISCARD : ProcessBuilder.Redirect.to(stderr.toFile()));
+		pb.redirectError(
+				stderr == null ? ProcessBuilder.Redirect.DISCARD : ProcessBuilder.Redirect.to(stderr.toFile()));
 		process = pb.start();
 		out = process.getOutputStream();
 		Thread reader = new Thread(this::readLoop, "lsp-reader");
@@ -124,6 +125,12 @@ public final class LspClient {
 		out.flush();
 	}
 
+	/**
+	 * Sends a request and waits for its answer.
+	 *
+	 * @return the {@code result} of the response, or an empty object when it has none
+	 * @throws IOException if the server answers with an error, exits, or does not answer in time
+	 */
 	public JsonObject request(String method, JsonObject params, int timeoutSeconds) throws Exception {
 		int id = nextId.incrementAndGet();
 		JsonObject msg = new JsonObject();
@@ -153,6 +160,22 @@ public final class LspClient {
 		}
 	}
 
+	/**
+	 * Performs the initialize handshake for a project folder, as an editor opening it does.
+	 *
+	 * @return the server's answer to {@code initialize}, which holds its capabilities
+	 */
+	public JsonObject initialize(Path projectDir) throws Exception {
+		JsonObject init = new JsonObject();
+		init.add("processId", JsonNull.INSTANCE);
+		init.addProperty("rootUri", projectDir.toUri().toString());
+		init.add("capabilities", new JsonObject());
+		JsonObject result = request("initialize", init, 180);
+		notify("initialized", new JsonObject());
+		return result;
+	}
+
+	/** Sends a notification, which has no answer. */
 	public void notify(String method, JsonObject params) throws IOException {
 		JsonObject msg = new JsonObject();
 		msg.addProperty("jsonrpc", "2.0");
@@ -170,6 +193,7 @@ public final class LspClient {
 		}
 	}
 
+	/** Shuts the server down, and destroys the process if it does not exit. */
 	public void close() {
 		try {
 			request("shutdown", null, 30);

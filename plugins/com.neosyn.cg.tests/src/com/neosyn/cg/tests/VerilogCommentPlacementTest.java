@@ -15,14 +15,13 @@ import static org.junit.Assert.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /**
- * TRAPS T116. A comment that ends a line ({@code h.write(0x1234); // identification}) is handed by
+ * A comment that ends a line ({@code h.write(0x1234); // identification}) is handed by
  * the parser to the NEXT statement, so it was printed above the wrong code -- the sold IP_Send.v
  * labelled the flags write "identification" and the checksum "ttl and protocol". It was also printed
  * once per IR instruction of the statement (a write is two: the value and its valid). Tasks declared

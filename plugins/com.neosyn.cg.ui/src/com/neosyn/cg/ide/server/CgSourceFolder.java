@@ -13,7 +13,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.xtext.util.IFileSystemScanner;
 import org.eclipse.xtext.workspace.FileProjectConfig;
@@ -22,9 +21,9 @@ import org.eclipse.xtext.workspace.FileSourceFolder;
 /**
  * An editor source folder that indexes exactly the {@code .cg} files the CLI compiles for the same
  * folder: {@link ServerUtils#walkCgUris}, the one walk generate, generate-ir and simulate share
- * (Plane #250). Xtext's stock folder indexed every file below it, so the editor reported errors in
+ * Xtext's stock folder indexed every file below it, so the editor reported errors in
  * files the CLI never compiles: stale copies outside a {@code src/}-marked root's {@code src/}
- * (T297's {@code build/} copies, shown as "also defined" on the copy AND on the original), and
+ * (the {@code build/} copies of a project, shown as "also defined" on the copy AND on the original), and
  * files in hidden folders.
  *
  * <p>{@link #contains} is unchanged, so a stray file the user opens still belongs to its project.
@@ -32,6 +31,7 @@ import org.eclipse.xtext.workspace.FileSourceFolder;
  */
 public class CgSourceFolder extends FileSourceFolder {
 
+	/** Creates the source folder {@code name} of the project {@code parent}. */
 	public CgSourceFolder(FileProjectConfig parent, String name) {
 		super(parent, name);
 	}

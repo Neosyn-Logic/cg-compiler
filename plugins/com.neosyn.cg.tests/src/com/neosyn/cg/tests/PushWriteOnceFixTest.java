@@ -6,21 +6,13 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.xtext.testing.InjectWith;
-import org.eclipse.xtext.testing.XtextRunner;
-import org.eclipse.xtext.testing.util.ParseHelper;
-import org.junit.Test;
-import org.junit.runner.RunWith;
 
 import com.google.inject.Inject;
 import com.neosyn.cg.cg.CgEntity;
@@ -32,9 +24,16 @@ import com.neosyn.cg.internal.compiler.PushWriteOnceFix;
 import com.neosyn.cg.internal.compiler.passes.IrPassChain;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.Entity;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.xtext.testing.InjectWith;
+import org.eclipse.xtext.testing.XtextRunner;
+import org.eclipse.xtext.testing.util.ParseHelper;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
- * TRAPS T227, the editor's quick fix: the edits the T227 warning carries, applied to the source,
+ * The edits the warning carries, applied to the source,
  * give "decide in a local, write once at the end" -- and the rewritten task compiles WITHOUT the
  * warning. Plus the shapes the fix must not be offered for.
  */

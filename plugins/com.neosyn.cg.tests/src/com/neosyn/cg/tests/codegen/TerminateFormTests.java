@@ -9,12 +9,12 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,21 +26,20 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T219: `terminate: "a.finished && b.finished"` was accepted silently and split at the first
+ * `terminate: "a.finished && b.finished"` was accepted silently and split at the first
  * '.', so simulate died with a ClassFormatError (field "finished && b.finished") and the generated
- * testbench did not elaborate. Decision 2026-11-08: `terminate:` takes one or more `instance.flag`
+ * testbench did not elaborate. `terminate:` takes one or more `instance.flag`
  * joined by `&&`; any other form is a blocking error that shows the accepted one. Fixtures in
  * tools/qa/repro/T219: TwoDone (b finishes three cycles after a, so ending on a alone would skip
  * b's check), TermOr, TermNoInstance, TermNotBool.
  */
 public class TerminateFormTests {
 
-	/** fixture -> the message simulate AND generate must print */
+	/** Maps a fixture to the message simulate AND generate must print. */
 	private static final String[][] REFUSED = {
 			{ "TermOr", "\"a.finished || b.finished\" is not of that form" },
 			{ "TermNoInstance", "\"c\" is not an instance of network TermNoInstance (its instances: a, b)" },
@@ -109,7 +108,7 @@ public class TerminateFormTests {
 	}
 
 	/**
-	 * TRAPS T278: GHDL reads a VHDL-2008 external name only in its mcode build; the LLVM and GCC builds
+	 * GHDL reads a VHDL-2008 external name only in its mcode build; the LLVM and GCC builds
 	 * (oss-cad-suite's) die "NULL access dereferenced" at the first read. So the VHDL test bench must
 	 * not use one: each flag leaves its task through a port, crosses the test network through another,
 	 * and the test bench tests that.
@@ -150,7 +149,8 @@ public class TerminateFormTests {
 				String sim = run(List.of("java", "-jar", lspJar.toString(), "simulate",
 						project.resolve("src/t219/" + refused[0] + ".cg").toString()), project);
 				assertTrue(refused[0] + ": simulate must refuse with the message\n" + sim,
-						sim.contains(refused[1]) && sim.contains("Cannot simulate") && !sim.contains("Error: LinkageError")
+						sim.contains(refused[1]) && sim.contains("Cannot simulate")
+								&& !sim.contains("Error: LinkageError")
 								&& !sim.contains("Exception"));
 				String gen = generate(lspJar, project, project.resolve("out"), "verilog");
 				assertTrue(refused[0] + ": generate must refuse with the message\n" + gen,
@@ -167,7 +167,8 @@ public class TerminateFormTests {
 		Assume.assumeTrue("fixture missing: " + fixtures, Files.isRegularFile(fixtures.resolve(fixture + ".cg")));
 		Path project = Files.createTempDirectory("t219-");
 		Files.createDirectories(project.resolve("src/t219"));
-		writeUtf8(project.resolve(".project"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t219-"
+		writeUtf8(project.resolve(".project"),
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t219-"
 				+ fixture + "</name></projectDescription>\n");
 		Files.copy(fixtures.resolve(fixture + ".cg"), project.resolve("src/t219/" + fixture + ".cg"));
 		return project;

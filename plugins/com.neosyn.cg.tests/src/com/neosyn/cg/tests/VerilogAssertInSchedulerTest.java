@@ -14,7 +14,6 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.XtextRunner;
 import org.junit.Test;
@@ -56,16 +55,18 @@ public class VerilogAssertInSchedulerTest extends AbstractVerilogCodegenTest {
 		}
 		outside.append(v.substring(last));
 
-		// T45 option C: each `if` reads only the port its own available() tests, so neither waits and
-		// the two stay ifs in ONE action -- each assert is printed once, under its port's valid. (Until
-		// option C the ifs were developed into three actions, x only / y only / both: 1 + 2 + 3 = 6.)
+		// Each `if` reads only the port its own available() tests, so neither waits and
+		// the two stay ifs in ONE action -- each assert is printed once, under its port's valid.
+		// (Developing the ifs into three actions, x only / y only / both, would print 1 + 2 + 3 = 6.)
 		assertEquals("every assert must still be in an action body", 3, count(outside.toString(), ASSERT));
 		assertTrue("each assert is under its own port's valid:\n" + v,
-				Pattern.compile("(?s)if \\(src_x_valid\\) begin\\s*(// synthesis translate_off\\s*)?if \\(\\(\\(src_x == ")
+				Pattern.compile("(?s)if \\(src_x_valid\\) begin\\s*(// synthesis translate_off\\s*)?if "
+						+ "\\(\\(\\(src_x == ")
 						.matcher(v).find());
 		// the message names the source variable, not the compiler's merged copy of it (local_got_x_3)
 		assertTrue(v, v.contains("in AssertInGuardedBranch_chk: got_x\");"));
-		assertTrue(v, !v.contains("Assertion failed: AssertInGuardedBranch.cg:33 in AssertInGuardedBranch_chk: local_"));
+		assertTrue(v, !v.contains("Assertion failed: AssertInGuardedBranch.cg:33 in AssertInGuardedBranch_chk: "
+				+ "local_"));
 	}
 
 	private static int count(String haystack, String needle) {

@@ -12,12 +12,10 @@ package com.neosyn.cg.tests;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.neosyn.cg.internal.compiler.MagicDivision;
 import java.math.BigInteger;
 import java.util.Random;
-
 import org.junit.Test;
-
-import com.neosyn.cg.internal.compiler.MagicDivision;
 
 /**
  * Brute-forces the reciprocal-multiply constants that back constant `/` and `%` (see
@@ -25,8 +23,7 @@ import com.neosyn.cg.internal.compiler.MagicDivision;
  * (the utility is the exact code the compiler calls), complementing the end-to-end
  * NonPow2ConstDivTest.cg vector fixture which exercises the full IR/codegen/sim pipeline.
  *
- * <p>
- * Small widths (3..16) are checked EXHAUSTIVELY — every non-power-of-two divisor against every
+ * <p>Small widths (3..16) are checked EXHAUSTIVELY — every non-power-of-two divisor against every
  * representable dividend — so any off-by-one is a hard failure, not a sampling miss. 32- and 64-bit
  * (whose products are 65 / 129 bits, beyond a Java long) are checked at the range boundaries plus a
  * fixed-seed random sweep, so the result is deterministic and reproducible.
@@ -43,13 +40,13 @@ public class MagicDivisionTest {
 
 	// ---- the lowering, applied EXACTLY as FunctionTransformer emits it ---------------------
 
-	/** q = (x * M) >>> s  (x >= 0, so BigInteger shiftRight is the logical shift). */
+	/** Applies the unsigned lowering {@code q = (x * M) >>> s}; x >= 0, so shiftRight is the logical shift. */
 	private static BigInteger applyUnsigned(BigInteger x, int width, BigInteger d) {
 		BigInteger[] ms = MagicDivision.unsigned(width, d);
 		return x.multiply(ms[0]).shiftRight(ms[1].intValue());
 	}
 
-	/** q = sra(x * M, s) + (x < 0 ? 1 : 0)  (BigInteger shiftRight is arithmetic). */
+	/** Applies the signed lowering {@code q = sra(x * M, s) + (x < 0 ? 1 : 0)}; shiftRight is arithmetic. */
 	private static BigInteger applySigned(BigInteger x, int width, BigInteger d) {
 		BigInteger[] ms = MagicDivision.signed(width, d);
 		BigInteger q0 = x.multiply(ms[0]).shiftRight(ms[1].intValue());
@@ -115,25 +112,36 @@ public class MagicDivisionTest {
 			if (isPow2(d)) {
 				continue;
 			}
-			BigInteger bd = BigInteger.valueOf(d);
+
+			// Every unsigned dividend, when the divisor fits the width.
 			if (d < lim) {
-				BigInteger[] ms = MagicDivision.unsigned(w, bd);
-				long m = ms[0].longValueExact();
-				int s = ms[1].intValue();
-				for (long x = 0; x < lim; x++) {
-					assertEquals("u16: " + x + " / " + d, x / d, (x * m) >>> s);
-				}
+				assertAllUnsigned16(d, lim);
 			}
+
+			// Every signed dividend, when the divisor fits the signed range.
 			if (d < half) {
-				BigInteger[] ms = MagicDivision.signed(w, bd);
-				long m = ms[0].longValueExact();
-				int s = ms[1].intValue();
-				for (long x = -half; x < half; x++) {
-					long q0 = (x * m) >> s;
-					long got = x < 0 ? q0 + 1 : q0;
-					assertEquals("i16: " + x + " / " + d, x / d, got); // Java `/` truncates
-				}
+				assertAllSigned16(d, half);
 			}
+		}
+	}
+
+	private static void assertAllUnsigned16(long d, long lim) {
+		BigInteger[] ms = MagicDivision.unsigned(16, BigInteger.valueOf(d));
+		long m = ms[0].longValueExact();
+		int s = ms[1].intValue();
+		for (long x = 0; x < lim; x++) {
+			assertEquals("u16: " + x + " / " + d, x / d, (x * m) >>> s);
+		}
+	}
+
+	private static void assertAllSigned16(long d, long half) {
+		BigInteger[] ms = MagicDivision.signed(16, BigInteger.valueOf(d));
+		long m = ms[0].longValueExact();
+		int s = ms[1].intValue();
+		for (long x = -half; x < half; x++) {
+			long q0 = (x * m) >> s;
+			long got = x < 0 ? q0 + 1 : q0;
+			assertEquals("i16: " + x + " / " + d, x / d, got); // Java `/` truncates
 		}
 	}
 
@@ -145,45 +153,54 @@ public class MagicDivisionTest {
 	@Test
 	public void width32and64_boundaryAndRandom() {
 		for (int w : new int[] { 32, 64 }) {
-			BigInteger uMax = BigInteger.ONE.shiftLeft(w).subtract(BigInteger.ONE);
-			BigInteger sHi = BigInteger.ONE.shiftLeft(w - 1).subtract(BigInteger.ONE);
-			BigInteger sLo = BigInteger.ONE.shiftLeft(w - 1).negate();
-			Random rnd = new Random(0xC0FFEEL + w);          // deterministic
+			BigInteger unsignedMax = BigInteger.ONE.shiftLeft(w).subtract(BigInteger.ONE);
+			Random rnd = new Random(0xC0FFEEL + w); // deterministic
 			for (long dl : WIDE_DIVISORS) {
 				BigInteger d = BigInteger.valueOf(dl);
-				if (d.bitCount() == 1 || d.compareTo(uMax) > 0) {
+				if (d.bitCount() == 1 || d.compareTo(unsignedMax) > 0) {
 					continue;
 				}
 
-				// unsigned: 0, 1, d-1, d, d+1, 2^(w-1), max-1, max, + random
-				for (BigInteger x : new BigInteger[] { BigInteger.ZERO, BigInteger.ONE,
-						d.subtract(BigInteger.ONE), d, d.add(BigInteger.ONE),
-						BigInteger.ONE.shiftLeft(w - 1), uMax.subtract(BigInteger.ONE), uMax }) {
-					if (x.signum() >= 0 && x.compareTo(uMax) <= 0) {
-						assertEquals("u" + w + ": " + x + " / " + d, x.divide(d),
-								applyUnsigned(x, w, d));
-					}
-				}
-				for (int i = 0; i < 3000; i++) {
-					BigInteger x = new BigInteger(w, rnd);   // uniform in [0, 2^w)
-					assertEquals("u" + w + ": " + x + " / " + d, x.divide(d), applyUnsigned(x, w, d));
-				}
-
-				// signed: needs d < 2^(w-1)
+				// Unsigned always applies; signed needs d < 2^(w-1).
+				assertWideUnsigned(w, d, rnd);
 				if (d.compareTo(BigInteger.ONE.shiftLeft(w - 1)) < 0) {
-					for (BigInteger x : new BigInteger[] { BigInteger.ZERO, BigInteger.ONE,
-							BigInteger.ONE.negate(), d, d.negate(), sHi, sLo, sLo.add(BigInteger.ONE) }) {
-						assertEquals("i" + w + ": " + x + " / " + d, truncDiv(x, d),
-								applySigned(x, w, d));
-					}
-					for (int i = 0; i < 3000; i++) {
-						BigInteger u = new BigInteger(w, rnd);
-						BigInteger x = u.testBit(w - 1) ? u.subtract(BigInteger.ONE.shiftLeft(w)) : u;
-						assertEquals("i" + w + ": " + x + " / " + d, truncDiv(x, d),
-								applySigned(x, w, d));
-					}
+					assertWideSigned(w, d, rnd);
 				}
 			}
+		}
+	}
+
+	/** Unsigned: 0, 1, d-1, d, d+1, 2^(w-1), max-1, max, then random dividends. */
+	private static void assertWideUnsigned(int w, BigInteger d, Random rnd) {
+		BigInteger unsignedMax = BigInteger.ONE.shiftLeft(w).subtract(BigInteger.ONE);
+		for (BigInteger x : new BigInteger[] { BigInteger.ZERO, BigInteger.ONE,
+				d.subtract(BigInteger.ONE), d, d.add(BigInteger.ONE),
+				BigInteger.ONE.shiftLeft(w - 1), unsignedMax.subtract(BigInteger.ONE), unsignedMax }) {
+			if (x.signum() >= 0 && x.compareTo(unsignedMax) <= 0) {
+				assertEquals("u" + w + ": " + x + " / " + d, x.divide(d),
+						applyUnsigned(x, w, d));
+			}
+		}
+		for (int i = 0; i < 3000; i++) {
+			BigInteger x = new BigInteger(w, rnd);   // uniform in [0, 2^w)
+			assertEquals("u" + w + ": " + x + " / " + d, x.divide(d), applyUnsigned(x, w, d));
+		}
+	}
+
+	/** Signed: the boundary values around zero and the range ends, then random dividends. */
+	private static void assertWideSigned(int w, BigInteger d, Random rnd) {
+		BigInteger signedHigh = BigInteger.ONE.shiftLeft(w - 1).subtract(BigInteger.ONE);
+		BigInteger signedLow = BigInteger.ONE.shiftLeft(w - 1).negate();
+		for (BigInteger x : new BigInteger[] { BigInteger.ZERO, BigInteger.ONE,
+				BigInteger.ONE.negate(), d, d.negate(), signedHigh, signedLow, signedLow.add(BigInteger.ONE) }) {
+			assertEquals("i" + w + ": " + x + " / " + d, truncDiv(x, d),
+					applySigned(x, w, d));
+		}
+		for (int i = 0; i < 3000; i++) {
+			BigInteger u = new BigInteger(w, rnd);
+			BigInteger x = u.testBit(w - 1) ? u.subtract(BigInteger.ONE.shiftLeft(w)) : u;
+			assertEquals("i" + w + ": " + x + " / " + d, truncDiv(x, d),
+					applySigned(x, w, d));
 		}
 	}
 

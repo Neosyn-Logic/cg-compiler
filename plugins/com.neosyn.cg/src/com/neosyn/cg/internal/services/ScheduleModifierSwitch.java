@@ -24,7 +24,6 @@ import com.neosyn.cg.cg.Variable;
  * This class defines a switch that visits a statement and returns true if it (or any expression or
  * statement it contains) may be a schedule modifier like fence and idle, and any action on a port
  * (available, read, write).
- * 
  */
 public class ScheduleModifierSwitch extends BoolCxSwitch {
 
@@ -40,11 +39,14 @@ public class ScheduleModifierSwitch extends BoolCxSwitch {
 
 		Variable variable = expr.getSource().getVariable();
 		if (CgUtil.isFunctionNotConstant(variable)) {
-			// A call to a function with side effects is always a schedule modifier (TRAPS T267). Only
+			// A call to a function with side effects is always a schedule modifier. Only
 			// the scheduler inlines a call (Enter / body / Leave); an `if` or loop that is translated
 			// whole drops the callee's body: `if (g) { bump(); }` with `bump() { n += 3; }` never
 			// updated `n`, in the simulator and in the HDL, with no message. Visiting the callee
 			// was not enough: a callee that only assigns state touches no port.
+			// Exception: IfSimpleSwitch lets an `if` keep a call to a void function of
+			// assignments and `if`s, because ActorTransformer inlines that call where the `if` is
+			// translated whole.
 			return true;
 		}
 

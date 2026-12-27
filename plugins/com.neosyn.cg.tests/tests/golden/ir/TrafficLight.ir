@@ -2,7 +2,7 @@
 <com.neosyn.models.dpn:Actor xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:com.neosyn.models.dpn="http://www.neosyn.io/2013/Dpn"
     xmlns:com.neosyn.models.ir="http://www.neosyn.io/2013/Ir" fileName="tests/golden/GoldenFSM.cg"
-    lineNumber="39" name="com.neosyn.test.golden.TrafficLight" properties="{&quot;clocks&quot;:[&quot;clock&quot;],&quot;resets&quot;:[{&quot;type&quot;:&quot;asynchronous&quot;,&quot;active&quot;:&quot;low&quot;,&quot;name&quot;:&quot;reset_n&quot;}],&quot;copyright&quot;:[&quot;Copyright (c) 2024 Neosyn. All rights reserved.&quot;,&quot;&quot;,&quot;Golden file test - FSM (Finite State Machine) patterns for regression testing.&quot;,&quot;Tests: state labels, transitions, while loops.&quot;],&quot;javadoc&quot;:[&quot;Simple state machine with explicit states.&quot;,&quot;Tests: state labels, fence/goto patterns.&quot;],&quot;comments&quot;:{}}">
+    lineNumber="39" name="com.neosyn.test.golden.TrafficLight" properties="{&quot;clocks&quot;:[&quot;clock&quot;],&quot;resets&quot;:[{&quot;type&quot;:&quot;asynchronous&quot;,&quot;active&quot;:&quot;low&quot;,&quot;name&quot;:&quot;reset_n&quot;}],&quot;copyright&quot;:[&quot;Copyright (c) 2024 Neosyn. All rights reserved.&quot;,&quot;&quot;,&quot;Golden file test - FSM (Finite State Machine) patterns for regression testing.&quot;,&quot;Tests: state labels, transitions, while loops.&quot;],&quot;javadoc&quot;:[&quot;Simple state machine with explicit states.&quot;,&quot;Tests: state labels, fence/goto patterns.&quot;],&quot;comments&quot;:{},&quot;setup_loop_state&quot;:1}">
   <outputs defs="#//@actions.1/@body/@blocks.0/@instructions.0/@target #//@actions.3/@body/@blocks.0/@instructions.0/@target #//@actions.5/@body/@blocks.0/@instructions.0/@target"
       name="light">
     <type xsi:type="com.neosyn.models.ir:TypeInt" size="2"/>
@@ -124,7 +124,7 @@
             <e2 xsi:type="com.neosyn.models.ir:ExprInt" value="30"/>
           </value>
         </instructions>
-        <instructions xsi:type="com.neosyn.models.ir:InstReturn">
+        <instructions xsi:type="com.neosyn.models.ir:InstReturn" lineNumber="52">
           <value xsi:type="com.neosyn.models.ir:ExprVar">
             <use variable="#//@actions.2/@scheduler/@locals.1"/>
           </value>
@@ -181,7 +181,7 @@
             </expr>
           </value>
         </instructions>
-        <instructions xsi:type="com.neosyn.models.ir:InstReturn">
+        <instructions xsi:type="com.neosyn.models.ir:InstReturn" lineNumber="52">
           <value xsi:type="com.neosyn.models.ir:ExprVar">
             <use variable="#//@actions.3/@scheduler/@locals.1"/>
           </value>
@@ -247,7 +247,7 @@
             <e2 xsi:type="com.neosyn.models.ir:ExprInt" value="25"/>
           </value>
         </instructions>
-        <instructions xsi:type="com.neosyn.models.ir:InstReturn">
+        <instructions xsi:type="com.neosyn.models.ir:InstReturn" lineNumber="59">
           <value xsi:type="com.neosyn.models.ir:ExprVar">
             <use variable="#//@actions.4/@scheduler/@locals.1"/>
           </value>
@@ -304,7 +304,7 @@
             </expr>
           </value>
         </instructions>
-        <instructions xsi:type="com.neosyn.models.ir:InstReturn">
+        <instructions xsi:type="com.neosyn.models.ir:InstReturn" lineNumber="59">
           <value xsi:type="com.neosyn.models.ir:ExprVar">
             <use variable="#//@actions.5/@scheduler/@locals.1"/>
           </value>
@@ -370,7 +370,7 @@
             <e2 xsi:type="com.neosyn.models.ir:ExprInt" value="5"/>
           </value>
         </instructions>
-        <instructions xsi:type="com.neosyn.models.ir:InstReturn">
+        <instructions xsi:type="com.neosyn.models.ir:InstReturn" lineNumber="66">
           <value xsi:type="com.neosyn.models.ir:ExprVar">
             <use variable="#//@actions.6/@scheduler/@locals.1"/>
           </value>
@@ -419,7 +419,7 @@
             </expr>
           </value>
         </instructions>
-        <instructions xsi:type="com.neosyn.models.ir:InstReturn">
+        <instructions xsi:type="com.neosyn.models.ir:InstReturn" lineNumber="66">
           <value xsi:type="com.neosyn.models.ir:ExprVar">
             <use variable="#//@actions.7/@scheduler/@locals.1"/>
           </value>

@@ -8,9 +8,16 @@
  */
 package com.neosyn.cg.ide.server;
 
+import com.neosyn.cg.CgUtil;
+import com.neosyn.cg.cg.CgPackage;
+import com.neosyn.cg.cg.CgType;
+import com.neosyn.cg.cg.ExpressionVariable;
+import com.neosyn.cg.cg.PortDecl;
+import com.neosyn.cg.cg.StatementWrite;
+import com.neosyn.cg.cg.VarRef;
+import com.neosyn.cg.cg.Variable;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.lsp4j.InlayHint;
 import org.eclipse.lsp4j.InlayHintKind;
@@ -21,17 +28,8 @@ import org.eclipse.xtext.nodemodel.INode;
 import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 import org.eclipse.xtext.resource.XtextResource;
 
-import com.neosyn.cg.CgUtil;
-import com.neosyn.cg.cg.CgPackage;
-import com.neosyn.cg.cg.CgType;
-import com.neosyn.cg.cg.ExpressionVariable;
-import com.neosyn.cg.cg.PortDecl;
-import com.neosyn.cg.cg.StatementWrite;
-import com.neosyn.cg.cg.Variable;
-import com.neosyn.cg.cg.VarRef;
-
 /**
- * Inlay-hint provider for C⏚ (editor polish E1, iter #1).
+ * Inlay-hint provider for C⏚.
  *
  * <p>Emits a ghost type annotation ({@code : u8}, {@code : int<16>}) after a
  * <em>port</em> identifier reference — the {@code a} in {@code a.read()} and the
@@ -43,8 +41,7 @@ import com.neosyn.cg.cg.VarRef;
  * at a usually-nearby declaration, whereas a port referenced deep inside
  * {@code loop()} is declared far away in the port section. Schedule cycle-count
  * hints (need partial codegen) and generic-position hints (need L3) are out of
- * scope; C⏚ has no FSM syntax, so the S118 "FSM state count" hint does not
- * exist.
+ * scope; C⏚ has no FSM syntax, so there is no "FSM state count" hint.
  *
  * <p>Reads (port access in expressions) are {@link ExpressionVariable}s; writes
  * are {@link StatementWrite}s — both carry a {@link VarRef} we annotate. Pure
@@ -83,7 +80,7 @@ public class CgInlayHintService {
 		if (var == null || var.eIsProxy()) {
 			return;
 		}
-		// Ports only (iter #1).
+		// Ports only.
 		if (EcoreUtil2.getContainerOfType(var, PortDecl.class) == null) {
 			return;
 		}

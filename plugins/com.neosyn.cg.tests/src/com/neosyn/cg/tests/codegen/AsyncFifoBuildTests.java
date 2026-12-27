@@ -9,11 +9,11 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,12 +26,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T133: std.fifo.AsynchronousFIFO must generate HDL that builds. Its file instantiates helper
+ * {@code std.fifo.AsynchronousFIFO} must generate HDL that builds. Its file instantiates helper
  * modules (the FIFO controllers, a RAM) that generate never wrote, so iverilog and GHDL failed on
  * every design using it while generate said "Success". Its built-in IR now lists them, and the
  * generator copies a built-in's dependencies with it. The simulator has no model of this FIFO, so

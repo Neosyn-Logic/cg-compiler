@@ -9,7 +9,6 @@
 
 package com.neosyn.core.util;
 
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -43,6 +42,7 @@ import java.util.Set;
  * </pre>
  *
  * <h2>Configuration</h2>
+ *
  * <p>Logging can be configured via system properties:</p>
  * <ul>
  *   <li>{@code neosyn.debug.enabled} - Enable/disable all logging (default: false)</li>
@@ -57,19 +57,19 @@ public final class DebugLogger {
 	 * Log categories for filtering debug output.
 	 */
 	public enum Category {
-		/** IR generation and instantiation */
+		/** IR generation and instantiation. */
 		IR("neosyn-ir-debug.log"),
-		/** Bytecode compilation */
+		/** Bytecode compilation. */
 		BYTECODE("neosyn-bytecode-debug.log"),
-		/** Scope resolution */
+		/** Scope resolution. */
 		SCOPE("neosyn-scope-debug.log"),
-		/** HDL generation (Verilog/VHDL) */
+		/** HDL generation (Verilog/VHDL). */
 		HDL("neosyn-hdl-debug.log"),
-		/** Simulation */
+		/** Simulation. */
 		SIM("neosyn-sim-debug.log"),
-		/** Specializer and properties */
+		/** Specializer and properties. */
 		SPECIALIZER("neosyn-ir-debug.log"),
-		/** General/uncategorized */
+		/** General/uncategorized. */
 		GENERAL("neosyn-debug.log");
 
 		private final String logFileName;
@@ -83,25 +83,25 @@ public final class DebugLogger {
 		}
 	}
 
-	/** Base directory for log files */
+	/** Base directory for log files. */
 	private static final String LOG_DIR = System.getProperty("user.home");
 
-	/** Date/time formatter for log entries */
+	/** Date/time formatter for log entries. */
 	private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
 
-	/** Global enable flag - disabled by default, enable with -Dneosyn.debug.enabled=true */
+	/** Global enable flag - disabled by default, enable with -Dneosyn.debug.enabled=true. */
 	private static volatile boolean enabled = Boolean.parseBoolean(
 			System.getProperty("neosyn.debug.enabled", "false"));
 
-	/** File logging flag */
+	/** File logging flag. */
 	private static volatile boolean fileLoggingEnabled = Boolean.parseBoolean(
 			System.getProperty("neosyn.debug.file", "true"));
 
-	/** Console logging flag */
+	/** Console logging flag. */
 	private static volatile boolean consoleLoggingEnabled = Boolean.parseBoolean(
 			System.getProperty("neosyn.debug.console", "false"));
 
-	/** Enabled categories (all enabled by default) */
+	/** Enabled categories (all enabled by default). */
 	private static final Set<Category> enabledCategories = EnumSet.allOf(Category.class);
 
 	// Private constructor - utility class
@@ -197,7 +197,7 @@ public final class DebugLogger {
 		try {
 			Files.deleteIfExists(logPath);
 		} catch (IOException e) {
-			// Ignore
+			// A log file that cannot be deleted is left as it is.
 		}
 	}
 

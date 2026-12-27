@@ -9,19 +9,17 @@
 
 package com.neosyn.models.graph.visit;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Iterator;
-import java.util.List;
-import java.util.ListIterator;
-
-import org.eclipse.emf.ecore.EReference;
-
 import com.google.common.collect.Lists;
 import com.neosyn.models.graph.Edge;
 import com.neosyn.models.graph.Graph;
 import com.neosyn.models.graph.GraphPackage;
 import com.neosyn.models.graph.Vertex;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
+import java.util.ListIterator;
+import org.eclipse.emf.ecore.EReference;
 
 /**
  * This class defines a reverse post order based on a post-order DFS.

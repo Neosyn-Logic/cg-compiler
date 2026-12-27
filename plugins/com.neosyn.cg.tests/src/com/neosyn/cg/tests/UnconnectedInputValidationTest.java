@@ -6,6 +6,7 @@
  * Copyright (c) Neosyn. C⏚ ("C-Ground") is the open-source continuation
  * of the Synflow Cx toolchain, originally developed by Synflow.
  */
+
 package com.neosyn.cg.tests;
 
 import static com.neosyn.cg.validation.IssueCodes.ERR_INPUT_UNCONNECTED;
@@ -15,9 +16,13 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.google.inject.Inject;
+import com.google.inject.Injector;
+import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.validation.BlockingIssueCodes;
+import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.xtext.junit4.validation.ValidatorTester;
 import org.eclipse.xtext.testing.InjectWith;
@@ -27,14 +32,8 @@ import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import com.google.inject.Inject;
-import com.google.inject.Injector;
-import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.validation.BlockingIssueCodes;
-import com.neosyn.cg.validation.CgValidator;
-
 /**
- * TRAPS T259 part 3, decision 11-11: an instance input nothing connects is tied to 0 by every backend.
+ * An instance input nothing connects is tied to 0 by every backend.
  * In a design network that blocks (a forgotten wire); in a test network (a `test:` property) it is a
  * warning -- the 30 census sites are all deliberate test-bench stubs.
  */
@@ -96,7 +95,21 @@ public class UnconnectedInputValidationTest {
 
 	@Test
 	public void aConnectedInput_hasNoMessage() throws Exception {
-		assertEquals(List.of(), unconnected("package t;\ntask Child { in u8 a; out u8 y; void loop() { y.write(a); } }\n"
+		assertEquals(List.of(), unconnected("package t;\ntask Child { in u8 a; out u8 y; void loop() { y.write(a); "
+				+ "} }\n"
 				+ "network N {\n  in u8 i;\n  out u8 o;\n  c = new Child();\n  c.reads(i);\n  c.writes(o);\n}\n"));
+	}
+
+	@Test
+	public void inATestNetwork_cgAllowSilencesTheWarning() throws Exception {
+		String src = net("  properties { test: { terminate: \"c.y\" } }\n").replace("  c = new Child();",
+				"  // cg-allow inputUnconnectedInTest: the test leaves port a unused on purpose\n  c = new Child();");
+		assertEquals(List.of(), unconnected(src));
+	}
+
+	@Test
+	public void inATestNetwork_withoutCgAllowStillWarns() throws Exception {
+		List<String> d = unconnected(net("  properties { test: { terminate: \"c.y\" } }\n"));
+		assertEquals(d.toString(), 1, d.size());
 	}
 }

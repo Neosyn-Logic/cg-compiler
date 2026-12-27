@@ -10,7 +10,6 @@
 package com.neosyn.models.ir.impl;
 
 import java.util.Map;
-
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.xmi.impl.URIHandlerImpl;
 import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
@@ -24,10 +23,18 @@ import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
  */
 public class IrResourceImpl extends XMIResourceImpl {
 
+	/**
+	 * Creates an IR resource without a URI.
+	 */
 	public IrResourceImpl() {
 		initResource();
 	}
 
+	/**
+	 * Creates an IR resource at the given URI.
+	 *
+	 * @param uri the URI of the resource
+	 */
 	public IrResourceImpl(URI uri) {
 		super(uri);
 		initResource();

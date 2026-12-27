@@ -1,6 +1,7 @@
 /**
  * Title      : Generated from com.neosyn.test.golden.Counter8 by Neosyn IDE
  * File       : com.neosyn.test.golden.Counter8.v
+ * Source     : GoldenBasicTasks.cg
  * Standard   : Verilog-2001
  */
 
@@ -21,28 +22,19 @@ module Counter8(
   output reg [7 : 0] count
 );
 
-
-  /**
-   * State variables
-   */
+  // State variables
   reg [7 : 0] value;
-  
-  
-  
-  
-  
-  /**
-   * Synchronous process
-   */
+
+  // Synchronous process
   always @(negedge reset_n or posedge clock) begin // body of Counter8
     if (~reset_n) begin
       value <= 8'h0;
       count <= 8'b0;
     end else begin
-      
+
       // line 34
       count <= value;
-      value <= (value + 8'h1);
+      value <= value + 8'h1;
     end
   end
 

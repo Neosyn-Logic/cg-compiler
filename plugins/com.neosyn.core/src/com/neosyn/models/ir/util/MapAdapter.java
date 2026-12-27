@@ -11,16 +11,14 @@ package com.neosyn.models.ir.util;
 
 import static com.neosyn.models.ir.util.IrUtil.getNameSSA;
 
-import java.util.List;
-import java.util.Map;
-
-import org.eclipse.emf.common.notify.Notification;
-import org.eclipse.emf.common.notify.impl.AdapterImpl;
-import org.eclipse.emf.ecore.EReference;
-
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.Var;
+import java.util.List;
+import java.util.Map;
+import org.eclipse.emf.common.notify.Notification;
+import org.eclipse.emf.common.notify.impl.AdapterImpl;
+import org.eclipse.emf.ecore.EReference;
 
 /**
  * This class defines an adapter that maintains a map of variables from a list
@@ -33,6 +31,12 @@ public class MapAdapter extends AdapterImpl {
 
 	private final EReference reference;
 
+	/**
+	 * Creates an adapter that keeps a map in step with a containment reference.
+	 *
+	 * @param map the map to keep up to date
+	 * @param reference the reference whose changes are followed
+	 */
 	public MapAdapter(Map<String, Var> map, EReference reference) {
 		this.map = map;
 		this.reference = reference;
@@ -45,7 +49,7 @@ public class MapAdapter extends AdapterImpl {
 
 	@Override
 	public boolean isAdapterForType(Object type) {
-		return (type == Actor.class || type == Procedure.class);
+		return type == Actor.class || type == Procedure.class;
 	}
 
 	@Override
@@ -54,36 +58,35 @@ public class MapAdapter extends AdapterImpl {
 			return;
 		}
 
+		// The map mirrors the reference: every added variable is entered, every removed one dropped.
 		switch (notification.getEventType()) {
-		case Notification.ADD:
-			add(notification.getNewValue());
-			break;
+			case Notification.ADD:
+				add(notification.getNewValue());
+				break;
 
-		case Notification.ADD_MANY: {
-			List<?> list = (List<?>) notification.getNewValue();
-			for (Object object : list) {
-				add(object);
-			}
-			break;
-		}
+			case Notification.ADD_MANY:
+				for (Object added : (List<?>) notification.getNewValue()) {
+					add(added);
+				}
+				break;
 
-		case Notification.MOVE: {
-			remove(notification.getOldValue());
-			add(notification.getNewValue());
-			break;
-		}
+			case Notification.MOVE:
+				remove(notification.getOldValue());
+				add(notification.getNewValue());
+				break;
 
-		case Notification.REMOVE:
-			remove(notification.getOldValue());
-			break;
+			case Notification.REMOVE:
+				remove(notification.getOldValue());
+				break;
 
-		case Notification.REMOVE_MANY: {
-			List<?> list = (List<?>) notification.getOldValue();
-			for (Object object : list) {
-				remove(object);
-			}
-			break;
-		}
+			case Notification.REMOVE_MANY:
+				for (Object removed : (List<?>) notification.getOldValue()) {
+					remove(removed);
+				}
+				break;
+
+			default:
+				break;
 		}
 	}
 

@@ -9,18 +9,17 @@
 
 package com.neosyn.cg.internal.services;
 
+import com.neosyn.core.NeosynCore;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IWorkspaceRoot;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 
-import com.neosyn.core.NeosynCore;
-
 /**
  * The Typer's Eclipse-workspace problem marker, isolated here so the Typer itself carries no
  * reference to org.eclipse.core.resources -- absent from the standalone jar, where calling it threw
- * NoClassDefFoundError out of the validator (TRAPS T130). Only reached for platform: resources.
+ * NoClassDefFoundError out of the validator. Only reached for platform: resources.
  */
 final class WorkspaceMarkers {
 

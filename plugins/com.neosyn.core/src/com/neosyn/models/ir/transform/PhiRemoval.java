@@ -12,11 +12,6 @@ package com.neosyn.models.ir.transform;
 import static com.neosyn.models.ir.IrPackage.Literals.PROCEDURE__PARAMETERS;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.neosyn.models.ir.Block;
 import com.neosyn.models.ir.BlockBasic;
 import com.neosyn.models.ir.BlockIf;
@@ -32,12 +27,15 @@ import com.neosyn.models.ir.Var;
 import com.neosyn.models.ir.util.IrUtil;
 import com.neosyn.models.util.EcoreHelper;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.List;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * This class removes phi assignments and transforms them to copies.
  * 
  */
-public class PhiRemoval extends AbstractIrVisitor {
+public final class PhiRemoval extends AbstractIrVisitor {
 
 	private class PhiRemover extends AbstractIrVisitor {
 
@@ -162,7 +160,7 @@ public class PhiRemoval extends AbstractIrVisitor {
 	 * one bit at a time and never initialised ({@code u4 n; n[0] = x;}) becomes
 	 * {@code n_2 = (n | 1)} over a start value {@code n} that nothing defines: the simulator reads
 	 * it as 0, but the HDL declared it and never drove it, so every bit the source did not write
-	 * was X in Verilog and 'U' in VHDL (TRAPS T120). Such a read is the literal it stands for, and
+	 * was X in Verilog and 'U' in VHDL. Such a read is the literal it stands for, and
 	 * the local goes. Scalars only, and only a local with no definition at all.
 	 *
 	 * <p>Only a read that is still IN the procedure counts. Earlier passes leave stale uses behind

@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,12 +26,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T135: a producer whose loop has a CONDITIONAL cycle break ({@code if (i == 6) { fence; }})
+ * A producer whose loop has a CONDITIONAL cycle break ({@code if (i == 6) { fence; }})
  * overwrote its unconsumed stream output in the simulator when its consumer paused once -- 1 then
  * 12. The write after the {@code if} was recorded on the transition from before the branch, so no
  * live transition listed the port and the simulator's hold never applied. Verilog was right.
@@ -57,7 +56,8 @@ public class ConditionalCycleBreakWriteTests {
 			Files.copy(fixture, cg);
 
 			String sim = run(List.of("java", "-jar", lspJar.toString(), "simulate", cg.toString()), projectDir);
-			assertFalse("TRAPS T135: the simulator overwrote an unconsumed value\n" + sim, sim.contains("Assertion failed"));
+			assertFalse("TRAPS T135: the simulator overwrote an unconsumed value\n" + sim,
+					sim.contains("Assertion failed"));
 			assertTrue("TRAPS T135: simulator\n" + sim, sim.contains(done));
 
 			if (!iverilogAvailable()) {

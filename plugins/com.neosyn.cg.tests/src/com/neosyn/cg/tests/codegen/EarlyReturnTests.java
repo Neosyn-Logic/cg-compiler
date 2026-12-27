@@ -9,13 +9,13 @@
 
 package com.neosyn.cg.tests.codegen;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 import static com.neosyn.cg.tests.LspTestSupport.findWorkspaceRoot;
 import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
 import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,12 +28,11 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.junit.Assume;
 import org.junit.Test;
 
 /**
- * TRAPS T207: an early {@code return} inside an {@code if} in a const function. Verilog-2001 has no
+ * An early {@code return} inside an {@code if} in a const function. Verilog-2001 has no
  * {@code return}, so each was printed as an assignment to the function name and the LAST one always won:
  * {@code if (v > 0) { return v; } return 0;} gave 0 for every input in the generated Verilog, while the
  * simulator and VHDL were right. Fixture tools/qa/repro/T207 (one early return, a three-way saturate, a
@@ -80,7 +79,8 @@ public class EarlyReturnTests {
 			String i = run(imp, out);
 			String m = run(List.of("ghdl", "-m", "--std=08", "--workdir=w", "EarlyReturn_tb"), out);
 			assertTrue("ghdl build failed\n" + i + m, lastExit == 0);
-			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "EarlyReturn_tb", "--stop-time=10us"), out));
+			check("VHDL", run(List.of("ghdl", "-r", "--std=08", "--workdir=w", "EarlyReturn_tb", "--stop-time=10us"),
+					out));
 		} finally {
 			deleteRecursive(project);
 		}
@@ -102,7 +102,8 @@ public class EarlyReturnTests {
 		Path project = Files.createTempDirectory("t207-");
 		Files.createDirectories(project.resolve("src/t207"));
 		writeUtf8(project.resolve(".project"),
-				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<projectDescription><name>t207</name></projectDescription>\n");
+				"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+						+ "<projectDescription><name>t207</name></projectDescription>\n");
 		Files.copy(fixture, project.resolve("src/t207/EarlyReturn.cg"));
 		return project;
 	}

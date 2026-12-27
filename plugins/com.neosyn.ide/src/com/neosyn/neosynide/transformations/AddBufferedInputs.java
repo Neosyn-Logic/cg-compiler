@@ -12,17 +12,6 @@ package com.neosyn.neosynide.transformations;
 import static com.neosyn.models.ir.OpBinary.LOGIC_OR;
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.EStructuralFeature;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.google.common.collect.Iterables;
 import com.neosyn.core.transformations.Transformation;
 import com.neosyn.models.dpn.Action;
@@ -41,6 +30,15 @@ import com.neosyn.models.ir.Use;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.util.EcoreHelper;
 import com.neosyn.models.util.Void;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * Gives each ready-handshaked input port a 1-deep skid buffer so a consumer can hold a
@@ -63,6 +61,7 @@ public class AddBufferedInputs extends Transformation {
 
 	private List<Port> ports;
 
+	/** Creates the transformation; the internal signals are filled while actors are visited. */
 	public AddBufferedInputs() {
 		super(null);
 		internalSignals = new HashMap<>();
@@ -75,79 +74,94 @@ public class AddBufferedInputs extends Transformation {
 			return DONE;
 		}
 
-		// compute buffered inputs
-		// use naive assumption that all ready input ports need to be buffered
+		// Naive assumption: every ready input port needs a buffer.
 		Iterable<Port> readyInputs = dpn.getReadyPorts(actor.getInputs());
 		Iterables.addAll(actor.getBufferedInputs(), readyInputs);
 
-		// set port visitor's actor field
+		// The port visitor works on these two fields.
 		this.actor = actor;
 		this.ports = actor.getBufferedInputs();
+
+		redirectUsesToInternalSignals();
+		clearBuffersOfConsumingActions(actor);
+
+		return DONE;
+	}
+
+	/** Makes every read of a buffered port (and of its extra inputs) read the internal register instead. */
+	private void redirectUsesToInternalSignals() {
 		for (Port port : actor.getBufferedInputs()) {
 			visitUses(port);
 			for (Var var : port.getAdditionalInputs()) {
 				if (var == port.getLast()) {
-					// TRAPS T58: the frame boundary is DATA, buffered with its value --
-					// `internal_valid ? internal_last : last`, never `internal_last || last`
+					// The frame boundary is DATA, buffered with its value
+					// (`internal_valid ? internal_last : last`), never `internal_last || last`.
 					visitLastUses(port);
 				} else {
 					visitUses(var);
 				}
 			}
-			// declared even when nothing reads the value (`tok.read();` discards it): both HDL
-			// printers always capture it, and an undeclared register did not compile (TRAPS T162)
+
+			// Declared even when nothing reads the value (`tok.read();` discards it): both HDL
+			// printers always capture it, and an undeclared register does not compile.
 			getInternal(port);
 			if (port.getLast() != null) {
-				// declared even when nothing reads `.last`: the printer always captures it
+				// Declared even when nothing reads `.last`: the printer always captures it.
 				getInternal(port.getLast());
 			}
 		}
+	}
 
-		// update references to buffered ready input ports
-		// Clear internal_valid for exactly the ports THIS action consumes a token
-		// from — otherwise the 1-deep skid buffer keeps re-serving the last byte.
-		// Two ways an action consumes a port:
-		//   (a) it reads the value into its body (a Use of the port/valid signal).
-		//       IfDeveloper creates actions with an empty inputPattern that still
-		//       read ports this way, so a body-Use scan is required.
-		//   (b) it asserts the port's `ready` in its combinational (added earlier by
-		//       AddReadyAssignments) but DISCARDS the value — e.g. `frameIn.read;`
-		//       in FrameEcho's dest-address discard loop. There is no body Use, yet
-		//       the handshake advances the producer, so the buffer must be cleared
-		//       too or the next action reads a stale byte (the FrameEcho src/dest
-		//       off-by-one). This is a subset of inputPattern, so it will NOT clear
-		//       ports the action merely lists but does not consume (the BusController
-		//       eu_addr_valid regression that ruled out plain inputPattern clearing).
-		// TRAPS T45 step 3.2: a stream read kept inside its if (out of the pattern) is cleared inside
-		// its arm by GuardedStreamReady -- the action also runs on cycles the arm does not, and an
-		// end-of-body clear there threw away the value the buffer held.
+	/**
+	 * Clears internal_valid for exactly the ports an action consumes a token from; otherwise the
+	 * 1-deep skid buffer keeps re-serving the last byte.
+	 *
+	 * <p>Two ways an action consumes a port:
+	 * <ul>
+	 * <li>it reads the value into its body (a use of the port/valid signal); the if-developer
+	 * creates actions with an empty input pattern that still read ports this way, so a body scan is
+	 * required;
+	 * <li>it asserts the port's {@code ready} in its combinational part (added earlier by
+	 * AddReadyAssignments) but discards the value, e.g. {@code frameIn.read;} in a discard loop.
+	 * There is no body use, yet the handshake advances the producer, so the buffer must be cleared
+	 * too or the next action reads a stale byte. This is a subset of the input pattern, so it does
+	 * not clear ports the action merely lists but does not consume.
+	 * </ul>
+	 */
+	private void clearBuffersOfConsumingActions(Actor actor) {
+		// A stream read kept inside its if (out of the pattern) is cleared inside its arm by
+		// GuardedStreamReady: the action also runs on cycles the arm does not, and an end-of-body
+		// clear there would throw away the value the buffer held.
 		Set<Port> guarded = GuardedStreamReady.guardedPorts(actor);
+
 		for (Action action : actor.getActions()) {
 			List<Port> usedPorts = getBufferedPortsUsedIn(action.getBody(), ports);
-			List<Port> pattern = action.getInputPattern() == null ? new ArrayList<>()
-					: action.getInputPattern().getPorts();
+			List<Port> pattern = inputPatternPorts(action);
 			usedPorts.removeIf(port -> guarded.contains(port) && !pattern.contains(port));
+
 			for (Port port : getReadyAssertedPorts(action.getCombinational(), ports)) {
-				// Only a port in THIS action's pattern is consumed. The default action also
-				// stores `ready = !stall && !valid` -- back-pressure, ready only while the buffer
-				// is EMPTY -- and clearing the buffer there threw away a held value whenever the
-				// default action ran instead of the reader, e.g. while a relay waited for its
-				// output to be taken (TRAPS T142).
-				if (!pattern.contains(port)) {
-					continue;
-				}
-				if (!usedPorts.contains(port)) {
+				// Only a port in THIS action's pattern is consumed. The default action also stores
+				// `ready = !stall && !valid` (back-pressure, ready only while the buffer is EMPTY);
+				// clearing the buffer there would throw away a held value whenever the default
+				// action runs instead of the reader.
+				if (pattern.contains(port) && !usedPorts.contains(port)) {
 					usedPorts.add(port);
 				}
 			}
-			// The skid-buffer clear is emitted into the action's SYNC body; an action
-			// with no body (e.g. a purely combinational one) has nowhere to place it.
+
+			// The clear is emitted into the action's SYNC body; an action with no body (e.g. a
+			// purely combinational one) has nowhere to place it.
 			if (!usedPorts.isEmpty() && action.getBody() != null) {
 				resetInternalValid(action.getBody(), usedPorts);
 			}
 		}
+	}
 
-		return DONE;
+	private List<Port> inputPatternPorts(Action action) {
+		if (action.getInputPattern() == null) {
+			return new ArrayList<>();
+		}
+		return action.getInputPattern().getPorts();
 	}
 
 	@Override
@@ -158,11 +172,6 @@ public class AddBufferedInputs extends Transformation {
 	/**
 	 * Returns a new expression <code>internal_port_valid ? internal_port : expr</code> where
 	 * <code>expr</code> is an ExprVar of the port.
-	 * 
-	 * @param valid
-	 * @param port
-	 * @param expr
-	 * @return
 	 */
 	private Expression createExprPort(Var valid, Var port, Expression expr) {
 		return ir.createExprTernary(getInternal(valid), getInternal(port), expr);
@@ -200,7 +209,7 @@ public class AddBufferedInputs extends Transformation {
 	 * procedure. A port is considered "used" if the procedure contains a Use of the port itself
 	 * or of its {@code last} (the frame boundary travels with the value).
 	 *
-	 * <p>NOT a Use of its valid signal alone (TRAPS T149): {@code more = din.available;} PEEKS, and
+	 * <p>NOT a Use of its valid signal alone: {@code more = din.available;} PEEKS, and
 	 * clearing the skid buffer there threw the value away -- UDP_Send's make_packet waited with
 	 * {@code while (start && !din.available) {}}, the exit action cleared the buffer holding the
 	 * first payload byte, and every UDP reply went out empty in the simulator, which had already
@@ -298,8 +307,6 @@ public class AddBufferedInputs extends Transformation {
 	/**
 	 * Replaces each use of the given buffered input <code>port</code> by a ternary expression of
 	 * the form: <code>internal_port_valid ? internal_port : port</code>.
-	 * 
-	 * @param port
 	 */
 	private void visitUses(Port port) {
 		for (Use use : new ArrayList<>(port.getUses())) {
@@ -337,51 +344,10 @@ public class AddBufferedInputs extends Transformation {
 		}
 	}
 
-	/**
-	 * Replaces each use of a framed port's {@code last} by
-	 * {@code internal_valid ? internal_last : last}: when the skid buffer holds a value, the
-	 * boundary that came with THAT value (TRAPS T58).
-	 */
-	private void visitLastUses(Port port) {
-		Var last = port.getLast();
-		Var valid = port.getAdditionalInputs().get(0);
-		for (Use use : new ArrayList<>(last.getUses())) {
-			if (use.eContainer() instanceof InstLoad) {
-				// `l = din.last` is still a LOAD where no SSA ran on the bodies (the bytecode
-				// pipeline); the HDL pipelines have made it an expression by now. Read it from
-				// the skid buffer too, or a held value gets the boundary of the NEXT value on the
-				// wire.
-				InstLoad load = (InstLoad) use.eContainer();
-				if (load.getIndexes().isEmpty() && load.getTarget() != null) {
-					InstAssign assign = ir.createInstAssign(load.getTarget().getVariable(),
-							createExprPort(valid, last, ir.createExprVar(last)));
-					assign.setLineNumber(load.getLineNumber());
-					EcoreUtil.replace(load, assign);
-				}
-				continue;
-			}
-			if (!(use.eContainer() instanceof Expression)) {
-				continue;
-			}
-			Expression expr = (Expression) use.eContainer();
-			EObject cter = expr.eContainer();
-			if (cter == null) {
-				continue; // detached, never emitted (see visitUses(Var))
-			}
-			EStructuralFeature feature = expr.eContainingFeature();
-			if (feature.isMany()) {
-				List<Expression> list = EcoreHelper.getContainingList(expr);
-				list.add(list.indexOf(expr), createExprPort(valid, last, expr));
-			} else {
-				cter.eSet(feature, createExprPort(valid, last, expr));
-			}
-		}
-	}
-
 	private void visitUses(Var var) {
 		for (Use use : new ArrayList<>(var.getUses())) {
 			if (use.eContainer() instanceof InstLoad) {
-				// TRAPS T149: `more = din.available` is still a LOAD where no SSA ran on the
+				// `more = din.available` is still a LOAD where no SSA ran on the
 				// bodies (the bytecode pipeline), as visitLastUses found for `last`. Left as a
 				// load of the port's valid it said "nothing" while the skid buffer held the value
 				// (moved there, and the port's valid cleared, at the top of the cycle): UDP_Send's
@@ -421,4 +387,44 @@ public class AddBufferedInputs extends Transformation {
 		}
 	}
 
+	/**
+	 * Replaces each use of a framed port's {@code last} by
+	 * {@code internal_valid ? internal_last : last}: when the skid buffer holds a value, the
+	 * boundary that came with THAT value.
+	 */
+	private void visitLastUses(Port port) {
+		Var last = port.getLast();
+		Var valid = port.getAdditionalInputs().get(0);
+		for (Use use : new ArrayList<>(last.getUses())) {
+			if (use.eContainer() instanceof InstLoad) {
+				// `l = din.last` is still a LOAD where no SSA ran on the bodies (the bytecode
+				// pipeline); the HDL pipelines have made it an expression by now. Read it from
+				// the skid buffer too, or a held value gets the boundary of the NEXT value on the
+				// wire.
+				InstLoad load = (InstLoad) use.eContainer();
+				if (load.getIndexes().isEmpty() && load.getTarget() != null) {
+					InstAssign assign = ir.createInstAssign(load.getTarget().getVariable(),
+							createExprPort(valid, last, ir.createExprVar(last)));
+					assign.setLineNumber(load.getLineNumber());
+					EcoreUtil.replace(load, assign);
+				}
+				continue;
+			}
+			if (!(use.eContainer() instanceof Expression)) {
+				continue;
+			}
+			Expression expr = (Expression) use.eContainer();
+			EObject cter = expr.eContainer();
+			if (cter == null) {
+				continue; // detached, never emitted (see visitUses(Var))
+			}
+			EStructuralFeature feature = expr.eContainingFeature();
+			if (feature.isMany()) {
+				List<Expression> list = EcoreHelper.getContainingList(expr);
+				list.add(list.indexOf(expr), createExprPort(valid, last, expr));
+			} else {
+				cter.eSet(feature, createExprPort(valid, last, expr));
+			}
+		}
+	}
 }

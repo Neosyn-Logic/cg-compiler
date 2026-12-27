@@ -11,13 +11,6 @@ package com.neosyn.cg.tests;
 
 import static com.neosyn.core.ICoreConstants.FILE_EXT_CX;
 
-import org.eclipse.emf.common.util.Diagnostic;
-import org.eclipse.emf.ecore.EObject;
-import org.eclipse.emf.ecore.util.EcoreUtil;
-import org.eclipse.xtext.testing.InjectWith;
-import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
-import org.junit.Test;
-
 import com.neosyn.cg.cg.CgEntity;
 import com.neosyn.cg.cg.Element;
 import com.neosyn.cg.cg.ExpressionString;
@@ -25,6 +18,12 @@ import com.neosyn.cg.cg.Module;
 import com.neosyn.cg.cg.Obj;
 import com.neosyn.cg.cg.Pair;
 import com.neosyn.cg.cg.Primitive;
+import org.eclipse.emf.common.util.Diagnostic;
+import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.xtext.testing.InjectWith;
+import org.eclipse.xtext.validation.AbstractValidationDiagnostic;
+import org.junit.Test;
 
 /**
  * This class defines Cx tests that are expected to fail.
@@ -36,7 +35,7 @@ public class XFailTests extends AbstractCxTest {
 	/**
 	 * Asserts that the entity has its expected issue among the MODULE's diagnostics. Validating the
 	 * entity alone ran only the entity-level checks: the type checks run per module, so 4 of the 5
-	 * cases could never pass (TRAPS T174) -- unseen, because this class was never run (T172).
+	 * Cases could never pass -- unseen, because this class was never run.
 	 *
 	 * @param entity
 	 *            a Cx entity
@@ -74,9 +73,9 @@ public class XFailTests extends AbstractCxTest {
 				Element value = pair.getValue();
 				if (value instanceof Primitive) {
 					Primitive primitive = (Primitive) value;
-					EObject eObject = primitive.getValue();
-					if (eObject instanceof ExpressionString) {
-						ExpressionString expr = (ExpressionString) eObject;
+					EObject content = primitive.getValue();
+					if (content instanceof ExpressionString) {
+						ExpressionString expr = (ExpressionString) content;
 						return expr.getValue();
 					}
 				}

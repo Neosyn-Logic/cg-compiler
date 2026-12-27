@@ -11,8 +11,6 @@ package com.neosyn.models.ir.util;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.Iterator;
-
 import com.neosyn.models.ir.ExprBinary;
 import com.neosyn.models.ir.ExprBool;
 import com.neosyn.models.ir.ExprFloat;
@@ -26,6 +24,7 @@ import com.neosyn.models.ir.ExprVar;
 import com.neosyn.models.ir.Expression;
 import com.neosyn.models.ir.OpBinary;
 import com.neosyn.models.util.Void;
+import java.util.Iterator;
 
 /**
  * This class defines the default expression printer.
@@ -171,6 +170,13 @@ public class ExpressionPrinter extends IrSwitch<Void> {
 		return DONE;
 	}
 
+	/**
+	 * Prints an expression with the given operator precedence and branch, restoring them afterwards.
+	 *
+	 * @param expression the expression to print
+	 * @param newPrecedence the precedence of the enclosing operator
+	 * @param newBranch the branch of the enclosing operator
+	 */
 	public void doSwitch(Expression expression, int newPrecedence, int newBranch) {
 		int oldBranch = branch;
 		int oldPrecedence = precedence;
@@ -182,6 +188,12 @@ public class ExpressionPrinter extends IrSwitch<Void> {
 		branch = oldBranch;
 	}
 
+	/**
+	 * Returns the textual form of an expression.
+	 *
+	 * @param expr the expression to print
+	 * @return the text
+	 */
 	public String toString(Expression expr) {
 		doSwitch(expr);
 		return builder.toString();

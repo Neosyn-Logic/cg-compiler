@@ -11,14 +11,13 @@ package com.neosyn.neosynide.internal;
 
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
+import com.neosyn.core.IFileWriter;
+import com.neosyn.core.NeosynCore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-
-import com.neosyn.core.IFileWriter;
-import com.neosyn.core.NeosynCore;
 
 /**
  * This class defines an implementation of a IFileWriter based on the native Java file classes. The

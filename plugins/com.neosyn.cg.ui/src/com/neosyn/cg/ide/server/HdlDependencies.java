@@ -26,8 +26,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * What the generated HDL needs from the tool that reads it (TRAPS T28, decision 2026-12-01: list
- * every file, plus one note).
+ * What the generated HDL needs from the tool that reads it (every file is listed, plus one note).
  *
  * <p>Verilog: a module {@code `include}s its constants file by bare name ({@code "MacPack.v"},
  * {@code "Lfsr_pkg.v"}), which often sits in another folder; without {@code -I <that folder>}
@@ -39,7 +38,7 @@ import java.util.stream.Stream;
 public final class HdlDependencies {
 
 	private static final Pattern INCLUDE = Pattern.compile("^\\s*`include\\s+\"([^\"]+)\"", Pattern.MULTILINE);
-	/** A package a VHDL unit uses, or an entity it instantiates (TRAPS T44): both must be analysed first. */
+	/** A package a VHDL unit uses, or an entity it instantiates: both must be analysed first. */
 	private static final Pattern USE_WORK = Pattern.compile(
 			"^\\s*use\\s+work\\.(\\w+)\\.all\\s*;|\\bentity\\s+work\\.(\\w+)",
 			Pattern.MULTILINE | Pattern.CASE_INSENSITIVE);
@@ -52,19 +51,51 @@ public final class HdlDependencies {
 			return notes;
 		}
 		String ext = verilog ? ".v" : ".vhd";
+		Map<String, Path> byName = indexByName(root, ext, verilog);
+		if (byName == null) {
+			return notes;
+		}
+
+		Set<Path> needed = findNeeded(generatedFiles, ext, verilog, byName);
+		if (needed.isEmpty()) {
+			return notes;
+		}
+		listMissing(needed, generatedFiles);
+
+		if (verilog) {
+			notes.add("Verilog: these modules `include " + names(needed) + " by file name: give your "
+					+ "simulator or synthesis tool " + includeFlags(needed) + " (without it, iverilog reports the "
+					+ "include missing and then a syntax error on the line above it).");
+		} else {
+			inAnalysisOrder(generatedFiles);
+			notes.add("VHDL: the .vhd files are listed in analysis order (each after the packages it uses "
+					+ "and the entities it instantiates): analyse them in that order, e.g. "
+					+ "ghdl -a --std=08 <the files, in the order listed>.");
+		}
+		return notes;
+	}
+
+	/** Maps each HDL file name under {@code root} to its path; null when the folder cannot be read. */
+	private static Map<String, Path> indexByName(Path root, String ext, boolean verilog) {
 		Map<String, Path> byName = new HashMap<>();
 		try (Stream<Path> walk = Files.walk(root)) {
 			walk.filter(p -> p.toString().endsWith(ext) && Files.isRegularFile(p))
 					.forEach(p -> byName.putIfAbsent(key(p.getFileName().toString(), verilog), p));
 		} catch (IOException e) {
-			return notes;
+			return null;
 		}
+		return byName;
+	}
+
+	/** Follows the includes (Verilog) or {@code use work} clauses (VHDL) of the generated files, transitively. */
+	private static Set<Path> findNeeded(List<String> generatedFiles, String ext, boolean verilog,
+			Map<String, Path> byName) {
 		Pattern pattern = verilog ? INCLUDE : USE_WORK;
 		Set<Path> needed = new LinkedHashSet<>();
 		List<Path> todo = new ArrayList<>();
-		for (String f : generatedFiles) {
-			if (f.endsWith(ext)) {
-				todo.add(Paths.get(f));
+		for (String file : generatedFiles) {
+			if (file.endsWith(ext)) {
+				todo.add(Paths.get(file));
 			}
 		}
 		Set<Path> seen = new LinkedHashSet<>(todo);
@@ -76,46 +107,43 @@ public final class HdlDependencies {
 			} catch (IOException e) {
 				continue;
 			}
-			Matcher m = pattern.matcher(text);
-			while (m.find()) {
-				String name = verilog ? Paths.get(m.group(1)).getFileName().toString() : vhdlUnit(m) + ".vhd";
+			Matcher matcher = pattern.matcher(text);
+			while (matcher.find()) {
+				String name = verilog ? Paths.get(matcher.group(1)).getFileName().toString()
+						: vhdlUnit(matcher) + ".vhd";
 				Path dep = byName.get(key(name, verilog));
 				if (dep != null && needed.add(dep) && seen.add(dep)) {
 					todo.add(dep); // a package may use another
 				}
 			}
 		}
-		if (needed.isEmpty()) {
-			return notes;
-		}
+		return needed;
+	}
+
+	/** Adds the needed files that {@code generatedFiles} does not list yet. */
+	private static void listMissing(Set<Path> needed, List<String> generatedFiles) {
 		Set<String> listed = new LinkedHashSet<>();
-		for (String f : generatedFiles) {
-			listed.add(Paths.get(f).toAbsolutePath().normalize().toString());
+		for (String file : generatedFiles) {
+			listed.add(Paths.get(file).toAbsolutePath().normalize().toString());
 		}
 		for (Path dep : needed) {
 			if (listed.add(dep.toAbsolutePath().normalize().toString())) {
 				generatedFiles.add(dep.toString());
 			}
 		}
-		if (verilog) {
-			Set<String> dirs = new TreeSet<>();
-			for (Path dep : needed) {
-				dirs.add(dep.getParent().toString());
-			}
-			StringBuilder flags = new StringBuilder();
-			for (String d : dirs) {
-				flags.append(flags.length() == 0 ? "" : " ").append("-I ").append(d);
-			}
-			notes.add("Verilog: these modules `include " + names(needed) + " by file name: give your "
-					+ "simulator or synthesis tool " + flags + " (without it, iverilog reports the include "
-					+ "missing and then a syntax error on the line above it).");
-		} else {
-			inAnalysisOrder(generatedFiles);
-			notes.add("VHDL: the .vhd files are listed in analysis order (each after the packages it uses "
-					+ "and the entities it instantiates): analyse them in that order, e.g. "
-					+ "ghdl -a --std=08 <the files, in the order listed>.");
+	}
+
+	/** Returns the {@code -I <folder>} flags a Verilog tool needs to find the included files. */
+	private static String includeFlags(Set<Path> needed) {
+		Set<String> dirs = new TreeSet<>();
+		for (Path dep : needed) {
+			dirs.add(dep.getParent().toString());
 		}
-		return notes;
+		StringBuilder flags = new StringBuilder();
+		for (String dir : dirs) {
+			flags.append(flags.length() == 0 ? "" : " ").append("-I ").append(dir);
+		}
+		return flags.toString();
 	}
 
 	private static String vhdlUnit(Matcher m) {
@@ -124,7 +152,7 @@ public final class HdlDependencies {
 
 	/**
 	 * Reorders the .vhd entries of {@code files} so each comes after the files it depends on
-	 * (TRAPS T44: ghdl stops at the first unit it does not know yet, and then blames the next);
+	 * (ghdl stops at the first unit it does not know yet, and then blames the next);
 	 * otherwise the order is kept. Other files (.sdc) follow, in their own order.
 	 */
 	private static void inAnalysisOrder(List<String> files) {

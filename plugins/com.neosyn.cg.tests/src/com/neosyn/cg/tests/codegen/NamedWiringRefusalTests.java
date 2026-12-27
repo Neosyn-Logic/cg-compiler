@@ -9,22 +9,21 @@
 
 package com.neosyn.cg.tests.codegen;
 
+import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
+import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
+import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static com.neosyn.cg.tests.LspTestSupport.requireLspJar;
-import static com.neosyn.cg.tests.LspTestSupport.writeUtf8;
-import static com.neosyn.cg.tests.LspTestSupport.deleteRecursive;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
-
 import org.junit.Test;
 
 /**
- * Redesign #6 (decision 11-10): what a NAMED connection (`dut.x.reads(src.y)`) refuses, each a
+ * What a NAMED connection (`dut.x.reads(src.y)`) refuses, each a
  * blocking error on the connect line. The behaviour itself is NamedWiringTest.cg in the three
  * PassTests. Skipped when the LSP jar isn't built.
  */

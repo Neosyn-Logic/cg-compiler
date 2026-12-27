@@ -11,10 +11,6 @@ package com.neosyn.core.transformations;
 
 import static com.neosyn.models.util.SwitchUtil.DONE;
 
-import java.util.List;
-
-import org.eclipse.emf.ecore.util.EcoreUtil;
-
 import com.neosyn.models.dpn.Action;
 import com.neosyn.models.dpn.Actor;
 import com.neosyn.models.dpn.Port;
@@ -27,6 +23,8 @@ import com.neosyn.models.ir.OpBinary;
 import com.neosyn.models.ir.Procedure;
 import com.neosyn.models.ir.Var;
 import com.neosyn.models.util.Void;
+import java.util.List;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 
 /**
  * This class defines a transformation that replaces input patterns with tests on ports' additional
@@ -34,11 +32,10 @@ import com.neosyn.models.util.Void;
  *
  * <p>Each action's scheduler is ANDed with the valids of the ports it reads, and nothing else: the
  * else of {@code if (c) { d.read(); } else { ... }} keeps the guard {@code !c}, so while c holds
- * and d has no value the task WAITS -- for a stream and a push port alike. Until TRAPS T167 (S201)
- * a "complement rewrite" (a6b5363, for Intel-8088 HalfRF) turned that else into
- * {@code !(d_valid && c)}, so it also ran whenever d was empty: a checker written that way could
- * finish having read nothing (T16, T166). HalfRF now says what it relied on --
- * {@code if (dest.available() && data.available())} -- and the rewrite is gone.
+ * and d has no value the task WAITS -- for a stream and a push port alike. Rewriting that else into
+ * {@code !(d_valid && c)} would let it run whenever d is empty, so a checker written that way could
+ * finish having read nothing; a design that wants both valids says so itself, as in
+ * {@code if (dest.available() && data.available())}.
  */
 public class PatternImplementation extends DpnSwitch<Void> {
 
@@ -76,7 +73,7 @@ public class PatternImplementation extends DpnSwitch<Void> {
 		for (Port port : ports) {
 			for (Var signal : port.getAdditionalInputs()) {
 				if (signal == port.getLast()) {
-					// TRAPS T58: the frame boundary is data, not a handshake -- an action never waits on it
+					// The frame boundary is data, not a handshake: an action never waits on it.
 					continue;
 				}
 				if (expr == null) {

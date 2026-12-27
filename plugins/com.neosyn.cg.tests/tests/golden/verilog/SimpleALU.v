@@ -1,6 +1,7 @@
 /**
  * Title      : Generated from com.neosyn.test.golden.SimpleALU by Neosyn IDE
  * File       : com.neosyn.test.golden.SimpleALU.v
+ * Source     : GoldenCombinational.cg
  * Standard   : Verilog-2001
  */
 
@@ -23,35 +24,31 @@ module SimpleALU(
   output reg [7 : 0] result
 );
 
+  // State variables
 
-  /**
-   * State variables
-   */
-  
-  
-  
-  
-  /**
-   * Combinational process
-   */
+  // Combinational process
   always @(a or b or op) begin
     result = 8'b0;
     begin : FSM_SimpleALU_a // line 22
       reg [7 : 0] r;
       r = 0;
-    
-      if ((op == 2'h0)) begin
-        r = (a + b);
-      end else if ((op == 2'h1)) begin
-        r = (a - b);
-      end else if ((op == 2'h2)) begin
-        r = (a & b);
-      end else begin
-        r = (a | b);
-      end
+
+      case (op)
+        2'h0: begin
+          r = a + b;
+        end
+        2'h1: begin
+          r = a - b;
+        end
+        2'h2: begin
+          r = a & b;
+        end
+        default: begin
+          r = a | b;
+        end
+      endcase
       result = r;
     end
   end
-  
 
 endmodule //SimpleALU

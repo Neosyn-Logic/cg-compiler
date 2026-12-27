@@ -9,13 +9,11 @@
 
 package com.neosyn.cg.scoping;
 
-import org.eclipse.xtext.linking.impl.ImportedNamesAdapter;
-
 import com.google.inject.Provider;
+import org.eclipse.xtext.linking.impl.ImportedNamesAdapter;
 
 /**
  * This class defines a provider for {@link ImportedNamesAdapter} to use the Cx-specific version.
- * 
  */
 public class CgImportedNamesAdapterProvider implements Provider<ImportedNamesAdapter> {
 

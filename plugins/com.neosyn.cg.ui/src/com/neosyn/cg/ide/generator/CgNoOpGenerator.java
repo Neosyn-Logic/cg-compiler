@@ -15,17 +15,17 @@ import org.eclipse.xtext.generator.IGenerator;
 /**
  * A no-op generator for standalone LSP mode.
  *
- * The real CgGenerator depends on Eclipse workspace APIs (ResourcesPlugin)
+ * <p>The real CgGenerator depends on Eclipse workspace APIs (ResourcesPlugin)
  * which are not available in standalone mode. This generator does nothing,
  * since code generation is not needed for IDE features like completion,
  * validation, and navigation.
  */
 public class CgNoOpGenerator implements IGenerator {
 
-    @Override
-    public void doGenerate(Resource input, IFileSystemAccess fsa) {
-        // No-op: Code generation is not performed in standalone/LSP mode.
-        // The actual CgGenerator requires Eclipse workspace APIs that
-        // are not available outside of the Eclipse IDE.
-    }
+	@Override
+	public void doGenerate(Resource input, IFileSystemAccess fsa) {
+		// No-op: Code generation is not performed in standalone/LSP mode.
+		// The actual CgGenerator requires Eclipse workspace APIs that
+		// are not available outside of the Eclipse IDE.
+	}
 }

@@ -18,24 +18,25 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 /**
- * This class defines an abstract properties checker that is subclassed by concrete implementations
- * to check entities and instances respectively.
- * 
+ * Base of the properties checkers: the rules that entities and instances share, and the subclasses that check
+ * each of them.
  */
 public abstract class PropertiesChecker {
 
-	/**
-	 * {clock: "name"} accepted as synonym for {clocks: ["name"]}
-	 */
+	/** The abbreviation {clock: "name"}, accepted as a synonym for {clocks: ["name"]}. */
 	protected static final String ABBR_CLOCK = "clock";
 
-	/**
-	 * {reset: {...}} accepted as synonym for {resets: [{...}]}
-	 */
+	/** The abbreviation {reset: {...}}, accepted as a synonym for {resets: [{...}]}. */
 	protected static final String ABBR_RESET = "reset";
 
 	protected final IJsonErrorHandler handler;
 
+	/**
+	 * Creates a checker.
+	 *
+	 * @param handler
+	 *            receives the errors and warnings
+	 */
 	protected PropertiesChecker(IJsonErrorHandler handler) {
 		this.handler = handler;
 	}
@@ -43,8 +44,11 @@ public abstract class PropertiesChecker {
 	/**
 	 * If the given properties define {prop: ...}, and no "props" property, transform to {props:
 	 * [...]}.
-	 * 
+	 *
 	 * @param properties
+	 *            the properties to update
+	 * @param single
+	 *            the singular name of the property
 	 * @return the single value, or <code>null</code>
 	 */
 	protected final JsonElement applyShortcut(JsonObject properties, String single) {
@@ -74,8 +78,8 @@ public abstract class PropertiesChecker {
 	}
 
 	/**
-	 * TRAPS T244. Checks that one element of a "resets" array is an object whose {@code name}, when
-	 * given, is a string. {@code reset: "ready"} was cast to an object and crashed the HDL emitter.
+	 * Checks that one element of a "resets" array is an object whose {@code name}, when given, is a string.
+	 * {@code reset: "ready"} would be cast to an object and crash the HDL emitter.
 	 *
 	 * @param reset
 	 *            an element of the "resets" array

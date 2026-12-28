@@ -15,9 +15,13 @@ import java.util.function.Supplier;
 /**
  * The one lock for the C⏚ compiler's shared state.
  *
+ * <p>The language server compiles (generate, simulate, the views) with a second set of singletons, over a
+ * copy of the sources, so the editor's validation takes no lock and shares nothing with a compile. This lock
+ * keeps the compiles apart from each other.
+ *
  * <p>The instantiator is a Guice {@code @Singleton} whose mappings are replaced on every compile
- * ({@code clearData()} + {@code updateDirect(module)}), the language server hands every request the same
- * workspace resource set, and the code generators are singletons with per-run fields. The language
+ * ({@code clearData()} + {@code updateDirect(module)}), and the code generators are singletons with per-run
+ * fields. The language
  * server runs its custom requests -- IR generation, HDL generation, simulation, the FSM and Graph views
  * -- on pool threads, so without this lock a view refresh could wipe the mappings of a compile in
  * progress: AES failing IR generation in the IDE with "Port not found" while the CLI stayed
@@ -46,6 +50,11 @@ public final class CompilerLock {
 		} finally {
 			LOCK.unlock();
 		}
+	}
+
+	/** Takes the lock only if no other thread holds it; after {@code true}, pair it with {@link #unlock()}. */
+	public static boolean tryLock() {
+		return LOCK.tryLock();
 	}
 
 	/** Takes the lock; pair it with {@link #unlock()} in a {@code finally}. */

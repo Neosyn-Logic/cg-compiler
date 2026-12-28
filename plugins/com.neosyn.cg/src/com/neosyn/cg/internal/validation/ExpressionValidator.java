@@ -20,7 +20,6 @@ import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_DIRECTION;
 import static com.neosyn.cg.validation.IssueCodes.ERR_PORT_INDEX;
 import static com.neosyn.cg.validation.IssueCodes.ERR_SWITCH;
 import static com.neosyn.cg.validation.IssueCodes.ERR_WRITE_NOT_PORT;
-import static com.neosyn.cg.validation.IssueCodes.WARN_CROSS_INSTANCE_STATE_ACCESS;
 import static com.neosyn.models.util.SwitchUtil.check;
 import static org.eclipse.xtext.validation.CheckType.NORMAL;
 
@@ -33,7 +32,6 @@ import com.neosyn.cg.cg.Branch;
 import com.neosyn.cg.cg.CgExpression;
 import com.neosyn.cg.cg.CgPackage.Literals;
 import com.neosyn.cg.cg.ExpressionVariable;
-import com.neosyn.cg.cg.Inst;
 import com.neosyn.cg.cg.Named;
 import com.neosyn.cg.cg.StatementAssign;
 import com.neosyn.cg.cg.StatementBreak;
@@ -251,36 +249,6 @@ public class ExpressionValidator extends AbstractDeclarativeValidator {
 				}
 			});
 		}
-	}
-
-	/** Warns about reading another instance's state variable, which the simulation does not support. */
-	@Check(NORMAL)
-	public void checkCrossInstanceStateAccess(ExpressionVariable expr) {
-		VarRef ref = expr.getSource();
-		List<Named> objects = ref.getObjects();
-		if (objects.size() < 2) {
-			return;
-		}
-
-		// Check if first element is an instance and last element is a non-port variable
-		Named first = objects.get(0);
-		if (!(first instanceof Inst)) {
-			return;
-		}
-
-		Variable variable = ref.getVariable();
-		if (variable == null || CgUtil.isPort(variable)) {
-			return;
-		}
-
-		// This is a cross-instance state variable access (e.g., bus.read_count)
-		// Not supported in bytecode simulation - produces empty IR actions
-		String instanceName = first.getName();
-		String varName = variable.getName();
-		warning("Cross-instance state variable access '" + instanceName + "." + varName
-				+ "' is not supported in simulation. "
-				+ "Use ports to communicate between instances instead.",
-				expr, Literals.EXPRESSION_VARIABLE__SOURCE, WARN_CROSS_INSTANCE_STATE_ACCESS);
 	}
 
 	/**

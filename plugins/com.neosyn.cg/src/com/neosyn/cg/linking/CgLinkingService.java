@@ -18,7 +18,6 @@ import com.neosyn.cg.cg.CgFactory;
 import com.neosyn.cg.cg.CgPackage;
 import com.neosyn.cg.cg.ExpressionVariable;
 import com.neosyn.cg.cg.Inst;
-import com.neosyn.cg.cg.Instantiable;
 import com.neosyn.cg.cg.VarRef;
 import com.neosyn.cg.cg.Variable;
 import java.util.ArrayList;
@@ -133,8 +132,12 @@ public class CgLinkingService extends DefaultLinkingService {
 			// must be the latest segment (and there must be more than one segment!)
 			// and all segments before this one must have been resolved
 			int last = segments.size() - 1;
+			// Never after an instance: only its ports can be named there, so anything else is an
+			// error. A property invented there would link `c.count` and report nothing. It also
+			// leaves a real port unresolved while the instance's `new Foo()` is still a proxy
+			// (same-package lazy linking), so that it re-links instead of being mis-bound.
 			if (i > 0 && i == last && resolved && cter instanceof ExpressionVariable
-					&& !isUnresolvedInstancePort(ref, i)) {
+					&& !(ref.getObjects().get(i - 1) instanceof Inst)) {
 				ExpressionVariable expr = (ExpressionVariable) cter;
 				// Debug logging removed - System.out corrupts LSP JSON-RPC protocol
 				// if (expr.getProperty() != null) {
@@ -204,33 +207,6 @@ public class CgLinkingService extends DefaultLinkingService {
 		expr.eSetDeliver(true);
 
 		return Collections.singletonList(property);
-	}
-
-	/**
-	 * True when the segment at index {@code i} is a member of a preceding instance
-	 * whose entity reference is not yet resolved (still a proxy). This happens for
-	 * a reference like {@code checksum.computed} while the {@code checksum} instance's
-	 * {@code new Foo()} entity link is transiently unresolved — most notably when the
-	 * referencing network is in the SAME package as the entity (lazy-linking
-	 * reentrancy). In that state the instance-port scope is empty, so the trailing
-	 * segment ({@code computed}) is a REAL port, not a {@code .read}/{@code .available}
-	 * style property. Fabricating a synthetic property for it would permanently
-	 * mis-bind the reference; returning here leaves it unresolved so it re-links once
-	 * the entity proxy resolves.
-	 */
-	private boolean isUnresolvedInstancePort(VarRef ref, int i) {
-		if (i < 1 || i > ref.getObjects().size()) {
-			return false;
-		}
-		EObject prev = ref.getObjects().get(i - 1);
-		if (prev instanceof Inst) {
-			Inst inst = (Inst) prev;
-			if (inst.getTask() == null) {
-				Instantiable entity = inst.getEntity();
-				return entity == null || entity.eIsProxy();
-			}
-		}
-		return false;
 	}
 
 }

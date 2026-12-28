@@ -20,10 +20,12 @@ import java.io.InputStream;
 import java.io.PrintWriter;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.xtext.naming.QualifiedName;
 import org.eclipse.xtext.resource.EObjectDescription;
 import org.eclipse.xtext.resource.IEObjectDescription;
@@ -119,7 +121,7 @@ public class ComponentScope extends AbstractScope {
 	 * Cache for resolved built-in entities, keyed by qualified name.
 	 * Avoids repeated lookups/parsing for the same entity.
 	 */
-	private static final Map<String, EObject> builtinCache = new HashMap<>();
+	private static final Map<String, EObject> builtinCache = new ConcurrentHashMap<>();
 
 	/**
 	 * Cache for loaded .cg resources, keyed by classpath path.
@@ -357,14 +359,16 @@ public class ComponentScope extends AbstractScope {
 		debugLog(".cg path: " + cgPath + ", index: " + entityIndex);
 
 		try {
-			// Check if we already loaded and cached this .cg resource
-			Resource resource = cgResourceCache.get(cgPath);
-
-			if (resource == null) {
-				// Need to load the .cg file from classpath
-				resource = loadCgResourceFromClasspath(cgPath);
-			} else {
-				debugLog("Using cached resource for: " + cgPath);
+			// The editor and a generation on another thread share these resources.
+			Resource resource;
+			synchronized (cgResourceCache) {
+				resource = cgResourceCache.get(cgPath);
+				if (resource == null) {
+					// Need to load the .cg file from classpath
+					resource = loadCgResourceFromClasspath(cgPath);
+				} else {
+					debugLog("Using cached resource for: " + cgPath);
+				}
 			}
 
 			// Extract the entity from the loaded Module
@@ -432,6 +436,9 @@ public class ComponentScope extends AbstractScope {
 						debugLog("  Error: " + d.getMessage());
 					}
 				}
+
+				// Links now, so that later readers, on any thread, find nothing left to resolve.
+				EcoreUtil.resolveAll(resource);
 
 				// Cache for future use
 				cgResourceCache.put(cgPath, resource);

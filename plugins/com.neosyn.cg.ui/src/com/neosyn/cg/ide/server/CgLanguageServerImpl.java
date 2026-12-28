@@ -19,6 +19,7 @@ import com.neosyn.cg.cg.Inst;
 import com.neosyn.cg.cg.Module;
 import com.neosyn.cg.cg.Network;
 import com.neosyn.cg.cg.Task;
+import com.neosyn.cg.instantiation.CompilerLock;
 import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.core.ICodeGenerator;
 import com.neosyn.models.dpn.DpnPackage;
@@ -30,7 +31,10 @@ import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EObject;
@@ -47,6 +51,7 @@ import org.eclipse.lsp4j.SignatureHelpOptions;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.services.LanguageClient;
 import org.eclipse.xtext.ide.server.LanguageServerImpl;
+import org.eclipse.xtext.resource.IResourceFactory;
 import org.eclipse.xtext.resource.XtextResource;
 import org.eclipse.xtext.resource.XtextResourceSet;
 
@@ -59,7 +64,7 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
 
 	// Static initialization
 	static {
-		java.util.Map<String, Object> extToFactoryMap = Resource.Factory.Registry.INSTANCE
+		Map<String, Object> extToFactoryMap = Resource.Factory.Registry.INSTANCE
 				.getExtensionToFactoryMap();
 		if (extToFactoryMap.get(FILE_EXT_IR) == null) {
 			extToFactoryMap.put(FILE_EXT_IR, new IrResourceFactoryImpl());
@@ -107,6 +112,18 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
 	private HdlGenerationHandler hdlHandler;
 	private LanguageClient languageClient;
 
+	// The language server only: the compiler of generate, simulate and the views. It is a second instance
+	// of this class from a second injector, so it shares no instantiator, validator, generator or resource
+	// set with the editor. Null on the command line, which compiles with this instance.
+	private Supplier<CgLanguageServerImpl> compilerFactory;
+	private CgLanguageServerImpl compiler;
+
+	// The sources of the request running on this thread, set in the compiler only (see CompileSnapshot).
+	private final ThreadLocal<XtextResourceSet> requestResources = new ThreadLocal<>();
+
+	@Inject
+	private IResourceFactory resourceFactory;
+
 	// Shared XtextResourceSet for the fallback resource path. A single set lets
 	// Xtext resolve cross-file proxies (e.g. imported bundle constants); a fresh
 	// per-call set leaves every file isolated and cross-file refs unresolved.
@@ -118,7 +135,49 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
 		this.languageClient = client;
 	}
 
-	private IrGenerationHandler getIrHandler() {
+	/** Compiles the requests of the editor with the server that {@code factory} creates on first use. */
+	void compileWith(Supplier<CgLanguageServerImpl> factory) {
+		this.compilerFactory = factory;
+	}
+
+	private synchronized CgLanguageServerImpl compiler() {
+		if (compiler == null) {
+			compiler = compilerFactory.get();
+			compiler.connect(languageClient);
+		}
+		return compiler;
+	}
+
+	/**
+	 * Runs {@code job} with the compiler. In the language server: after the pending edits are applied, on a
+	 * copy of the open documents taken then, so an edit made meanwhile neither fails the job nor changes it.
+	 */
+	private <T> CompletableFuture<T> compile(Function<CgLanguageServerImpl, T> job) {
+		if (compilerFactory == null) {
+			return afterPendingBuild().thenApplyAsync(x -> job.apply(this));
+		}
+		return afterPendingBuild().thenApply(x -> ((CgWorkspaceManager) getWorkspaceManager()).openTexts())
+				.thenApplyAsync(texts -> compiler().onSources(texts, job));
+	}
+
+	private <T> T onSources(Map<URI, String> openTexts, Function<CgLanguageServerImpl, T> job) {
+		requestResources.set(CompileSnapshot.resourceSet(resourceSetProvider.get(), resourceFactory, openTexts));
+		try {
+			return job.apply(this);
+		} finally {
+			requestResources.remove();
+			// Frees what the compile mapped. When another compile holds the lock, it replaces it anyway.
+			if (CompilerLock.tryLock()) {
+				try {
+					instantiator.clearData();
+				} finally {
+					CompilerLock.unlock();
+				}
+			}
+		}
+	}
+
+	private synchronized IrGenerationHandler getIrHandler() {
 		if (irHandler == null) {
 			irHandler = new IrGenerationHandler(instantiator, this::getResource);
 			// Set up validation helper with the injected validator, plus a
@@ -162,7 +221,7 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
 		return cgDiagnostician;
 	}
 
-	private HdlGenerationHandler getHdlHandler() {
+	private synchronized HdlGenerationHandler getHdlHandler() {
 		if (hdlHandler == null) {
 			hdlHandler = new HdlGenerationHandler(verilogGenerator,
 					getIrHandler(), this::loadAllIrEntities);
@@ -216,9 +275,9 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
 
 	@Override
 	public CompletableFuture<FsmData> getFsm(GetFsmParams params) {
-		return afterPendingBuild().thenApplyAsync(x -> {
+		return compile(server -> {
 			try {
-				return getIrHandler().readInMemory(params.getUri(), module -> fsmOf(module, params));
+				return server.getIrHandler().readInMemory(params.getUri(), module -> server.fsmOf(module, params));
 			} catch (Exception e) {
 				FsmData result = new FsmData();
 				result.setError("Error extracting FSM: " + e.getMessage());
@@ -276,9 +335,9 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
 
 	@Override
 	public CompletableFuture<GraphData> getGraph(GetGraphParams params) {
-		return afterPendingBuild().thenApplyAsync(x -> {
+		return compile(server -> {
 			try {
-				return getIrHandler().readInMemory(params.getUri(), module -> graphOf(module, params));
+				return server.getIrHandler().readInMemory(params.getUri(), module -> server.graphOf(module, params));
 			} catch (Exception e) {
 				GraphData result = new GraphData();
 				result.setError("Error extracting graph: " + e.getMessage());
@@ -335,7 +394,7 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
 
 	@Override
 	public CompletableFuture<GenerateResult> generate(GenerateParams params) {
-		return afterPendingBuild().thenApplyAsync(x -> getHdlHandler().generate(params));
+		return compile(server -> server.getHdlHandler().generate(params));
 	}
 
 	/**
@@ -354,7 +413,7 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
 
 	@Override
 	public CompletableFuture<GenerateResult> generateIR(GenerateIRParams params) {
-		return afterPendingBuild().thenApplyAsync(x -> getIrHandler().generateIR(params));
+		return compile(server -> server.getIrHandler().generateIR(params));
 	}
 
 	// ========== Simulation ==========
@@ -417,26 +476,30 @@ public class CgLanguageServerImpl extends LanguageServerImpl implements CgLangua
 	 * Get XtextResource for a URI.
 	 */
 	private XtextResource getResource(URI uri) {
-		try {
-			XtextResource resource = (XtextResource) getWorkspaceManager().getProjectManager(uri)
-					.getResource(uri);
-			if (resource != null) {
-				return resource;
+		XtextResourceSet sources = requestResources.get();
+		if (sources == null) {
+			try {
+				XtextResource resource = (XtextResource) getWorkspaceManager().getProjectManager(uri)
+						.getResource(uri);
+				if (resource != null) {
+					return resource;
+				}
+			} catch (Exception e) {
+				// Workspace manager not available
 			}
-		} catch (Exception e) {
-			// Workspace manager not available
-		}
 
-		// Fallback: share a single XtextResourceSet across calls so that
-		// cross-file proxy references (e.g. `import Bundle.*` constants used
-		// by a sibling file) can resolve. Creating a fresh set per call
-		// isolates each file and leaves every cross-file reference unresolved.
-		try {
+			// Fallback: share a single XtextResourceSet across calls so that
+			// cross-file proxy references (e.g. `import Bundle.*` constants used
+			// by a sibling file) can resolve. Creating a fresh set per call
+			// isolates each file and leaves every cross-file reference unresolved.
 			if (sharedFallbackResourceSet == null) {
 				sharedFallbackResourceSet = resourceSetProvider.get();
 				sharedFallbackResourceSet.addLoadOption(XtextResource.OPTION_RESOLVE_ALL, Boolean.TRUE);
 			}
-			return (XtextResource) sharedFallbackResourceSet.getResource(uri, true);
+			sources = sharedFallbackResourceSet;
+		}
+		try {
+			return (XtextResource) sources.getResource(uri, true);
 		} catch (Exception e) {
 			ServerUtils.debugLog("[Resource] Failed to load: " + uri + " - " + e.getMessage());
 			return null;

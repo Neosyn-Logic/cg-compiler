@@ -16,7 +16,6 @@ import static org.junit.Assert.assertTrue;
 import com.google.inject.Inject;
 import com.google.inject.Injector;
 import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.validation.CgValidator;
 import com.neosyn.cg.validation.IssueCodes;
 import com.neosyn.cg.validation.WarningAllow;
@@ -35,7 +34,7 @@ import org.junit.runner.RunWith;
 /** Guards the {@code // cg-allow <name>: <reason>} pragma (see {@link WarningAllow}). */
 @RunWith(XtextRunner.class)
 @InjectWith(CgInjectorProvider.class)
-public class WarningAllowTest {
+public class WarningAllowTest extends AbstractFreshInstantiatorTest {
 
 	@Inject
 	private ParseHelper<Module> parseHelper;
@@ -48,8 +47,6 @@ public class WarningAllowTest {
 	/** Gives each test a fresh validator tester. */
 	@Before
 	public void setUp() {
-		// All tests share one instantiator: what an earlier test left in it must not count here.
-		injector.getInstance(IInstantiator.class).clearData();
 		validatorTester = new ValidatorTester<>(injector.getInstance(CgValidator.class), injector);
 	}
 

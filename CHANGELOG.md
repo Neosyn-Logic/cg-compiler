@@ -8,6 +8,23 @@ version is the one of the Neosyn C⏚ release the compiler comes from: `cg-langu
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-28 — "Steady"
+
+Brings the compiler up to date with the Neosyn C⏚ 3.7.1 release. Editing while the language server generates is now
+safe. The Verilog that the command line writes is unchanged.
+
+### Fixed
+
+- **Language server: an edit made while Verilog is generated can no longer change the result.** It could make the run
+  fail with compile errors that do not exist, leave the server failing until it was restarted, or report success with
+  some files missing. **If you generated from an editor while typing, generate again.** The requests of an editor now
+  work on the documents as they were when they arrived.
+- **Language server: closing and reopening a file gives the right warnings and errors.** After a test bench or a network
+  was deleted, renamed or moved, a task could lose a warning or keep an error that was no longer true.
+- **Naming a variable of another instance (`c.count`) is one clear error.** Only the ports of another instance can be
+  used. Before, it gave "Unresolved reference" late in the build, or "Internal compiler error". The `cg-allow` name
+  `crossInstanceStateAccess`, which never silenced anything, is gone.
+
 ## [3.7.0] - 2026-12-28 — "Faithful"
 
 Brings the compiler up to date with the Neosyn C⏚ 3.7.0 release. It fixes three cases where 3.6.0 and older

@@ -115,16 +115,6 @@ public class ComposedAllowPragmaTest {
 				task(ports, "        bool c = a.available();%s\n        y.write(c ? 1 : 0);\n"));
 	}
 
-	/**
-	 * No source raises this one: an instance's scope offers its ports only, so {@code c.count} is a link error.
-	 * Only the idle pragma can be checked.
-	 */
-	@Test
-	public void crossInstanceStateAccess_idlePragmaIsReported() throws Exception {
-		String source = task("out u8 y;", "        y.write(n); // cg-allow crossInstanceStateAccess: idle\n");
-		assertEquals(1, count(validate(FLAT, source), IssueCodes.WARN_ALLOW_UNUSED));
-	}
-
 	@Test
 	public void errorsAreNeverSilenced() throws Exception {
 		String source = task("in u8 a; out u8 y;",

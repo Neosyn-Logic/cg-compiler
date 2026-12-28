@@ -88,6 +88,7 @@
             <include>**/CgIRGenerationTest.java</include>
             <include>**/CgIROperatorGenerationTest.java</include>
             <include>**/CgIRDeclarationGenerationTest.java</include>
+            <include>**/InstanceMemberAccessTest.java</include>
             <include>**/InstantiatorEntityTypeTest.java</include>
             <include>**/GoldenFileTests.java</include>
             <include>**/VerilogCastSimplificationTest.java</include>
@@ -312,6 +313,9 @@
             <include>**/LspSignatureHelpTests.java</include>
             <!-- an OPENED file the CLI skips (build/ copy, builtin-cg model) gets no errors in the editor -->
             <include>**/LspOpenedStrayFileTests.java</include>
+            <include>**/LspStaleInstancesTests.java</include>
+            <!-- an edit made during a generation neither fails it nor changes the HDL (T408) -->
+            <include>**/LspEditDuringGenerateTests.java</include>
             <!-- the properties checker's messages (missing test values, T330, T244) reach the editor -->
             <include>**/LspCheckerDiagnosticsTests.java</include>
             <!-- TRAPS T186: a terminate: test runs until its terminate holder, not its first monitor -->

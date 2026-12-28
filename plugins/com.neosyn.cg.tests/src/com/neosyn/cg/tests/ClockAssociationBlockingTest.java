@@ -16,7 +16,6 @@ import static org.junit.Assert.assertTrue;
 import com.google.inject.Inject;
 import com.google.inject.Injector;
 import com.neosyn.cg.cg.Module;
-import com.neosyn.cg.instantiation.IInstantiator;
 import com.neosyn.cg.validation.BlockingIssueCodes;
 import com.neosyn.cg.validation.CgValidator;
 import java.util.List;
@@ -38,7 +37,7 @@ import org.junit.runner.RunWith;
  */
 @RunWith(XtextRunner.class)
 @InjectWith(CgInjectorProvider.class)
-public class ClockAssociationBlockingTest {
+public class ClockAssociationBlockingTest extends AbstractFreshInstantiatorTest {
 
 	@Inject
 	private ParseHelper<Module> parseHelper;
@@ -48,8 +47,6 @@ public class ClockAssociationBlockingTest {
 
 	/** "ERROR code: message" for the T243 code only. */
 	private List<String> t243(String source) throws Exception {
-		// All tests share one instantiator: what an earlier test left in it must not count here.
-		injector.getInstance(IInstantiator.class).clearData();
 		Module module = parseHelper.parse(source);
 		assertNotNull(module);
 		assertTrue("Parse errors: " + module.eResource().getErrors(), module.eResource().getErrors().isEmpty());

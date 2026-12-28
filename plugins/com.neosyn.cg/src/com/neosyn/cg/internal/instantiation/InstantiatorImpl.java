@@ -421,25 +421,16 @@ public class InstantiatorImpl implements IInstantiator {
 
 	/**
 	 * Returns the entities to update: the top entities of the project on the first update, the module's own after
-	 * that. They are logged first, so the iterable is fetched again afterwards, as it may be single-use.
+	 * that.
 	 */
 	private Iterable<CgEntity> entitiesToUpdate(Module module) {
 		if (data != null) {
 			debugLog("[Instantiator] data exists, using module.getEntities()");
-			for (CgEntity e : module.getEntities()) {
-				debugLog("[Instantiator]   Module entity: " + e.getName() + " (" + e.getClass().getSimpleName() + ")");
-			}
 			return module.getEntities();
 		}
 
 		debugLog("[Instantiator] data is null, creating new InstantiatorData and loading top entities");
 		data = new InstantiatorData();
-		int count = 0;
-		for (CgEntity e : loader.loadTopEntities(resourceSet)) {
-			count++;
-			debugLog("[Instantiator]   Top entity: " + e.getName() + " (" + e.getClass().getSimpleName() + ")");
-		}
-		debugLog("[Instantiator] loadTopEntities returned " + count + " entities");
 		return loader.loadTopEntities(resourceSet);
 	}
 

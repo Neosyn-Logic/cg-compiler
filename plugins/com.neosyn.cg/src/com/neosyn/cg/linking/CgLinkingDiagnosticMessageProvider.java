@@ -12,8 +12,11 @@ package com.neosyn.cg.linking;
 import com.neosyn.cg.CgUtil;
 import com.neosyn.cg.cg.Bundle;
 import com.neosyn.cg.cg.CgEntity;
+import com.neosyn.cg.cg.CgPackage;
 import com.neosyn.cg.cg.Enum;
+import com.neosyn.cg.cg.Inst;
 import com.neosyn.cg.cg.Module;
+import com.neosyn.cg.cg.Named;
 import com.neosyn.cg.cg.Struct;
 import com.neosyn.cg.cg.Typedef;
 import com.neosyn.cg.cg.VarDecl;
@@ -21,11 +24,15 @@ import com.neosyn.cg.cg.VarRef;
 import com.neosyn.cg.cg.Variable;
 import com.neosyn.cg.resource.CgResourceStrategy;
 import java.util.ArrayList;
+import java.util.List;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.util.InternalEList;
 import org.eclipse.xtext.diagnostics.DiagnosticMessage;
 import org.eclipse.xtext.diagnostics.Severity;
 import org.eclipse.xtext.linking.impl.LinkingDiagnosticMessageProvider;
+import org.eclipse.xtext.nodemodel.INode;
+import org.eclipse.xtext.nodemodel.util.NodeModelUtils;
 
 /**
  * This class provides custom messages for linking diagnostics.
@@ -45,9 +52,34 @@ public class CgLinkingDiagnosticMessageProvider extends LinkingDiagnosticMessage
 						+ file + ", and a declaration there is visible only in that file. To share it,"
 						+ " put it in a bundle and import it", Severity.ERROR, null);
 			}
+			Inst inst = precedingInstance((VarRef) element, link);
+			if (inst != null) {
+				return new DiagnosticMessage(inst.getName() + "." + link + " cannot be resolved: only the ports of"
+						+ " another instance can be used, not its variables. Send the value through a port",
+						Severity.ERROR, null);
+			}
 			return new DiagnosticMessage(link + " cannot be resolved", Severity.ERROR, null);
 		}
 		return super.getUnresolvedProxyMessage(context);
+	}
+
+	/**
+	 * The instance just before {@code name} in {@code ref}, or null.
+	 *
+	 * <p>Xtext also asks for this message when a link SUCCEEDS, to remove an earlier diagnostic. So it
+	 * must not resolve anything here (that is a cyclic resolution), and it must not depend on what
+	 * resolves later, or the diagnostic it removes would not be equal to the one it added.
+	 */
+	private static Inst precedingInstance(VarRef ref, String name) {
+		InternalEList<Named> objects = (InternalEList<Named>) ref.getObjects();
+		List<INode> nodes = NodeModelUtils.findNodesForFeature(ref, CgPackage.Literals.VAR_REF__OBJECTS);
+		for (int i = 1; i < nodes.size() && i < objects.size(); i++) {
+			if (name.equals(NodeModelUtils.getTokenText(nodes.get(i)))
+					&& objects.basicGet(i - 1) instanceof Inst inst && !inst.eIsProxy()) {
+				return inst;
+			}
+		}
+		return null;
 	}
 
 	/**

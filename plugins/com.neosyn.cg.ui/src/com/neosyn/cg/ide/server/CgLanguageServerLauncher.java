@@ -98,6 +98,10 @@ public class CgLanguageServerLauncher {
 				// because its validation context lacks CURRENT_LANGUAGE_NAME.
 				bind(org.eclipse.xtext.validation.IResourceValidator.class)
 						.to(CgResourceValidator.class);
+				// Each build starts from an empty instantiator: see CgBuildManager.
+				bind(org.eclipse.xtext.ide.server.BuildManager.class).to(CgBuildManager.class);
+				// Lets a generation copy the open documents (CgLanguageServerImpl.compile).
+				bind(org.eclipse.xtext.ide.server.WorkspaceManager.class).to(CgWorkspaceManager.class);
 			}
 		};
 
@@ -129,6 +133,14 @@ public class CgLanguageServerLauncher {
 
 		// Get our custom language server implementation
 		CgLanguageServerImpl languageServer = serverInjector.getInstance(CgLanguageServerImpl.class);
+
+		// Generate, simulate and the views compile with a second set of singletons, so validation in the
+		// editor and a generation share no mutable state. Its injector is not registered in the EMF
+		// registries, which stay the editor's.
+		List<Module> compileModules = List.copyOf(allModules);
+		languageServer.compileWith(
+				() -> Guice.createInjector(Modules2.mixin(compileModules.toArray(new Module[0])))
+						.getInstance(CgLanguageServerImpl.class));
 
 		// Create executor for async operations
 		ExecutorService executorService = Executors.newCachedThreadPool();

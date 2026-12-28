@@ -353,12 +353,6 @@ public interface IssueCodes {
 	String SYNTAX_ERROR_AFTER_MISSING_COMMA = "syntaxErrorAfterMissingComma";
 
 	/**
-	 * When an inline task accesses a state variable from a sibling instance.
-	 * Cross-instance state variable access is not supported in bytecode simulation.
-	 */
-	String WARN_CROSS_INSTANCE_STATE_ACCESS = "warnCrossInstanceStateAccess";
-
-	/**
 	 * Design-quality hint (Plane #326): {@code a * b} of two runtime operands that does not fit one
 	 * DSP48E1 multiplier (25 x 18 signed). It is one combinational multiplier over several DSPs and
 	 * its path limits Fmax; use std.math.Multiply, narrow an operand, or split over cycles.

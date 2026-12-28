@@ -44,7 +44,7 @@ import java.io.PrintStream;
  */
 public class CgLanguageServerMain {
 
-	private static final String VERSION = "3.7.0";
+	private static final String VERSION = "3.7.1";
 
 	/**
 	 * Language features a kit or agent can rely on: a jar without this line predates feature reporting. Add a
